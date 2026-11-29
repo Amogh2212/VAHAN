@@ -61,10 +61,24 @@ try {
     assert.equal(await chat.isVisible(), false);
     assert.equal(await launcher.isVisible(), true);
     await page.waitForFunction(() => document.querySelector("#queryLauncher img")?.naturalWidth > 0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const robot = launcher.locator("img");
+    const animation = (locator) => locator.evaluate((element) => getComputedStyle(element).animationName);
+    assert.equal(await animation(robot), "query-robot-float");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await animation(robot), "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     const mascot = await fetch(`${url}/assets/branding/vahan-query-bot.webp`);
     assert.equal(mascot.headers.get("content-type"), "image/webp");
     await launcher.click();
     assert.equal(await input.evaluate((element) => document.activeElement === element), true);
+    await page.locator("#querySuggestions").waitFor({ state: "visible" });
+    const minimize = page.getByRole("button", { name: "Minimize chat" });
+    const style = await minimize.evaluate((element) => {
+      const css = getComputedStyle(element);
+      return [css.borderTopWidth, css.backgroundColor];
+    });
+    assert.deepEqual(style, ["0px", "rgba(0, 0, 0, 0)"]);
     const bounds = await chat.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 800);
     await input.fill("draft");
@@ -87,7 +101,10 @@ try {
     const delayQuery = async (route) => { await gate; await route.continue(); };
     await page.route("**/api/query", delayQuery, { times: 1 });
     const pendingTypo = ask("4w reg in noda in 2026");
-    try { await chatState("thinking"); } finally { releaseQuery(); }
+    try {
+      await chatState("thinking");
+      assert.equal(await animation(chat.locator(".query-chat-header img")), "query-robot-float");
+    } finally { releaseQuery(); }
     const typo = await pendingTypo;
     await chatState("clarify");
     const userMessage = chat.locator(".query-chat-message.is-user").last();
@@ -133,7 +150,19 @@ try {
     const desktop = await chat.boundingBox();
     assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);
     assert.ok(1440 - (desktop.x + desktop.width) < 30);
-    console.log("Chromium desktop and mobile: launcher, draft and RTO choice preservation, dashboard result, and office picker passed.");
+    const signedIn = await browser.newPage();
+    await signedIn.route("**/api/me", (route) => route.fulfill({ json: { authenticated: true, user: { name: "Test user" } } }));
+    await signedIn.goto(url, { waitUntil: "networkidle" });
+    await signedIn.locator("#queryLauncher").press("Enter");
+    assert.equal(await signedIn.locator("#queryPanel").isVisible(), true);
+    assert.equal(await signedIn.locator("#querySuggestions").isVisible(), false);
+    const signedInMinimize = signedIn.getByRole("button", { name: "Minimize chat" });
+    await signedInMinimize.focus();
+    assert.equal(await signedInMinimize.evaluate((element) => element.matches(":focus-visible")), true);
+    await signedInMinimize.press("Enter");
+    assert.equal(await signedIn.locator("#queryPanel").isVisible(), false);
+    await signedIn.close();
+    console.log("Chromium desktop and mobile: animation, reduced motion, keyboard minimize, guest-only suggestions, and RTO flow passed.");
   }
 } finally {
   await browser?.close();
