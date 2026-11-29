@@ -23,10 +23,10 @@ const csv = new URL("../data/vahan/vahan_fuel_monthly.csv", import.meta.url);
 const checkedIn = await fs.readFile(csv);
 const fixture = [
   "year,month,state,rto,fuel_segment,fuel_type,fuel_filter,vehicle_category_filter,norms_filter,vehicle_class_filter,vehicle_count,scraped_at,source_url",
-  "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,PETROL,PETROL,LIGHT MOTOR VEHICLE,ALL,ALL,120,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
-  "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,PETROL,PETROL,LIGHT PASSENGER VEHICLE,ALL,ALL,30,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
-  "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,DIESEL,DIESEL,LIGHT MOTOR VEHICLE,ALL,ALL,400,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
-  "2026,1,Jammu & Kashmir,DODA ARTO - JK6,NON_EV,PETROL,PETROL,LIGHT MOTOR VEHICLE,ALL,ALL,900,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
+  "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,PETROL,PETROL,LIGHT MOTOR VEHICLE|LIGHT PASSENGER VEHICLE,ALL,ALL,150,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
+  "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,PETROL,PETROL,LIGHT PASSENGER VEHICLE,ALL,ALL,313,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
+  "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,DIESEL,DIESEL,LIGHT MOTOR VEHICLE|LIGHT PASSENGER VEHICLE,ALL,ALL,400,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
+  "2026,1,Jammu & Kashmir,DODA ARTO - JK6,NON_EV,PETROL,PETROL,LIGHT MOTOR VEHICLE|LIGHT PASSENGER VEHICLE,ALL,ALL,900,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
 ].join("\n") + "\n";
 
 const scope = (filters) => ({
@@ -52,6 +52,7 @@ try {
   const calls = () => dashboardQueryRoutingMetricsSnapshot().groq.invocations;
   const exact = await queryData({ query: "Petrol four-wheeler registrations in UP16 in Jan 2026" }, deps);
   assert.equal(calls(), 0, "The exact query must use no Groq calls.");
+  if (mock) console.log(JSON.stringify({ mockExact: exact.summary.total, status: exact.dataStatus }));
   assert.equal(exact.summary.total, 150, "The exact query must find the fixture rows and exclude decoys.");
 
   const query = "petrrooll 4w reg in noda in Jan 2026";
