@@ -128,6 +128,10 @@
 .query-chat-speaker { display: block; margin-bottom: 3px; font-size: 11px; font-weight: 750; letter-spacing: .025em; }
 .query-chat-message p { margin: 0; color: inherit; }
 .query-chat .query-clarification { max-width: 91%; }
+.query-other-rto { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-top: 10px; }
+.query-other-rto label { grid-column: 1 / -1; font-size: 13px; font-weight: 650; }
+.query-other-rto input { width: 100%; min-width: 0; font-size: 16px; }
+.query-chat .query-other-rto button { margin: 0; padding-inline: 9px; }
 .query-chat-message .text-action { color: #23534e; text-decoration: underline; }
 .query-chat-message button { margin-top: 6px; }
 .query-chat-compose { padding: 12px 13px; border-top: 1px solid var(--border-subtle); }

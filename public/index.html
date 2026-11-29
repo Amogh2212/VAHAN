@@ -8,7 +8,7 @@
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
-    <link rel="stylesheet" href="/query-chat.css?v=3" />
+    <link rel="stylesheet" href="/query-chat.css?v=4" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
@@ -98,6 +98,11 @@
             <span class="query-chat-speaker">Vahan</span>
             <p id="queryClarificationMessage"></p>
             <div id="queryClarificationChoices" aria-label="Matching RTO offices"></div>
+            <form id="queryOtherRtoForm" class="query-other-rto" autocomplete="off" hidden>
+              <label for="queryOtherRto">Enter the RTO you meant</label>
+              <input id="queryOtherRto" placeholder="Office name or RTO code" maxlength="100" required />
+              <button type="submit">Confirm RTO</button>
+            </form>
           </div>
         </div>
         <div class="query-chat-compose">
@@ -116,6 +121,6 @@
       </section>
     </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=query-chat-v2"></script>
+    <script src="/app.js?v=query-chat-v3"></script>
   </body>
 </html>

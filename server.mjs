@@ -2890,7 +2890,9 @@ function throwDeterministicQueryConflict(conflict) {
   throw error;
 }
 
-function throwDashboardQueryClarification(reason, warnings = [], { message, candidates } = {}) {
+function throwDashboardQueryClarification(reason, warnings = [], {
+  message, candidates, rtoPrompt = false, rtoRepairId,
+} = {}) {
   dashboardQueryRoutingMetrics.outcomes.clarificationRequired += 1;
   const error = new Error(message ?? `I could not safely map that wording to one supported registration-total query. Please rephrase it with an exact state or RTO, month, and dashboard filter. ${DASHBOARD_QUERY_EXAMPLE}`);
   error.statusCode = 422;
@@ -2898,6 +2900,8 @@ function throwDashboardQueryClarification(reason, warnings = [], { message, cand
     code: "dashboard_query_clarification_required",
     routingReason: reason,
     ...(candidates?.length ? { rtoChoices: candidates.slice(0, 12).map(({ state, label }) => ({ state, label })) } : {}),
+    ...(rtoPrompt ? { rtoPrompt: true } : {}),
+    ...(rtoRepairId ? { rtoRepairId } : {}),
     providerWarnings: uniqueLabelValues(warnings).slice(0, 3),
     supportedExample: DASHBOARD_QUERY_EXAMPLE.replace(/^Try:\s*/i, ""),
   };
@@ -5692,6 +5696,58 @@ function isQueryRtoChoice(value) {
     value.state.length <= 100 && value.label.length <= 160;
 }
 
+const rtoRepairJobs = new Map();
+const RTO_REPAIR_TTL_MS = 10 * 60_000;
+const RTO_REPAIR_MAX_JOBS = 128;
+const RTO_REPAIR_MAX_RUNNING = 4;
+let rtoRepairsRunning = 0;
+
+function prepareRtoRepair(query, safeQuery, provider, decodeAi, vocabulary) {
+  const now = Date.now();
+  for (const [id, job] of rtoRepairJobs) {
+    if (job.expires <= now) rtoRepairJobs.delete(id);
+  }
+  if (rtoRepairsRunning >= RTO_REPAIR_MAX_RUNNING || rtoRepairJobs.size >= RTO_REPAIR_MAX_JOBS) return null;
+  const id = crypto.randomUUID();
+  rtoRepairsRunning++;
+  if (provider === "groq") dashboardQueryRoutingMetrics.groq.repairDemand += 1;
+  const result = safelyDecodeDashboardRepair(decodeAi, safeQuery, vocabulary).finally(() => {
+    rtoRepairsRunning--;
+  });
+  rtoRepairJobs.set(id, { query, safeQuery, provider, result, expires: now + RTO_REPAIR_TTL_MS });
+  return id;
+}
+
+function withoutQueryPlace(query, place) {
+  if (!place) return null;
+  const text = normalizeDashboardQueryText(query);
+  const normalizedPlace = normalizeDashboardQueryText(place);
+  if (!normalizedPlace || !/^[a-z0-9 -]+$/.test(normalizedPlace)) return null;
+  const matches = [...text.matchAll(new RegExp("\\b(?:in|at|near|around|for) " + normalizedPlace + "(?: rto)?(?= |$)", "g"))];
+  if (matches.length !== 1) return null;
+  const [{ index, 0: span }] = matches;
+  return compact(text.slice(0, index) + " " + text.slice(index + span.length));
+}
+
+function selectQueryRto(choices, submitted) {
+  return isQueryRtoChoice(submitted) && choices.slice(0, 12).find(
+    ({ state, label }) => state === submitted.state && label === submitted.label,
+  );
+}
+
+function stripAiGeography(filters) {
+  if (!filters || typeof filters !== "object" || Array.isArray(filters)) return filters;
+  return { ...filters, state: null, rto: null, rtoText: null, locationText: null, locationType: null };
+}
+
+function nonGeographicScope(filters) {
+  const keys = ["from", "to", "fuelType", "fuelSegment", "fuelFilters", "vehicleCategories", "vehicleClasses", "norms",
+    "selectedFuelTypes", "selectedVehicleGroups", "selectedVehicleClasses", "selectedVehicleCategories", "selectedNorms",
+    "excludedFuelTypes", "excludedVehicleGroups", "excludedVehicleClasses", "excludedVehicleCategories", "excludedNorms"];
+  const scalars = new Set(["from", "to", "fuelType", "fuelSegment"]);
+  return JSON.stringify(keys.map((key) => scalars.has(key) ? filters[key] ?? null : [...(filters[key] ?? [])].sort()));
+}
+
 export async function queryData(input, {
   aiProvider = () => configuredAiQueryProvider(),
   decodeAi = (queryText, vocabulary) => decodeDashboardAiQuery(queryText, vocabulary),
@@ -5699,7 +5755,10 @@ export async function queryData(input, {
 } = {}) {
   const structured = Object.prototype.hasOwnProperty.call(input, "filters");
   const hasRtoChoice = Object.prototype.hasOwnProperty.call(input, "rtoChoice");
-  if (structured && (Object.prototype.hasOwnProperty.call(input, "query") || input.defaultDateRange || hasRtoChoice)) {
+  const hasRtoOther = Object.prototype.hasOwnProperty.call(input, "rtoOther");
+  const hasRtoRepairId = Object.prototype.hasOwnProperty.call(input, "rtoRepairId");
+  const hasRtoReply = hasRtoChoice || hasRtoOther;
+  if (structured && (Object.prototype.hasOwnProperty.call(input, "query") || input.defaultDateRange || hasRtoReply || hasRtoRepairId)) {
     throw Object.assign(new Error("Send either query text or a complete filter scope."), { statusCode: 400 });
   }
   const query = structured ? "Selected filters" : String(input.query ?? "").trim();
@@ -5714,6 +5773,13 @@ export async function queryData(input, {
     throw error;
   }
 
+  if (hasRtoRepairId && (!hasRtoReply || typeof input.rtoRepairId !== "string" || !/^[a-f0-9-]{36}$/.test(input.rtoRepairId))) {
+    throw Object.assign(new Error("That clarification reference is invalid. Run the original query again."), { statusCode: 400 });
+  }
+  if (hasRtoOther && (typeof input.rtoOther !== "string" || !input.rtoOther.trim() || input.rtoOther.length > 100 || isSensitiveQueryText(input.rtoOther))) {
+    throw Object.assign(new Error("Enter an RTO name or code, without links or personal details."), { statusCode: 400 });
+  }
+
   const queryMetadata = await loadQueryMetadata();
   const rows = queryMetadata.rows;
   const semanticVocabulary = buildSemanticVocabulary(rows);
@@ -5723,6 +5789,7 @@ export async function queryData(input, {
   let llmFilters = null;
   let repairProviderName = "none";
   let repairedPlaceHint = null;
+  let requiredRto = null;
   if (structured) {
     ruleFilters = mergedFilters = normalizeStructuredDashboardFilters(input.filters, semanticVocabulary, rows, catalog);
   } else {
@@ -5742,36 +5809,81 @@ export async function queryData(input, {
   const localLocation = resolveRto(ruleFilters, rows, catalog);
   const placeHint = unresolvedQueryPlaceHint(query, deterministicInterpretation);
   const typoChoices = queryPlaceChoices(placeHint, ruleFilters.state, catalog, rows);
-  const knownChoices = localLocation.rtoResolution?.status === "ambiguous"
-    ? localLocation.rtoResolution.candidates : [];
-  // Allow a choice to complete the current query only when no other meaning remains unresolved.
-  const choices = routing.state === "local" ? knownChoices
-    : routing.state === "repair" && deterministicInterpretation.unknownTokens.length === 1
-      && placeHint ? typoChoices : [];
-  if (hasRtoChoice) {
-    const selected = isQueryRtoChoice(input.rtoChoice) && choices.find(
-      ({ state, label }) => state === input.rtoChoice.state && label === input.rtoChoice.label,
-    );
-    if (!selected) throw Object.assign(new Error("That office is not one of the choices for this query."), { statusCode: 400 });
+  const knownChoices = localLocation.rtoResolution?.status === "ambiguous" ? localLocation.rtoResolution.candidates : [];
+  const needsRto = knownChoices.length || typoChoices.length || Boolean(
+    localLocation.unresolvedLocation || (placeHint && routing.state === "repair"),
+  );
+  let safeQuery = query;
+  let repairInterpretation = deterministicInterpretation;
+  let prepared = null;
+
+  if (needsRto) {
+    const place = placeHint ?? localLocation.rtoResolution?.query ?? localLocation.unresolvedLocation;
+    let choices = knownChoices.length ? knownChoices : typoChoices;
+    const maskedQuery = withoutQueryPlace(query, place);
+    if (maskedQuery) {
+      safeQuery = maskedQuery;
+      repairInterpretation = interpretDashboardQuery(safeQuery, semanticVocabulary);
+    }
+    const rest = maskedQuery ? classifyDashboardQueryRouting(safeQuery, repairInterpretation) : routing;
+    const mixed = rest.state === "repair" || rest.state === "clarify";
+    const message = choices.length ? "Which RTO did you mean by “" + place + "”?"
+      : "I couldn’t verify that RTO. Enter the exact office name or code.";
+    if (isSensitiveQueryText(query)) {
+      throwDashboardQueryClarification("sensitive_query_text", [], {
+        message: "Remove personal details or links and try again using registration filters only.",
+      });
+    }
+    if (!hasRtoReply) {
+      const provider = mixed && rest.state === "repair" && maskedQuery && !isSensitiveQueryText(maskedQuery)
+        ? normalizeDashboardAiProvider(aiProvider()) : "none";
+      const rtoRepairId = provider === "none" ? null : prepareRtoRepair(query, maskedQuery, provider, decodeAi, semanticVocabulary);
+      recordDashboardRoutingDecision(mode, { state: "clarify", reason: "ambiguous_rto" }, deterministicInterpretation);
+      throwDashboardQueryClarification("ambiguous_rto", [], { message, candidates: choices, rtoPrompt: true, rtoRepairId });
+    }
+    if (hasRtoRepairId) {
+      prepared = rtoRepairJobs.get(input.rtoRepairId);
+      if (!prepared || prepared.query !== query || prepared.safeQuery !== maskedQuery || prepared.expires <= Date.now()) {
+        throwDashboardQueryClarification("rto_repair_expired", [], { message: "This clarification expired. Run the original query again." });
+      }
+    }
+    if (hasRtoOther) {
+      const alternative = compact(input.rtoOther);
+      const otherState = maskedQuery ? repairInterpretation.filters.state : ruleFilters.state;
+      const result = resolveRto({ state: otherState, rto: alternative }, rows, catalog);
+      choices = result.rtoResolution?.status === "ambiguous" ? result.rtoResolution.candidates
+        : result.rtoResolution?.status === "resolved" && result.rto !== ALL_RTO
+          ? [{ state: result.state, label: result.rto }] : [];
+      const exactOther = ["exact", "rto-code-exact"].includes(result.rtoResolution?.method);
+      if (!choices.length || ((!exactOther || choices.length > 1) && !hasRtoChoice)) {
+        throwDashboardQueryClarification("ambiguous_rto", [], {
+          message: choices.length ? "Which of these offices did you mean?" : "That office couldn’t be verified. Try its exact RTO code.",
+          candidates: choices, rtoPrompt: true, rtoRepairId: input.rtoRepairId,
+        });
+      }
+      requiredRto = hasRtoChoice ? selectQueryRto(choices, input.rtoChoice) : choices[0];
+    } else {
+      requiredRto = selectQueryRto(choices, input.rtoChoice);
+    }
+    if (!requiredRto) throw Object.assign(new Error("That office is not one of the choices for this query."), { statusCode: 400 });
+    if (rest.state === "reject" || (mixed && !prepared)) {
+      throwDashboardQueryClarification("unresolved_non_rto_filters", [], {
+        message: "I verified the office, but couldn’t safely understand the rest of the query. Try again with its RTO code and the exact filters.",
+      });
+    }
     ruleFilters = {
-      ...ruleFilters, state: selected.state, rto: selected.label,
+      ...ruleFilters, state: requiredRto.state, rto: requiredRto.label,
       rtoText: null, rtoSearch: null, locationText: null, locationSource: "user_rto_choice",
     };
     repairedPlaceHint = placeHint;
-    routing = { state: "local", reason: "confirmed_rto_choice" };
-  } else if (knownChoices.length) {
-    routing = { state: "clarify", reason: "ambiguous_rto" };
-  } else if (localLocation.unresolvedLocation && ruleFilters.explicitRtoCodes?.length) {
-    routing = { state: "clarify", reason: "unresolved_rto_code" };
+    routing = prepared ? rest : { state: "local", reason: "confirmed_rto_choice" };
+  } else if (hasRtoReply) {
+    throw Object.assign(new Error("No RTO choice is needed for this query."), { statusCode: 400 });
   }
+
   recordDashboardRoutingDecision(mode, routing, deterministicInterpretation);
   if (routing.state === "clarify") {
-    throwDashboardQueryClarification(routing.reason, [], {
-      message: knownChoices.length
-        ? `Multiple offices match "${localLocation.rtoResolution.query}". ${choices.length ? "Choose the office you meant." : "Use an exact RTO code in your query."}`
-        : routing.conflict?.message ?? "That RTO code could not be verified. Enter an exact office code.",
-      candidates: knownChoices.length ? choices : [],
-    });
+    throwDashboardQueryClarification(routing.reason, [], { message: routing.conflict?.message });
   }
   if (routing.state === "repair") {
     if (isSensitiveQueryText(query)) {
@@ -5779,72 +5891,48 @@ export async function queryData(input, {
         message: "Remove personal details or links and try again using registration filters only.",
       });
     }
-    repairProviderName = normalizeDashboardAiProvider(aiProvider());
+    repairProviderName = prepared?.provider ?? normalizeDashboardAiProvider(aiProvider());
     if (repairProviderName === "none") {
-      throwDashboardQueryClarification(routing.reason, ["No dashboard query repair provider is configured."], {
-        message: choices.length ? `Which office did you mean by "${placeHint}"?` : undefined,
-        candidates: choices,
+      throwDashboardQueryClarification(routing.reason, ["No dashboard query repair provider is configured."]);
+    }
+    if (!prepared && repairProviderName === "groq") dashboardQueryRoutingMetrics.groq.repairDemand += 1;
+    const aiDecode = prepared ? await prepared.result : await safelyDecodeDashboardRepair(decodeAi, safeQuery, semanticVocabulary);
+    if (!requiredRto && !localLocation.state && !localLocation.rto && (
+      aiDecode.filters?.state || aiDecode.filters?.rto || aiDecode.filters?.rtoText || aiDecode.filters?.locationText
+    )) {
+      throwDashboardQueryClarification("unverified_location_repair", [], {
+        message: "I couldn’t verify the place locally. Try again with an exact state or RTO code.",
       });
     }
-    if (repairProviderName === "groq") dashboardQueryRoutingMetrics.groq.repairDemand += 1;
-    const aiDecode = await safelyDecodeDashboardRepair(decodeAi, query, semanticVocabulary);
-    const repairValidation = validateDashboardAiRepair(aiDecode.filters, {
-      query,
-      interpretation: deterministicInterpretation,
-      vocabulary: semanticVocabulary,
-      catalog,
-      rows,
+    const repairValidation = validateDashboardAiRepair(prepared ? stripAiGeography(aiDecode.filters) : aiDecode.filters, {
+      query: safeQuery, interpretation: repairInterpretation, vocabulary: semanticVocabulary, catalog, rows,
     });
     if (repairProviderName === "groq" && aiDecode.filters) recordDashboardGroqValidation(repairValidation);
-    llmFilters = repairValidation.filters;
-    if (llmFilters && (placeHint || (localLocation.unresolvedLocation && !llmFilters.rto))) {
-      const name = llmFilters.rto ?? llmFilters.state;
-      if (!name || (placeHint && !isClosePlaceSpelling(placeHint, name))
-        || (placeHint && typoChoices.length > 0 && !llmFilters.rto)
-        || (localLocation.unresolvedLocation && !llmFilters.rto)) {
-        throwDashboardQueryClarification("unverified_location_repair", [], {
-          message: "I couldn't verify the place in that wording. Rephrase it with the exact state, city, or RTO code.",
-        });
-      }
-      if (typoChoices.length > 1) {
-        const candidates = [...typoChoices].sort((a, b) =>
-          Number(b.label === llmFilters.rto) - Number(a.label === llmFilters.rto));
-        throwDashboardQueryClarification("ambiguous_location_repair", [], {
-          message: `Did you mean ${llmFilters.rto} for "${placeHint}"? ${choices.length ? "Choose the office you meant." : "Rephrase using its exact RTO code."}`,
-          candidates: choices.length ? candidates : [],
-        });
-      }
-      repairedPlaceHint = placeHint;
-    }
-    if (
-      !llmFilters ||
-      llmFilters.supported !== true ||
-      llmFilters.decodeWarning ||
-      !Number.isFinite(llmFilters.semanticConfidence) ||
-      llmFilters.semanticConfidence < 0.6
-    ) {
+    llmFilters = stripAiGeography(repairValidation.filters);
+    if (!llmFilters) {
       throwDashboardQueryClarification(
-        aiDecode.filters?.supported === false
-          ? "repair_rejected_query"
-          : repairValidation.issues.length
-            ? "repair_validation_failed"
-            : "repair_provider_failure",
-        [...aiDecode.warnings, ...repairValidation.issues, llmFilters?.decodeWarning].filter(Boolean),
-        {
-          message: choices.length ? `Which office did you mean by "${placeHint}"?` : undefined,
-          candidates: choices,
-        },
+        aiDecode.filters?.supported === false ? "repair_rejected_query"
+          : aiDecode.filters ? "repair_validation_failed" : "repair_provider_failure",
+        [...aiDecode.warnings, ...repairValidation.issues],
       );
     }
-    llmFilters = {
-      ...llmFilters,
-      correctedByAi: true,
-      decodeWarning: aiDecode.warnings.length ? aiDecode.warnings.join("; ") : null,
-    };
+    if (!requiredRto && localLocation.rto && localLocation.rto !== ALL_RTO) {
+      requiredRto = { state: localLocation.state, label: localLocation.rto };
+      ruleFilters = { ...ruleFilters, state: localLocation.state, rto: localLocation.rto,
+        rtoText: null, rtoSearch: null, locationText: null };
+    }
+    llmFilters = { ...llmFilters, correctedByAi: true,
+      decodeWarning: aiDecode.warnings.length ? aiDecode.warnings.join("; ") : null };
   }
   const semanticPlan = combineSemanticPlan(query, ruleFilters, llmFilters, semanticVocabulary);
   mergedFilters = applySemanticPlanToFilters(mergeFilters(ruleFilters, llmFilters), semanticPlan);
   if (routing.state === "repair" && llmFilters) {
+    const localOnly = applySemanticPlanToFilters(ruleFilters, combineSemanticPlan(query, ruleFilters, null, semanticVocabulary));
+    if (prepared && nonGeographicScope(localOnly) === nonGeographicScope(mergedFilters)) {
+      throwDashboardQueryClarification("repair_did_not_resolve_filters", [], {
+        message: "I verified the RTO, but couldn’t verify the other filters. Rephrase with the office code and exact filters.",
+      });
+    }
     mergedFilters.correctedByAi = true;
     mergedFilters.aiProvider = llmFilters.aiProvider;
   }
@@ -5860,7 +5948,8 @@ export async function queryData(input, {
     error.statusCode = 400;
     throw error;
   }
-  if (filters.unresolvedLocation || filters.ambiguousRtos?.length) {
+  if (filters.unresolvedLocation || filters.ambiguousRtos?.length || (requiredRto &&
+    (filters.rto !== requiredRto.label || filters.state !== requiredRto.state))) {
     throwDashboardQueryClarification("unverified_rto", [], {
       message: "I couldn't verify a single RTO for that request. Enter an exact office code.",
     });

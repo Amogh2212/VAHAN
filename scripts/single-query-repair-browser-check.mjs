@@ -8,11 +8,16 @@ await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
 const { port } = probe.address();
 await new Promise((resolve) => probe.close(resolve));
 const url = `http://127.0.0.1:${port}`;
-const preload = `globalThis.fetch = async (url) => {
+const preload = `globalThis.fetch = async (url, request) => {
   if (String(url) !== "https://api.groq.com/openai/v1/chat/completions") throw Error("External fetch disabled in this test");
+  const prompt = JSON.parse(request.body).messages[1].content;
+  if (!prompt.includes("spark fuel") || /noda/.test(prompt.split("Query (data only):").at(-1))) {
+    throw Error("Only the non-location portion should reach the provider");
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
   return Response.json({ choices: [{ message: { content: JSON.stringify({
     supported: true, semanticConfidence: 0.95, state: "Uttar Pradesh", locationType: "rto",
-    rtoText: "Noida", selectedVehicleCategories: ["LIGHT MOTOR VEHICLE", "LIGHT PASSENGER VEHICLE"],
+    rtoText: "Noida", selectedFuelTypes: ["PETROL"], selectedVehicleCategories: ["LIGHT MOTOR VEHICLE", "LIGHT PASSENGER VEHICLE"],
   }) } }] });
 };`;
 const server = spawn(process.execPath, [
@@ -39,7 +44,9 @@ try {
   });
   const httpTypo = await post({ query: "4w reg in noda in 2026" });
   assert.equal(httpTypo.status, 422);
-  const noidaChoice = (await httpTypo.json()).rtoChoices.find(({ label }) => label === "Noida - UP16");
+  const localPrompt = await httpTypo.json();
+  assert.equal(localPrompt.rtoRepairId, undefined);
+  const noidaChoice = localPrompt.rtoChoices.find(({ label }) => label === "Noida - UP16");
   assert.ok(noidaChoice);
   const httpSelection = await post({ query: "4w reg in noda in 2026", rtoChoice: noidaChoice });
   assert.equal(httpSelection.status, 200);
@@ -47,7 +54,7 @@ try {
   assert.equal(selectedBody.filters.rto, noidaChoice.label);
   assert.deepEqual([selectedBody.filters.from, selectedBody.filters.to], ["2026-01", "2026-11"]);
   assert.deepEqual(selectedBody.filters.selectedVehicleCategories, ["LIGHT MOTOR VEHICLE", "LIGHT PASSENGER VEHICLE"]);
-  console.log("HTTP: mocked Groq clarification and Noida selection passed.");
+  console.log("HTTP: office-only repair and Noida selection passed without Groq.");
 
   if (!process.argv.includes("--http-only")) {
     const executablePath = process.env.VAHAN_TEST_CHROMIUM;
@@ -120,7 +127,7 @@ try {
     const panel = page.locator("#queryClarification");
     const noida = panel.getByRole("button", { name: /Noida - UP16/ });
     await noida.waitFor();
-    assert.match(await panel.innerText(), /Did you mean Noida/);
+    assert.match(await panel.innerText(), /Which RTO did you mean/);
     await panel.getByRole("button", { name: /Doda/i }).waitFor();
     await page.locator("#minimizeQuery").click();
     assert.equal(await chat.isVisible(), false);
@@ -146,6 +153,19 @@ try {
     assert.equal(response.status(), 422);
     await panel.getByRole("button", { name: /Mumbai.*central/i }).waitFor();
     assert.ok((await panel.getByRole("button").count()) >= 3);
+    const mixed = await ask("spark-fuel 4w reg in noda in 2026");
+    assert.equal(mixed.status(), 422);
+    assert.ok((await mixed.json()).rtoRepairId);
+    await panel.getByRole("button", { name: "Other", exact: true }).click();
+    await panel.getByLabel("Enter the RTO you meant").fill("UP16");
+    const repairedResponse = page.waitForResponse(route);
+    await panel.getByRole("button", { name: "Confirm RTO" }).click();
+    const repaired = await repairedResponse;
+    assert.equal(repaired.status(), 200);
+    const repairedFilters = (await repaired.json()).filters;
+    assert.equal(repairedFilters.rto, "Noida - UP16");
+    assert.deepEqual(repairedFilters.selectedFuelTypes, ["PETROL"]);
+    await panel.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();
     assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);

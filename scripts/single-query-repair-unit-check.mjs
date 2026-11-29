@@ -53,12 +53,14 @@ assert.equal(clear.filters.rto, noida.label);
 assert.deepEqual([clear.filters.from, clear.filters.to], ["2026-01", "2026-11"]);
 assert.deepEqual(clear.filters.selectedVehicleCategories, plan.selectedVehicleCategories);
 
-const suggestions = await clarification({ query: typo }, configured, "ambiguous_location_repair");
-assert.equal(calls, 1, "Repair route makes at most one actual adapter call.");
-assert.deepEqual(suggestions.rtoChoices[0], noida);
-assert.ok(suggestions.rtoChoices.some(({ label }) => label.includes("DODA")));
+const suggestions = await clarification({ query: typo }, configured, "ambiguous_rto");
+assert.equal(calls, 0, "An RTO-only typo must not call the AI provider.");
+assert.equal(suggestions.rtoPrompt, true);
+assert.equal(suggestions.rtoRepairId, undefined);
+assert.ok(suggestions.rtoChoices.some(({ label }) => label === noida.label));
+const doda = suggestions.rtoChoices.find(({ label }) => label.includes("DODA"));
+assert.ok(doda);
 const selected = await queryData({ query: typo, rtoChoice: noida }, configured);
-assert.equal(calls, 1, "Confirming an office must not call the model again.");
 assert.deepEqual(selected.summary, clear.summary);
 assert.deepEqual(selected.trend, clear.trend);
 assert.equal(selected.filters.rto, clear.filters.rto);
@@ -66,37 +68,88 @@ assert.deepEqual(selected.filters.selectedVehicleCategories, clear.filters.selec
 assert.ok(selected.warnings.some((warning) => warning.includes('Interpreted "noda" as Noida')));
 await assert.rejects(queryData({ query: typo, rtoChoice: { state: "Delhi", label: "DL1" } }, configured),
   (error) => error.statusCode === 400);
-assert.equal(calls, 1);
+assert.equal(calls, 0);
+
+const other = await queryData({ query: typo, rtoOther: "MH01" }, configured);
+assert.match(other.filters.rto, /MUMBAI.*MH1/i);
+assert.deepEqual([other.filters.from, other.filters.to], ["2026-01", "2026-11"]);
+const otherOptions = await clarification({ query: typo, rtoOther: "Mumbai" }, configured, "ambiguous_rto");
+assert.ok(otherOptions.rtoChoices.length >= 3);
+assert.equal((await queryData({ query: typo, rtoOther: "Mumbai", rtoChoice: otherOptions.rtoChoices[0] }, configured)).filters.rto,
+  otherOptions.rtoChoices[0].label);
+assert.equal((await clarification({ query: typo, rtoOther: "not an officezzz" }, configured)).rtoPrompt, true);
+assert.equal(calls, 0);
 
 const mumbaiOptions = await clarification({ query: mumbai }, configured, "ambiguous_rto");
 assert.ok(mumbaiOptions.rtoChoices.length >= 3);
 const mumbaiAnswer = await queryData({ query: mumbai, rtoChoice: mumbaiOptions.rtoChoices[0] }, configured);
-assert.equal(calls, 1);
 assert.equal(mumbaiAnswer.filters.rto, mumbaiOptions.rtoChoices[0].label);
-assert.equal(mumbaiAnswer.filters.from, "2026-10");
-assert.equal(mumbaiAnswer.filters.to, "2026-10");
+assert.deepEqual([mumbaiAnswer.filters.from, mumbaiAnswer.filters.to], ["2026-10", "2026-10"]);
 assert.deepEqual(mumbaiAnswer.filters.selectedVehicleCategories, ["TWO WHEELER(NT)", "TWO WHEELER(T)"]);
 assert.equal(mumbaiAnswer.dataStatus, "missing", "Missing coverage is a data result, not AI repair.");
-assert.equal(calls, 1);
+assert.equal(calls, 0);
 
-await clarification({ query: "Registrations in xangalore in 2026" }, configured, "ambiguous_fuzzy_match");
+const mixed = "spark-fuel 4w reg in noda in 2026";
+let finishRepair;
+let started = 0;
+const mixedDependencies = {
+  aiProvider: () => "groq",
+  decodeAi: async (safeQuery) => {
+    started++;
+    assert.doesNotMatch(safeQuery, /noda|doda|noida/i);
+    assert.match(safeQuery, /spark fuel/);
+    return new Promise((resolve) => { finishRepair = resolve; });
+  },
+};
+const pending = await clarification({ query: mixed }, mixedDependencies, "ambiguous_rto");
+assert.equal(started, 1, "Background repair must have started before choices are returned.");
+assert.ok(pending.rtoRepairId);
+const answerWhilePending = queryData({ query: mixed, rtoChoice: doda, rtoRepairId: pending.rtoRepairId }, mixedDependencies);
+let finished = false;
+void answerWhilePending.then(() => { finished = true; }, () => { finished = true; });
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(finished, false, "No result may be fetched before both parts are ready.");
+assert.equal(started, 1, "Selecting an RTO must reuse the in-flight repair.");
+finishRepair({ filters: { ...plan, aiProvider: "Groq", selectedFuelTypes: ["PETROL"] }, warnings: [] });
+const joined = await answerWhilePending;
+assert.equal(joined.filters.rto, doda.label, "The user's office overrides any model geography.");
+assert.equal(joined.filters.state, doda.state);
+assert.deepEqual(joined.filters.selectedFuelTypes, ["PETROL"]);
+assert.deepEqual(joined.filters.selectedVehicleCategories, plan.selectedVehicleCategories);
+assert.deepEqual([joined.filters.from, joined.filters.to], ["2026-01", "2026-11"]);
+assert.equal(joined.filters.aiProvider, "Groq");
+const mixedOther = await queryData({ query: mixed, rtoOther: "UP16", rtoRepairId: pending.rtoRepairId }, mixedDependencies);
+assert.equal(mixedOther.filters.rto, noida.label);
+assert.deepEqual(mixedOther.filters.selectedFuelTypes, ["PETROL"]);
+assert.equal(started, 1);
+
+await clarification({ query: mixed.replace("2026", "2025"), rtoChoice: noida, rtoRepairId: pending.rtoRepairId },
+  mixedDependencies, "rto_repair_expired");
+await clarification({ query: mixed, rtoChoice: noida }, mixedDependencies, "unresolved_non_rto_filters");
+const noProvider = { aiProvider: () => "none", decodeAi: () => { throw Error("Must not call AI"); } };
+const unavailable = await clarification({ query: mixed }, noProvider, "ambiguous_rto");
+assert.equal(unavailable.rtoRepairId, undefined);
+await clarification({ query: mixed, rtoChoice: noida }, noProvider, "unresolved_non_rto_filters");
+
+const failed = await clarification({ query: mixed }, provider(null, 429));
+assert.ok(failed.rtoRepairId);
+await clarification({ query: mixed, rtoChoice: noida, rtoRepairId: failed.rtoRepairId }, configured, "repair_provider_failure");
+assert.equal(calls, 1);
+const noNewFilters = await clarification({ query: mixed }, provider(plan));
+await clarification({ query: mixed, rtoChoice: noida, rtoRepairId: noNewFilters.rtoRepairId }, configured, "repair_did_not_resolve_filters");
+assert.equal(calls, 2);
+
+const xangalore = await clarification({ query: "Registrations in xangalore in 2026" }, configured);
+assert.equal(xangalore.rtoPrompt, true);
 await assert.rejects(queryData({ query: "EV diesel registrations in Delhi in 2026" }, configured),
   (error) => error.details?.code === "conflicting_fuels");
-assert.equal(calls, 1);
-
 await clarification({ query: "Show spark-fuel vehicle registrations in Delhi in 2026, email name@example.test" },
   configured, "sensitive_query_text");
-assert.equal(calls, 1);
-
-const stateOnly = provider({ ...plan, rtoText: null, locationType: "state" });
-await clarification({ query: typo }, stateOnly, "unverified_location_repair");
-const fallback = await clarification({ query: typo }, provider(null, 429));
-assert.ok(fallback.rtoChoices.some(({ label }) => label === noida.label));
-assert.equal(calls, 3);
+assert.equal(calls, 2);
 
 const accepted = await queryData({ query: "Show spark-fuel vehicle registrations in Maharashtra in January 2025." },
   provider({ supported: true, semanticConfidence: 0.95, state: "Maharashtra", selectedFuelTypes: ["PETROL"] }));
 assert.deepEqual(accepted.filters.selectedFuelTypes, ["PETROL"]);
 assert.equal(accepted.filters.aiProvider, "Groq");
-assert.equal(calls, 4);
-console.log("Single-query repair: local, mocked Groq, clarification, rejection, and missing-data assertions passed.");
+assert.equal(calls, 3);
+console.log("Query repair: local, all four routes, Other, parallel/masked Groq, and invalid-plan handling passed.");

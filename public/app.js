@@ -1181,6 +1181,8 @@ function openPrintableReport() {
 /* API Call */
 
 const queryClarification = document.querySelector("#queryClarification");
+const otherRtoForm = document.querySelector("#queryOtherRtoForm");
+const otherRtoInput = document.querySelector("#queryOtherRto");
 
 function clearQueryClarification() {
   if (!queryClarification) return;
@@ -1192,6 +1194,12 @@ function showQueryClarification(body, payload, label) {
   document.querySelector("#queryClarificationMessage").textContent = body.error;
   const options = document.querySelector("#queryClarificationChoices");
   options.replaceChildren();
+  const { rtoChoice: previousChoice, rtoRepairId: previousRepair, ...original } = payload;
+  const reply = { ...original, ...(body.rtoRepairId ? { rtoRepairId: body.rtoRepairId } : {}) };
+  if (otherRtoForm) {
+    otherRtoForm.hidden = true;
+    otherRtoForm.onsubmit = null;
+  }
   for (const choice of Array.isArray(body.rtoChoices) ? body.rtoChoices : []) {
     const button = document.createElement("button");
     button.type = "button";
@@ -1200,9 +1208,30 @@ function showQueryClarification(body, payload, label) {
     button.addEventListener("click", () => {
       addQueryChatMessage(button.textContent, { user: true });
       input.focus();
-      submitAnswer({ ...payload, rtoChoice: { state: choice.state, label: choice.label } }, label).catch(() => {});
+      submitAnswer({ ...reply, rtoChoice: { state: choice.state, label: choice.label } }, label).catch(() => {});
     });
     options.appendChild(button);
+  }
+  if (body.rtoPrompt && otherRtoForm && otherRtoInput) {
+    const other = document.createElement("button");
+    other.type = "button";
+    other.className = "secondary-action";
+    other.textContent = "Other";
+    other.addEventListener("click", () => {
+      otherRtoForm.hidden = false;
+      otherRtoInput.value = reply.rtoOther ?? "";
+      otherRtoInput.focus();
+      scrollQueryChat();
+    });
+    options.appendChild(other);
+    otherRtoForm.onsubmit = (event) => {
+      event.preventDefault();
+      const rtoOther = otherRtoInput.value.trim();
+      if (!rtoOther) { otherRtoInput.focus(); return; }
+      addQueryChatMessage(rtoOther, { user: true });
+      input.focus();
+      submitAnswer({ ...reply, rtoOther }, label).catch(() => {});
+    };
   }
   queryClarification.hidden = false;
   setQueryChatStatus("clarify");

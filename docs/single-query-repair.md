@@ -1,40 +1,42 @@
-# VAHAN single-query search repair
+# VAHAN single-query repair
 
-The dashboard still supports the existing registration-total request, with no
-conversation history or follow-up context. The local parser, catalog and data
-coverage checks are authoritative. Clear queries and safe local spelling fixes
-run without a model. Conflicting or unsupported requests fail locally. If the
-location is already known to match multiple offices, the dashboard offers
-verified office choices instead of asking the model to pick. Confirming an
-office resubmits the same question; the server verifies that the office is a
-candidate for that exact scope.
+Query understanding stays local-first. Results always come from VAHAN data, not
+from the model. The four paths are:
 
-For unresolved wording, one configured provider may propose filters. AI is
-never called because rows are missing or the count is zero. The existing
-validation remains mandatory. Short, unidentified location tokens such as
-`noda` receive additional catalog checks: Noida and Doda are both one edit away,
-so a Noida proposal does not by itself authorize an office selection. The UI can
-show the catalog choices even if the provider is unavailable. If a response tries
-to broaden a location typo into a state or national total, the query asks for
-clarification instead. Detected personal contact details and links in repair
-requests are not forwarded to the provider.
+| What the parser finds | What the chat does |
+| --- | --- |
+| Clear registration query | Run it locally with no model call. |
+| Only the RTO is unclear | Show catalog choices and **Other** without calling the model. Verify the selected office or code against the catalog. |
+| Only non-RTO wording is unclear | Ask the configured provider for a filter plan. Validate it against the existing query contract and keep the locally understood location. |
+| An unclear RTO and unclear filters | Show the RTO picker immediately. At the same time, ask the configured provider to repair only the rest of the query, with the ambiguous office phrase removed. Wait for both before querying registration records. |
 
-## Testing
+For example, `4w reg in noda in 2026` offers Noida and Doda without an AI call.
+**Other** lets the user type a different office name or code. The server matches
+that entry against its catalog; if it only finds a fuzzy match or more than one
+office, the user must confirm a choice.
 
-- `npm run check:query-phase1` runs local routes and a mocked Groq transport
-  against checked-in catalog and CSV fixtures.
-- `npm run check:query-phase1:browser` runs the dashboard in Chromium against an
-  isolated local server with a mocked Groq response and no live source refresh.
-- Neither test uses production data connections, credentials, or model quota.
+Mixed queries use an opaque, short-lived repair reference bound to the original
+query. Retrying the office choice reuses the same in-flight or finished repair.
+The model cannot set the RTO, and a plan that doesn't resolve any of the other
+filters does not trigger a broader search. The cache is bounded and
+process-local; after a process restart, expiry, or an instance change, re-run the
+original query. If the provider isn't configured, is unavailable, or the text
+cannot be separated reliably, the service asks for exact filters instead.
+Detected personal details and links are not sent to the repair provider.
+Missing registration data and zero counts do not trigger AI repair.
 
-## Isolated live evaluation
+## Tests
 
-Set `AI_QUERY_PROVIDER=groq`, supply a test `GROQ_API_KEY` through the
-environment (never in browser code or the repository), and use
-`GROQ_MODEL=openai/gpt-oss-20b` if overriding the new default. Disable the
-independent query-agent shadow worker and live data refresh. Replay a small,
-labeled sample of genuinely unresolved queries with at least 30 seconds between
-cold adapter calls at the default settings. Record accepted filters, safe
-clarifications, latency, rate-limit events and outbound call counts. Compare
-against local-only controls. Changing the checked-in default model does not
-enable the provider: the production blueprint remains `AI_QUERY_PROVIDER=none`.
+- `npm run check:query-phase1`: all four paths, verified office changes, concurrent
+  repair, tampered references, provider failure, and preserved dates and filters.
+- `npm run check:query-phase1:browser`: real chat UI with a mocked Groq transport
+  and no live data refresh.
+- `npm run check:query-acceptance`: the existing 200-query routing contract and
+  provider-failure scenarios.
+
+No provider credentials or production data connections are needed for these
+tests. To evaluate the real Groq adapter separately, use a private test
+environment with `AI_QUERY_PROVIDER=groq` and a test `GROQ_API_KEY`. Keep live
+refresh and the query-agent shadow worker off. Leave at least 30 seconds between
+cold adapter calls at the default settings. This change does not enable AI in
+production or add a Gemini adapter.
