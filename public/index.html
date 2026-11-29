@@ -8,7 +8,7 @@
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
-    <link rel="stylesheet" href="/query-chat.css?v=1" />
+    <link rel="stylesheet" href="/query-chat.css?v=2" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
@@ -88,14 +88,15 @@
       <section class="query-chat-panel" id="queryPanel" aria-labelledby="queryChatTitle" hidden>
         <header class="query-chat-header">
           <img src="/assets/branding/vahan-query-bot.webp" alt="" width="32" height="42" />
-          <div><h2 id="queryChatTitle">Ask Vahan</h2><p>Vehicle registration data</p></div>
+          <div><h2 id="queryChatTitle">Ask Vahan</h2><p id="queryChatStatus" class="query-chat-status" data-state="idle" role="status" aria-atomic="true"><span class="query-chat-status-dot" aria-hidden="true"></span><span id="queryChatStatusText">Ready</span></p></div>
           <button type="button" id="minimizeQuery" class="query-chat-minimize" aria-label="Minimize chat" title="Minimize chat">−</button>
         </header>
         <div class="query-chat-body" id="queryChatBody">
-          <p class="query-chat-message">Hi! Ask me about registrations by place, vehicle type, fuel, or date.</p>
+          <div class="query-chat-message"><span class="query-chat-speaker">Vahan</span><p>Hi! Ask me about registrations by place, vehicle type, fuel, or date.</p></div>
           <div id="queryChatLog" role="log" aria-label="Chat messages"></div>
           <div id="queryClarification" class="query-clarification query-chat-message" hidden>
-            <p id="queryClarificationMessage" role="status"></p>
+            <span class="query-chat-speaker">Vahan</span>
+            <p id="queryClarificationMessage"></p>
             <div id="queryClarificationChoices" aria-label="Matching RTO offices"></div>
           </div>
         </div>
@@ -115,6 +116,6 @@
       </section>
     </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=query-chat-v1"></script>
+    <script src="/app.js?v=query-chat-v2"></script>
   </body>
 </html>

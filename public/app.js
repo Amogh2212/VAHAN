@@ -25,6 +25,24 @@ const queryLauncher = document.querySelector("#queryLauncher");
 const queryPanel = document.querySelector("#queryPanel");
 const queryChatBody = document.querySelector("#queryChatBody");
 const queryChatLog = document.querySelector("#queryChatLog");
+const queryChatStatus = document.querySelector("#queryChatStatus");
+const queryChatStatusText = document.querySelector("#queryChatStatusText");
+const queryChatStates = {
+  idle: "Ready",
+  thinking: "Thinking…",
+  clarify: "Waiting for your reply",
+  refreshing: "Updating data…",
+  answered: "Result ready",
+  unavailable: "Data unavailable",
+  stale: "Showing saved data",
+  error: "Query couldn’t complete",
+};
+
+function setQueryChatStatus(state) {
+  if (queryChatStatus.dataset.state === state) return;
+  queryChatStatus.dataset.state = state;
+  queryChatStatusText.textContent = queryChatStates[state];
+}
 
 function scrollQueryChat() {
   queryChatBody.scrollTop = queryChatBody.scrollHeight;
@@ -61,7 +79,10 @@ function addQueryChatMessage(text, { user = false, dashboardLink = false } = {})
   message.className = user ? "query-chat-message is-user" : "query-chat-message";
   const line = document.createElement("p");
   line.textContent = text;
-  message.append(line);
+  const speaker = document.createElement("span");
+  speaker.className = "query-chat-speaker";
+  speaker.textContent = user ? "You" : "Vahan";
+  message.append(speaker, line);
   if (dashboardLink) {
     const view = document.createElement("button");
     view.type = "button";
@@ -84,6 +105,7 @@ const monthFmt = new Intl.DateTimeFormat("en", { month: "short", year: "numeric"
 let activeRefreshJobId = null;
 let activeQueryController = null;
 let activeQueryRequestId = 0;
+let chatStatusRequestId = null;
 let activeSubmissionToken = null;
 let showZeroResultRows = false;
 let latestData = null;
@@ -773,6 +795,11 @@ function render(data, query, requestId) {
   selectedDistributionMonth = null;
   setText("answerHeading", `Registration evidence for “${query}”`);
   const status = data.dataStatus ?? "complete";
+  if (chatStatusRequestId === requestId) {
+    setQueryChatStatus(data.liveRefresh?.status === "pending" ? "refreshing"
+      : ["missing", "fetch_failed"].includes(status) ? "unavailable"
+      : status === "stale" ? "stale" : "answered");
+  }
   const hasTrustedRows = !isUntrustedStatus(status) && (data.rows?.length ?? 0) > 0;
   setExportButtonsEnabled(Boolean(latestData) && hasTrustedRows);
   document.querySelector("#summaryCards")?.classList.toggle("is-untrusted", isUntrustedStatus(status));
@@ -1178,6 +1205,7 @@ function showQueryClarification(body, payload, label) {
     options.appendChild(button);
   }
   queryClarification.hidden = false;
+  setQueryChatStatus("clarify");
   scrollQueryChat();
   renderWarnings([]);
   return true;
@@ -1188,6 +1216,7 @@ async function runQuery(query, payload = { query }) {
   activeRefreshJobId = null;
   activeQueryController?.abort();
   const requestId = ++activeQueryRequestId;
+  chatStatusRequestId = payload.query ? requestId : null;
   const controller = new AbortController();
   activeQueryController = controller;
 
@@ -1219,7 +1248,12 @@ async function runQuery(query, payload = { query }) {
     if (!render(data, query, requestId)) return { status: "stale", requestId };
     if (data.liveRefresh?.status === "pending" && data.liveRefresh.jobId) {
       activeRefreshJobId = data.liveRefresh.jobId;
-      pollLiveRefresh(data.liveRefresh.jobId, requestId, query);
+      pollLiveRefresh(data.liveRefresh.jobId, requestId, query).catch(() => {
+        if (requestId !== activeQueryRequestId || activeRefreshJobId !== data.liveRefresh.jobId) return;
+        activeRefreshJobId = null;
+        if (chatStatusRequestId === requestId) setQueryChatStatus(data.rows?.length ? "stale" : "unavailable");
+        renderWarnings(["Could not check for updated data. Run the query again to retry."]);
+      });
     }
     return { status: "rendered", requestId };
   } catch (error) {
@@ -1304,6 +1338,7 @@ async function pollLiveRefresh(jobId, requestId, query) {
 async function submitAnswer(payload, label) {
   const submissionToken = Symbol("query submission");
   activeSubmissionToken = submissionToken;
+  setQueryChatStatus(payload.query ? "thinking" : "idle");
   app.classList.add("loading");
   app.setAttribute("aria-busy", "true");
   submitBtn.disabled = true;
@@ -1321,7 +1356,10 @@ async function submitAnswer(payload, label) {
     return result;
   } catch (error) {
     if (activeSubmissionToken === submissionToken) {
-      if (payload.query) addQueryChatMessage(error.message);
+      if (payload.query) {
+        setQueryChatStatus("error");
+        addQueryChatMessage(error.message);
+      }
       renderWarnings(!payload.query || queryPanel.hidden ? [error.message] : []);
     }
     throw error;
@@ -1334,7 +1372,10 @@ async function submitAnswer(payload, label) {
     }
   }
 }
-input.addEventListener("input", clearQueryClarification);
+input.addEventListener("input", () => {
+  clearQueryClarification();
+  if (queryChatStatus.dataset.state === "clarify") setQueryChatStatus("idle");
+});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const query = input.value.trim();

@@ -80,7 +80,25 @@ try {
       await page.locator("#submitBtn").click();
       return response;
     }
-    const typo = await ask("4w reg in noda in 2026");
+    const chatState = (state) => page.waitForFunction((value) => document.querySelector("#queryChatStatus")?.dataset.state === value, state);
+    await chatState("idle");
+    let releaseQuery;
+    const gate = new Promise((resolve) => { releaseQuery = resolve; });
+    const delayQuery = async (route) => { await gate; await route.continue(); };
+    await page.route("**/api/query", delayQuery, { times: 1 });
+    const pendingTypo = ask("4w reg in noda in 2026");
+    try { await chatState("thinking"); } finally { releaseQuery(); }
+    const typo = await pendingTypo;
+    await chatState("clarify");
+    const userMessage = chat.locator(".query-chat-message.is-user").last();
+    const botMessage = chat.locator(".query-chat-message").first();
+    assert.equal(await userMessage.locator(".query-chat-speaker").innerText(), "You");
+    assert.equal(await botMessage.locator(".query-chat-speaker").innerText(), "Vahan");
+    const color = (message) => message.evaluate((element) => getComputedStyle(element).backgroundColor);
+    assert.notEqual(await color(userMessage), await color(botMessage));
+    const userPosition = await userMessage.boundingBox();
+    const botPosition = await botMessage.boundingBox();
+    assert.ok(userPosition.x > botPosition.x);
     assert.equal(typo.status(), 422);
     const panel = page.locator("#queryClarification");
     const noida = panel.getByRole("button", { name: /Noida - UP16/ });
@@ -100,6 +118,7 @@ try {
     assert.deepEqual([body.filters.from, body.filters.to], ["2026-01", "2026-11"]);
     await panel.waitFor({ state: "hidden" });
     assert.match(await page.locator("#scopeSummary").innerText(), /Noida/i);
+    await chatState(["missing", "fetch_failed"].includes(body.dataStatus) ? "unavailable" : body.dataStatus === "stale" ? "stale" : "answered");
 
     await chat.getByRole("button", { name: "View on dashboard" }).click();
     assert.equal(await chat.isVisible(), false);
@@ -112,7 +131,8 @@ try {
     assert.ok((await panel.getByRole("button").count()) >= 3);
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();
-    assert.ok(desktop.x > 1000 && desktop.x + desktop.width <= 1440);
+    assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);
+    assert.ok(1440 - (desktop.x + desktop.width) < 30);
     console.log("Chromium desktop and mobile: launcher, draft and RTO choice preservation, dashboard result, and office picker passed.");
   }
 } finally {
