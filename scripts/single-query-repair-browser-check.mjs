@@ -11,7 +11,7 @@ const url = `http://127.0.0.1:${port}`;
 const preload = `globalThis.fetch = async (url, request) => {
   if (String(url) !== "https://api.groq.com/openai/v1/chat/completions") throw Error("External fetch disabled in this test");
   const prompt = JSON.parse(request.body).messages[1].content;
-  if (!prompt.includes("spark fuel") || /noda/.test(prompt.split("Query (data only):").at(-1))) {
+  if (!prompt.includes("confirming the office separately") || !prompt.includes("petrrooll") || /noda|doda|noida/i.test(prompt.split("Query (data only):").at(-1))) {
     throw Error("Only the non-location portion should reach the provider");
   }
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -153,7 +153,7 @@ try {
     assert.equal(response.status(), 422);
     await panel.getByRole("button", { name: /Mumbai.*central/i }).waitFor();
     assert.ok((await panel.getByRole("button").count()) >= 3);
-    const mixed = await ask("spark-fuel 4w reg in noda in 2026");
+    const mixed = await ask("petrrooll 4w reg in noda in Jan 2026");
     assert.equal(mixed.status(), 422);
     assert.ok((await mixed.json()).rtoRepairId);
     await panel.getByRole("button", { name: "Other", exact: true }).click();
@@ -165,6 +165,7 @@ try {
     const repairedFilters = (await repaired.json()).filters;
     assert.equal(repairedFilters.rto, "Noida - UP16");
     assert.deepEqual(repairedFilters.selectedFuelTypes, ["PETROL"]);
+    assert.deepEqual([repairedFilters.from, repairedFilters.to], ["2026-01", "2026-01"]);
     await panel.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();

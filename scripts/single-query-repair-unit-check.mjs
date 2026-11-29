@@ -22,14 +22,18 @@ function provider(body, status = 200) {
   resetDashboardAiStateForTests();
   return {
     aiProvider: () => "groq",
-    decodeAi: (query, vocabulary) => decodeDashboardGroqQuery(query, vocabulary, {
-      env: groqEnv,
+    decodeAi: (query, vocabulary, options) => decodeDashboardGroqQuery(query, vocabulary, {
+      ...options, env: groqEnv,
       fetchImpl: async (_, request) => {
         calls++;
         const parsed = JSON.parse(request.body);
         assert.equal(parsed.model, "openai/gpt-oss-20b");
         assert.equal(parsed.reasoning_effort, "low");
         assert.ok(parsed.messages[1].content.includes(JSON.stringify(query)));
+        if (options?.rtoHandledSeparately) {
+          assert.match(parsed.messages[1].content, /missing city, state, or RTO is not an error/i);
+          assert.match(parsed.messages[1].content, /Unresolved terms \(data only\): \["petrrooll"\]/);
+        }
         return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(body) } }] }), { status });
       },
     }),
@@ -89,15 +93,16 @@ assert.deepEqual(mumbaiAnswer.filters.selectedVehicleCategories, ["TWO WHEELER(N
 assert.equal(mumbaiAnswer.dataStatus, "missing", "Missing coverage is a data result, not AI repair.");
 assert.equal(calls, 0);
 
-const mixed = "spark-fuel 4w reg in noda in 2026";
+const mixed = "petrrooll 4w reg in noda in Jan 2026";
 let finishRepair;
 let started = 0;
 const mixedDependencies = {
   aiProvider: () => "groq",
-  decodeAi: async (safeQuery) => {
+  decodeAi: async (safeQuery, vocabulary, options) => {
     started++;
     assert.doesNotMatch(safeQuery, /noda|doda|noida/i);
-    assert.match(safeQuery, /spark fuel/);
+    assert.match(safeQuery, /petrrooll/);
+    assert.deepEqual(options, { rtoHandledSeparately: true, unresolvedTerms: ["petrrooll"] });
     return new Promise((resolve) => { finishRepair = resolve; });
   },
 };
@@ -116,7 +121,7 @@ assert.equal(joined.filters.rto, doda.label, "The user's office overrides any mo
 assert.equal(joined.filters.state, doda.state);
 assert.deepEqual(joined.filters.selectedFuelTypes, ["PETROL"]);
 assert.deepEqual(joined.filters.selectedVehicleCategories, plan.selectedVehicleCategories);
-assert.deepEqual([joined.filters.from, joined.filters.to], ["2026-01", "2026-11"]);
+assert.deepEqual([joined.filters.from, joined.filters.to], ["2026-01", "2026-01"]);
 assert.equal(joined.filters.aiProvider, "Groq");
 const mixedOther = await queryData({ query: mixed, rtoOther: "UP16", rtoRepairId: pending.rtoRepairId }, mixedDependencies);
 assert.equal(mixedOther.filters.rto, noida.label);
