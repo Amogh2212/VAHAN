@@ -31,7 +31,11 @@ const fixture = [
 
 const scope = (filters) => ({
   rto: filters.rto, state: filters.state, from: filters.from, to: filters.to,
-  fuel: filters.selectedFuelTypes, vehicles: filters.selectedVehicleCategories,
+  fuel: filters.selectedFuelTypes, vehicleCategories: filters.selectedVehicleCategories,
+  vehicleClasses: filters.selectedVehicleClasses ?? [], vehicleGroups: filters.selectedVehicleGroups ?? [],
+  norms: filters.selectedNorms ?? [], excludedFuel: filters.excludedFuelTypes ?? [],
+  excludedVehicleCategories: filters.excludedVehicleCategories ?? [], excludedVehicleClasses: filters.excludedVehicleClasses ?? [],
+  excludedVehicleGroups: filters.excludedVehicleGroups ?? [], excludedNorms: filters.excludedNorms ?? [],
 });
 try {
   await fs.writeFile(csv, fixture, "utf8");
@@ -45,6 +49,7 @@ try {
         assert.doesNotMatch(prompt.split("Query (data only):").at(-1), /noda|noida|doda/i);
         return Response.json({ choices: [{ message: { content: JSON.stringify({
           supported: true, semanticConfidence: 0.95, metric: "registrations", selectedFuelTypes: ["PETROL"],
+          selectedVehicleCategories: ["LIGHT GOODS VEHICLE"], excludedVehicleCategories: ["LIGHT PASSENGER VEHICLE"], from: "2024-04",
         }) } }] });
       },
     }),
