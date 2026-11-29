@@ -18,7 +18,7 @@ Object.assign(process.env, {
   QUERY_AGENT_MODE: "off",
   TELEGRAM_ENABLE_POLLING: "0",
 });
-if (mock) process.env.GROQ_API_KEY = "test-only";
+if (mock) Object.assign(process.env, { GROQ_API_KEY: "test-only", GROQ_AI_MIN_INTERVAL_MS: "0" });
 const csv = new URL("../data/vahan/vahan_fuel_monthly.csv", import.meta.url);
 const checkedIn = await fs.readFile(csv);
 const fixture = [
@@ -27,6 +27,7 @@ const fixture = [
   "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,PETROL,PETROL,LIGHT PASSENGER VEHICLE,ALL,ALL,313,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
   "2026,1,Uttar Pradesh,Noida - UP16,NON_EV,DIESEL,DIESEL,LIGHT MOTOR VEHICLE|LIGHT PASSENGER VEHICLE,ALL,ALL,400,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
   "2026,1,Jammu & Kashmir,DODA ARTO - JK6,NON_EV,PETROL,PETROL,LIGHT MOTOR VEHICLE|LIGHT PASSENGER VEHICLE,ALL,ALL,900,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
+  "2026,1,Jammu & Kashmir,DODA ARTO - JK6,NON_EV,DIESEL,DIESEL,LIGHT MOTOR VEHICLE|LIGHT PASSENGER VEHICLE,ALL,ALL,725,2026-02-10T00:00:00.000Z,https://example.invalid/fixture",
 ].join("\n") + "\n";
 
 const scope = (filters) => ({
@@ -48,34 +49,49 @@ try {
         assert.match(prompt, /confirming the office separately/);
         assert.doesNotMatch(prompt.split("Query (data only):").at(-1), /noda|noida|doda/i);
         return Response.json({ choices: [{ message: { content: JSON.stringify({
-          supported: true, semanticConfidence: 0.95, metric: "registrations", selectedFuelTypes: ["PETROL"],
+          supported: true, semanticConfidence: 0.95, metric: "registrations", selectedFuelTypes: [/dizell|deezell/.test(prompt) ? "DIESEL" : "PETROL"],
           selectedVehicleCategories: ["LIGHT GOODS VEHICLE"], excludedVehicleCategories: ["LIGHT PASSENGER VEHICLE"], from: "2024-04",
         }) } }] });
       },
     }),
   } : undefined;
   const calls = () => dashboardQueryRoutingMetricsSnapshot().groq.invocations;
-  const exact = await queryData({ query: "Petrol four-wheeler registrations in UP16 in Jan 2026" }, deps);
-  assert.equal(calls(), 0, "The exact query must use no Groq calls.");
-  if (mock) console.log(JSON.stringify({ mockExact: exact.summary.total, status: exact.dataStatus }));
-  assert.equal(exact.summary.total, 150, "The exact query must find the fixture rows and exclude decoys.");
+  const cases = [
+    ["dizell", "DIESEL", "Noida - UP16", "UP16", 400],
+    ["pettrrol", "PETROL", "Noida - UP16", "UP16", 150],
+    ["deezell", "DIESEL", "DODA ARTO - JK6", "JK6", 725],
+  ];
+  for (const [index, [typo, fuel, office, code, count]] of cases.entries()) {
+    if (index > 0 && !mock) await new Promise((resolve) => setTimeout(resolve, 31000));
+    try {
+      const before = calls();
+      const exact = await queryData({ query: fuel + " four-wheeler registrations in " + code + " in Jan 2026" }, deps);
+      assert.equal(calls(), before, "Exact query made a Groq call.");
+      assert.equal(exact.summary.total, count, "Exact result did not match fixture count.");
+      const query = typo + " 4w reg in noda in Jan 2026";
+      let prompt;
+      await assert.rejects(queryData({ query }, deps), (error) => {
+        prompt = error.details;
+        return error.statusCode === 422 && prompt?.rtoPrompt === true;
+      });
+      const rtoChoice = prompt.rtoChoices.find(({ label }) => label === office);
+      assert.ok(rtoChoice && prompt.rtoChoices.length > 1 && prompt.rtoRepairId, "Missing local office choices or repair ID.");
+      const repaired = await queryData({ query, rtoChoice, rtoRepairId: prompt.rtoRepairId }, deps);
+      assert.equal(repaired.filters.aiProvider, "Groq", "Expected Groq repair.");
+      assert.deepEqual(scope(repaired.filters), scope(exact.filters), "Filters differ.");
+      assert.equal(repaired.summary.total, count, "Repaired result differs.");
+      assert.equal(calls() - before, 1, "Expected exactly one Groq call.");
+      console.log(JSON.stringify({ case: typo, office, fuel, count, mode: mock ? "mock" : "live", exactCalls: 0, mixedCalls: 1, pass: true }));
+    } catch (failure) {
+      const code = (v) => typeof v === "string" && /^[a-z][A-Za-z0-9_]{0,80}$/.test(v);
+      const reason = failure?.details?.routingReason;
+      console.error(JSON.stringify({case: typo, office, pass: false,
+        reason: code(reason) ? reason : failure?.code === "ERR_ASSERTION" ? "assertion_failed" : "unexpected_error",
+        codes: (failure?.details?.providerWarnings ?? []).filter(code)}));
+      process.exitCode = 1;
+    }
+  }
 
-  const query = "petrrooll 4w reg in noda in Jan 2026";
-  let prompt;
-  await assert.rejects(queryData({ query }, deps), (error) => {
-    prompt = error.details;
-    return error.statusCode === 422 && prompt?.rtoPrompt === true;
-  });
-  const rtoChoice = prompt.rtoChoices.find(({ label }) => label === "Noida - UP16");
-  assert.ok(rtoChoice && prompt.rtoChoices.some(({ label }) => /doda/i.test(label)) && prompt.rtoRepairId,
-    "Expected the catalog picker and one background repair.");
-  const repaired = await queryData({ query, rtoChoice, rtoRepairId: prompt.rtoRepairId }, deps);
-  assert.equal(repaired.filters.aiProvider, "Groq", "The canary must exercise Groq, not the local fallback.");
-  assert.deepEqual(scope(repaired.filters), scope(exact.filters), "The repaired scope must equal the exact one.");
-  assert.equal(repaired.summary.total, exact.summary.total, "The repaired count must equal the exact one.");
-  assert.equal(calls(), 1, "The mixed query and RTO confirmation must use exactly one call.");
-  console.log(JSON.stringify({ mode: mock ? "mock" : "live", data: "synthetic fixture", count: repaired.summary.total, scope: scope(repaired.filters),
-    exactGroqCalls: 0, mixedGroqCalls: calls(), matches: true }));
 } catch (error) {
   // Do not expose provider responses or secrets in GitHub's public logs.
   const reason = error?.details?.routingReason;
@@ -89,3 +105,4 @@ try {
 } finally {
   await fs.writeFile(csv, checkedIn);
 }
+
