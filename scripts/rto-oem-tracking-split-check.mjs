@@ -10,12 +10,18 @@ import { oemTrackingSchemaDatabaseUrl } from "./apply-rto-oem-tracking-schema.mj
 
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), "vahan-oem-split-"));
 const port = Number(process.env.OEM_TEST_PORT || 57382);
-const pg = new EmbeddedPostgres({ databaseDir: directory, user: "testuser", password: "test-only", port, persistent: false, postgresFlags: ["-h", "127.0.0.1", "-k", ""], initdbFlags: ["--locale=C"], onLog: (line) => { if (/FATAL|PANIC/.test(line)) process.stderr.write(line); } });
+const fixturePassword = "test-only";
+const pg = new EmbeddedPostgres({ databaseDir: directory, user: "testuser", password: fixturePassword, port, persistent: false, postgresFlags: ["-h", "127.0.0.1", "-k", ""], initdbFlags: ["--locale=C"], onLog: (line) => { if (/FATAL|PANIC/.test(line)) process.stderr.write(line); } });
 try {
   await pg.initialise();
   await pg.start();
   for (const name of ["primary_test", "oem_test"]) await pg.createDatabase(name);
-  const pgUrl = (db) => `postgresql://testuser:test-only@127.0.0.1:${port}/${db}?sslmode=disable`;
+  const pgUrl = (db) => {
+    const url = new URL(`postgresql://127.0.0.1:${port}/${db}?sslmode=disable`);
+    url.username = "testuser";
+    url.password = fixturePassword;
+    return url.href;
+  };
   process.env.DATABASE_URL = pgUrl("primary_test");
   assert.equal(getOemPool(), getPool(), "without configuration, keep existing database behavior");
   const sourceSchema = await fs.readFile(new URL("../db/rto-oem-tracking.sql", import.meta.url), "utf8");
