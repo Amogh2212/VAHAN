@@ -45,7 +45,7 @@ const server = http.createServer(async (request, response) => {
 let browser;
 try {
   await listen(server, PORT);
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.VAHAN_TEST_CHROMIUM });
   const page = await browser.newPage({ acceptDownloads: true });
   const consoleErrors = [];
   page.on("console", (message) => {
@@ -62,6 +62,7 @@ try {
   });
 
   await page.goto(`${BASE_URL}/?query=${encodeURIComponent(MAHARASHTRA_QUERY)}`, { waitUntil: "domcontentloaded" });
+  await page.locator("#queryLauncher").click();
   await page.locator("#queryInput").fill(DELHI_QUERY);
   await page.locator("#queryForm").evaluate((form) => form.requestSubmit());
   await page.waitForFunction(() => document.querySelector("#total")?.textContent === "222");

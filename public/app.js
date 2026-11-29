@@ -21,6 +21,64 @@ const queryShortcutButtons = document.querySelectorAll("[data-query]");
 const querySuggestions = document.querySelector("#querySuggestions");
 const querySuggestionButtons = document.querySelectorAll("[data-query-suggestion]");
 
+const queryLauncher = document.querySelector("#queryLauncher");
+const queryPanel = document.querySelector("#queryPanel");
+const queryChatBody = document.querySelector("#queryChatBody");
+const queryChatLog = document.querySelector("#queryChatLog");
+
+function scrollQueryChat() {
+  queryChatBody.scrollTop = queryChatBody.scrollHeight;
+}
+
+function setQueryChatOpen(open, { restoreFocus = true } = {}) {
+  queryPanel.hidden = !open;
+  queryLauncher.hidden = open;
+  queryLauncher.setAttribute("aria-expanded", String(open));
+  if (open) {
+    input.focus();
+    scrollQueryChat();
+  } else if (restoreFocus) {
+    queryLauncher.focus();
+  }
+}
+
+queryLauncher.addEventListener("click", () => setQueryChatOpen(true));
+document.querySelector("#minimizeQuery").addEventListener("click", () => setQueryChatOpen(false));
+document.querySelector("#skipToQuery").addEventListener("click", (event) => {
+  event.preventDefault();
+  setQueryChatOpen(true);
+});
+queryPanel.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !event.isComposing) {
+    event.preventDefault();
+    event.stopPropagation();
+    setQueryChatOpen(false);
+  }
+});
+
+function addQueryChatMessage(text, { user = false, dashboardLink = false } = {}) {
+  const message = document.createElement("div");
+  message.className = user ? "query-chat-message is-user" : "query-chat-message";
+  const line = document.createElement("p");
+  line.textContent = text;
+  message.append(line);
+  if (dashboardLink) {
+    const view = document.createElement("button");
+    view.type = "button";
+    view.className = "text-action";
+    view.textContent = "View on dashboard";
+    view.addEventListener("click", () => {
+      setQueryChatOpen(false, { restoreFocus: false });
+      document.querySelector("#answerHeading").focus();
+    });
+    // The dashboard displays only the most recent result.
+    queryChatLog.querySelector(".text-action")?.remove();
+    message.append(view);
+  }
+  queryChatLog.append(message);
+  scrollQueryChat();
+}
+
 const fmt = new Intl.NumberFormat("en-IN");
 const monthFmt = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 let activeRefreshJobId = null;
@@ -1100,7 +1158,6 @@ const queryClarification = document.querySelector("#queryClarification");
 function clearQueryClarification() {
   if (!queryClarification) return;
   queryClarification.hidden = true;
-  queryClarification.closest(".query-workbench")?.classList.remove("has-clarification");
 }
 
 function showQueryClarification(body, payload, label) {
@@ -1113,12 +1170,15 @@ function showQueryClarification(body, payload, label) {
     button.type = "button";
     button.className = "secondary-action";
     button.textContent = `${choice.label} (${choice.state})`;
-    button.addEventListener("click", () =>
-      submitAnswer({ ...payload, rtoChoice: { state: choice.state, label: choice.label } }, label).catch(() => {}));
+    button.addEventListener("click", () => {
+      addQueryChatMessage(button.textContent, { user: true });
+      input.focus();
+      submitAnswer({ ...payload, rtoChoice: { state: choice.state, label: choice.label } }, label).catch(() => {});
+    });
     options.appendChild(button);
   }
   queryClarification.hidden = false;
-  queryClarification.closest(".query-workbench")?.classList.add("has-clarification");
+  scrollQueryChat();
   renderWarnings([]);
   return true;
 }
@@ -1249,8 +1309,23 @@ async function submitAnswer(payload, label) {
   submitBtn.disabled = true;
   submitBtn.querySelector(".btn-text").textContent = "Loading answer…";
   renderWarnings([latestResult ? "Loading the new scope. The previous answer and its exports remain available below." : "Loading registrations for your scope…"]);
-  try { await runQuery(label, payload); }
-  catch (error) { if (activeSubmissionToken === submissionToken) renderWarnings([error.message]); throw error; }
+  try {
+    const result = await runQuery(label, payload);
+    if (result.status === "rendered" && payload.query && activeSubmissionToken === submissionToken) {
+      const location = latestData?.filters?.rto;
+      const matches = location ? ` for ${location}` : "";
+      addQueryChatMessage(`Dashboard updated${matches}. Check the data status and registration totals there.`, { dashboardLink: true });
+    } else if (result.status === "rendered" && !payload.query) {
+      queryChatLog.querySelector(".text-action")?.remove();
+    }
+    return result;
+  } catch (error) {
+    if (activeSubmissionToken === submissionToken) {
+      if (payload.query) addQueryChatMessage(error.message);
+      renderWarnings(!payload.query || queryPanel.hidden ? [error.message] : []);
+    }
+    throw error;
+  }
   finally {
     if (activeSubmissionToken === submissionToken) {
       activeSubmissionToken = null;
@@ -1263,8 +1338,9 @@ input.addEventListener("input", clearQueryClarification);
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const query = input.value.trim();
-  if (!query) { renderWarnings(["Enter a query before running the dashboard."]); input.focus(); return; }
+  if (!query) { addQueryChatMessage("Enter a registration question first."); input.focus(); return; }
   input.value = query;
+  addQueryChatMessage(query, { user: true });
   submitAnswer({query},query).catch(() => {});
 });
 const editScope = (section) => VahanUI.openFilters({
@@ -1324,7 +1400,7 @@ dashboardModeButtons.forEach((button) => {
 queryShortcutButtons.forEach((button) => {
   button.addEventListener("click", () => {
     input.value = button.dataset.query;
-    input.focus();
+    setQueryChatOpen(true);
   });
 });
 
@@ -1410,10 +1486,10 @@ if (!initialQuery && navigationType === "reload") {
 }
 if (initialQuery) {
   input.value = initialQuery;
-  runQuery(initialQuery).catch((error) => {
-    renderWarnings([error.message]);
-    app.classList.remove("loading");
-  });
+  addQueryChatMessage(initialQuery, { user: true });
+  submitAnswer({ query: initialQuery }, initialQuery).then((result) => {
+    if (result.status === "clarification" && queryPanel.hidden) setQueryChatOpen(true);
+  }).catch(() => {});
 } else {
   const savedResult = readPersistedResult();
   if (savedResult) {

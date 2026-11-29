@@ -55,6 +55,24 @@ try {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     const route = (response) => new URL(response.url()).pathname === "/api/query";
     await page.goto(url);
+    const launcher = page.locator("#queryLauncher");
+    const chat = page.locator("#queryPanel");
+    const input = page.locator("#queryInput");
+    assert.equal(await chat.isVisible(), false);
+    assert.equal(await launcher.isVisible(), true);
+    await page.waitForFunction(() => document.querySelector("#queryLauncher img")?.naturalWidth > 0);
+    const mascot = await fetch(`${url}/assets/branding/vahan-query-bot.webp`);
+    assert.equal(mascot.headers.get("content-type"), "image/webp");
+    await launcher.click();
+    assert.equal(await input.evaluate((element) => document.activeElement === element), true);
+    const bounds = await chat.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 800);
+    await input.fill("draft");
+    await input.press("Escape");
+    assert.equal(await chat.isVisible(), false);
+    assert.equal(await launcher.evaluate((element) => document.activeElement === element), true);
+    await launcher.click();
+    assert.equal(await input.inputValue(), "draft");
 
     async function ask(text) {
       await page.locator("#queryInput").fill(text);
@@ -68,6 +86,11 @@ try {
     const noida = panel.getByRole("button", { name: /Noida - UP16/ });
     await noida.waitFor();
     assert.match(await panel.innerText(), /Did you mean Noida/);
+    await panel.getByRole("button", { name: /Doda/i }).waitFor();
+    await page.locator("#minimizeQuery").click();
+    assert.equal(await chat.isVisible(), false);
+    await launcher.click();
+    assert.equal(await noida.isVisible(), true);
     const next = page.waitForResponse(route);
     await noida.click();
     const answer = await next;
@@ -78,12 +101,19 @@ try {
     await panel.waitFor({ state: "hidden" });
     assert.match(await page.locator("#scopeSummary").innerText(), /Noida/i);
 
-    await page.locator(".dock-heading label").click();
+    await chat.getByRole("button", { name: "View on dashboard" }).click();
+    assert.equal(await chat.isVisible(), false);
+    assert.equal(await page.locator("#answerHeading").evaluate((element) => document.activeElement === element), true);
+    await launcher.click();
+    assert.match(await page.locator("#queryChatLog").innerText(), /Dashboard updated for Noida/);
     const response = await ask("Two-wheeler registrations in Mumbai RTO in October 2026");
     assert.equal(response.status(), 422);
     await panel.getByRole("button", { name: /Mumbai.*central/i }).waitFor();
     assert.ok((await panel.getByRole("button").count()) >= 3);
-    console.log("Mobile Chromium: typo clarification, user selection, verified scope, and Mumbai office picker passed.");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktop = await chat.boundingBox();
+    assert.ok(desktop.x > 1000 && desktop.x + desktop.width <= 1440);
+    console.log("Chromium desktop and mobile: launcher, draft and RTO choice preservation, dashboard result, and office picker passed.");
   }
 } finally {
   await browser?.close();

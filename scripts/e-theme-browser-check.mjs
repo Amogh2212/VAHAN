@@ -9,7 +9,7 @@ const server=createFixtureServer();
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base=`http://127.0.0.1:${server.address().port}`;
 const out='output/playwright/e-redesign'; await fs.mkdir(out,{recursive:true});
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
 const results=[];
 const screenshot = (page,options) => process.env.E_UI_SCREENSHOTS === '0' ? Promise.resolve() : page.screenshot(options);
 const monthly=buildMonthlySalesReport({rows:fixture.rows.map(r=>({...r,vehicle_category_filter:'ALL'})),month:'2024-12',expectedStates:['Maharashtra'],sourceLabel:'Isolated design fixture'});
@@ -17,9 +17,11 @@ try{
   const page=await browser.newPage({viewport:{width:1536,height:1024}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base,{waitUntil:'networkidle'});
+  await page.locator('#queryLauncher').click();
   await page.locator('#queryInput').fill('Two wheeler registrations in Maharashtra in 2024');
   await page.getByRole('button',{name:'Run query',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#total').textContent==='20,51,429');
+  await page.getByRole('button',{name:'View on dashboard',exact:true}).click();
   assert.equal(await page.locator('.monthly-summary tbody tr:visible').count(),3);
   await page.getByRole('button',{name:'View all months',exact:true}).click();
   assert.equal(await page.locator('.monthly-summary tbody tr:visible').count(),12);
@@ -49,6 +51,7 @@ try{
   assert.ok(!('query' in submitted));
   // A failed replacement preserves the previous answer and its export scope.
   const heading=await page.locator('#answerHeading').innerText();
+  await page.locator('#queryLauncher').click();
   await page.locator('#queryInput').fill('failed fixture');await page.getByRole('button',{name:'Run query',exact:true}).click();
   await page.getByText('Fixture: source unavailable. Try again later.',{exact:true}).waitFor();
   assert.equal(await page.locator('#answerHeading').innerText(),heading);
@@ -58,6 +61,7 @@ try{
   assert.match(await page.locator('#total').innerText(),/—|--/);assert.equal(await page.locator('#downloadCsvBtn').isEnabled(),false);
   await page.locator('#queryInput').fill('Two wheeler registrations in Maharashtra in 2024');await page.getByRole('button',{name:'Run query',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#total').textContent==='20,51,429');
+  await page.getByRole('button',{name:'View on dashboard',exact:true}).click();
   await page.getByRole('button',{name:'Export current answer',exact:true}).click();
   const downloadPromise=page.waitForEvent('download');await page.getByRole('menuitem',{name:'Download CSV',exact:true}).click();
   const download=await downloadPromise;await download.saveAs(`${out}/dashboard.csv`);

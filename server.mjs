@@ -7009,7 +7009,7 @@ async function serveStatic(request, response) {
     return;
   }
   const ext = path.extname(resolved);
-  const contentType = ({ '.js':'text/javascript', '.css':'text/css', '.ttf':'font/ttf', '.woff2':'font/woff2', '.svg':'image/svg+xml', '.txt':'text/plain; charset=utf-8' })[ext] ?? 'text/html';
+  const contentType = ({ '.js':'text/javascript', '.css':'text/css', '.ttf':'font/ttf', '.woff2':'font/woff2', '.svg':'image/svg+xml', '.webp':'image/webp', '.txt':'text/plain; charset=utf-8' })[ext] ?? 'text/html';
   response.writeHead(200, securityHeaders({
     "content-type": contentType,
     "cache-control": ext === ".html" ? "no-cache" : "public, max-age=3600",

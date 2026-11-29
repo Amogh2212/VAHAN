@@ -8,9 +8,10 @@
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
+    <link rel="stylesheet" href="/query-chat.css?v=1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
-    <a class="skip-link" href="#queryInput">Skip to registration query</a>
+    <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
     <div class="app-frame">
       <header class="system-header" id="systemHeader"><a href="/">Vahan Analyst</a></header>
     <main class="shell overview-shell" id="app">
@@ -28,7 +29,7 @@
             </div></div></section>
   <section class="scope-bar" aria-label="Applied query scope"><div id="scopeSummary">Choose a scope or ask your first question.</div><button type="button" id="openFilters" class="secondary-action">Filters <span aria-hidden="true">↗</span></button></section>
   <section id="warnings" class="warnings" aria-live="polite" hidden></section>
-  <section class="result-intro"><h2 id="answerHeading">Explore vehicle registrations</h2><div class="mode-toggle dashboard-mode-toggle" role="group" aria-label="Answer detail level"><button type="button" class="active" data-dashboard-mode="command" aria-pressed="true">Overview</button><button type="button" data-dashboard-mode="analyst" aria-pressed="false">Detail</button><button type="button" data-dashboard-mode="executive" aria-pressed="false">Brief</button></div></section>
+  <section class="result-intro"><h2 id="answerHeading" tabindex="-1">Explore vehicle registrations</h2><div class="mode-toggle dashboard-mode-toggle" role="group" aria-label="Answer detail level"><button type="button" class="active" data-dashboard-mode="command" aria-pressed="true">Overview</button><button type="button" data-dashboard-mode="analyst" aria-pressed="false">Detail</button><button type="button" data-dashboard-mode="executive" aria-pressed="false">Brief</button></div></section>
   <section id="dashboardLayout" class="dashboard-layout" data-mode="command"><div class="overview-metrics"><section class="cards" id="summaryCards">
             <article id="card-total">
               <span>Total registrations</span>
@@ -76,26 +77,44 @@
               </div>
               <dl id="filters" class="filters"></dl>
             </article></details></section>
-  <section class="query-workbench" id="queryPanel"><div class="dock-heading"><label for="queryInput">Ask Vahan</label></div><div class="query-suggestions" id="querySuggestions" hidden aria-label="Suggested questions"><span>Try asking:</span><button type="button" data-query-suggestion="EV registrations in Maharashtra from January to March 2026">EV registrations in Maharashtra</button><button type="button" data-query-suggestion="Two-wheeler registrations in Delhi in 2025">Two-wheelers in Delhi</button><button type="button" data-query-suggestion="Petrol registrations in Karnataka from April to June 2025">Petrol in Karnataka</button></div><form id="queryForm" class="query-form" autocomplete="off">
-            <input
-              id="queryInput"
-              name="query"
-              aria-label="Registration query"
-              placeholder="Ask about registrations by state, vehicle type, fuel, or month"
-              value=""
-            />
-            <button type="submit" id="submitBtn">
-              <span class="btn-text">Run query</span>
-            </button>
-          </form>
-  <div id="queryClarification" class="query-clarification" hidden>
-    <p id="queryClarificationMessage" role="status"></p>
-    <div id="queryClarificationChoices" aria-label="Matching RTO offices"></div>
-  </div></section>
   <p id="freshness" class="freshness">Run a query to see source and coverage information.</p>
 </main>
     </div>
+    <div class="query-chat">
+      <button type="button" class="query-chat-launcher" id="queryLauncher" aria-label="Open Ask Vahan chat" aria-expanded="false" aria-controls="queryPanel">
+        <span>Ask about vehicle registrations</span>
+        <img src="/assets/branding/vahan-query-bot.webp" alt="" width="66" height="88" />
+      </button>
+      <section class="query-chat-panel" id="queryPanel" aria-labelledby="queryChatTitle" hidden>
+        <header class="query-chat-header">
+          <img src="/assets/branding/vahan-query-bot.webp" alt="" width="32" height="42" />
+          <div><h2 id="queryChatTitle">Ask Vahan</h2><p>Vehicle registration data</p></div>
+          <button type="button" id="minimizeQuery" class="query-chat-minimize" aria-label="Minimize chat" title="Minimize chat">−</button>
+        </header>
+        <div class="query-chat-body" id="queryChatBody">
+          <p class="query-chat-message">Hi! Ask me about registrations by place, vehicle type, fuel, or date.</p>
+          <div id="queryChatLog" role="log" aria-label="Chat messages"></div>
+          <div id="queryClarification" class="query-clarification query-chat-message" hidden>
+            <p id="queryClarificationMessage" role="status"></p>
+            <div id="queryClarificationChoices" aria-label="Matching RTO offices"></div>
+          </div>
+        </div>
+        <div class="query-chat-compose">
+          <div class="query-suggestions" id="querySuggestions" hidden aria-label="Suggested questions">
+            <span>Try asking:</span>
+            <button type="button" data-query-suggestion="EV registrations in Maharashtra from January to March 2026">EV registrations in Maharashtra</button>
+            <button type="button" data-query-suggestion="Two-wheeler registrations in Delhi in 2025">Two-wheelers in Delhi</button>
+            <button type="button" data-query-suggestion="Petrol registrations in Karnataka from April to June 2025">Petrol in Karnataka</button>
+          </div>
+          <form id="queryForm" class="query-form" autocomplete="off">
+            <label class="sr-only" for="queryInput">Registration query</label>
+            <input id="queryInput" name="query" placeholder="Ask a question" required />
+            <button type="submit" id="submitBtn"><span class="btn-text">Run query</span></button>
+          </form>
+        </div>
+      </section>
+    </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=single-query-repair-v1"></script>
+    <script src="/app.js?v=query-chat-v1"></script>
   </body>
 </html>

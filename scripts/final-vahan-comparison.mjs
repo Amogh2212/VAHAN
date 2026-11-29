@@ -217,6 +217,8 @@ async function submitAppQuery(page, args) { await page.locator("#queryInput").fi
 async function waitForLiveRefresh(deployedUrl, payload) { const jobId = payload.liveRefresh?.jobId; if (!jobId) throw new Error("The deployed app started a refresh without a refresh job id."); const deadline = Date.now() + REFRESH_TIMEOUT_MS; while (Date.now() < deadline) { const { response, body } = await fetchJson(new URL(`/api/query-refresh/${encodeURIComponent(jobId)}`, deployedUrl)); if (!response.ok) throw new Error(`Refresh job ${jobId} check failed with HTTP ${response.status}.`); if (body?.liveRefresh?.status === "pending") { await new Promise((resolve) => setTimeout(resolve, 1000)); continue; } if (body?.liveRefresh?.status === "failed") throw new Error(body.liveRefresh.error || `Refresh job ${jobId} failed.`); return body; } throw new Error(`Refresh job ${jobId} did not finish within five minutes.`); }
 async function runAppQuery(page, args, { onInitialPayload = null } = {}) {
   await page.goto(args.deployedUrl, { waitUntil: "domcontentloaded", timeout: APP_TIMEOUT_MS });
+  const launcher = page.locator("#queryLauncher");
+  if (await launcher.isVisible()) await launcher.click();
   await page.locator("#queryInput").waitFor({ state: "visible", timeout: APP_TIMEOUT_MS });
   let payload = await submitAppQuery(page, args);
   if (onInitialPayload) await onInitialPayload(payload);
