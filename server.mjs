@@ -5803,10 +5803,10 @@ function nonGeographicScope(filters) {
   return JSON.stringify(keys.map((key) => scalars.has(key) ? filters[key] ?? null : [...(filters[key] ?? [])].sort()));
 }
 
-// The web pilot uses a separate key, without enabling the global provider.
+// The web pilot can reuse the service key without enabling the global provider.
 export function dashboardQueryPilotOptions(user, env = process.env) {
   const allowed = String(env.GROQ_QUERY_PILOT_EMAILS ?? "").toLowerCase().split(",").map((value) => value.trim()).filter(Boolean);
-  const key = compact(env.GROQ_QUERY_PILOT_API_KEY);
+  const key = compact(env.GROQ_QUERY_PILOT_API_KEY) || compact(env.GROQ_API_KEY);
   if (!key || !user?.id || !allowed.includes(String(user.email ?? "").trim().toLowerCase())) return {};
   return {
     aiProvider: () => "groq",
