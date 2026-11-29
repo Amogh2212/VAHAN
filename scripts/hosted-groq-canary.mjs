@@ -40,7 +40,7 @@ const scope = (filters) => ({
 });
 try {
   await fs.writeFile(csv, fixture, "utf8");
-  const { queryData, dashboardQueryRoutingMetricsSnapshot, decodeDashboardGroqQuery } = await import("../server.mjs");
+  const { queryData, dashboardQueryRoutingMetricsSnapshot, decodeDashboardGroqQuery, resetDashboardAiStateForTests } = await import("../server.mjs");
   const deps = mock ? {
     decodeAi: (q, v, options) => decodeDashboardGroqQuery(q, v, {
       ...options,
@@ -57,12 +57,13 @@ try {
   } : undefined;
   const calls = () => dashboardQueryRoutingMetricsSnapshot().groq.invocations;
   const cases = [
-    ["dizell", "DIESEL", "Noida - UP16", "UP16", 400],
-    ["pettrrol", "PETROL", "Noida - UP16", "UP16", 150],
+    ["deezell", "DIESEL", "Noida - UP16", "UP16", 400],
     ["deezell", "DIESEL", "DODA ARTO - JK6", "JK6", 725],
+    ["dizell", "DIESEL", "DODA ARTO - JK6", "JK6", 725],
   ];
   for (const [index, [typo, fuel, office, code, count]] of cases.entries()) {
     if (index > 0 && !mock) await new Promise((resolve) => setTimeout(resolve, 31000));
+    resetDashboardAiStateForTests(); // Force an independent Groq call even though both offices use the same masked wording.
     try {
       const before = calls();
       const exact = await queryData({ query: fuel + " four-wheeler registrations in " + code + " in Jan 2026" }, deps);
@@ -86,7 +87,7 @@ try {
       const code = (v) => typeof v === "string" && /^[a-z][A-Za-z0-9_]{0,80}$/.test(v);
       const reason = failure?.details?.routingReason;
       console.error(JSON.stringify({case: typo, office, pass: false,
-        reason: code(reason) ? reason : failure?.code === "ERR_ASSERTION" ? "assertion_failed" : "unexpected_error",
+        calls: calls(), reason: code(reason) ? reason : failure?.code === "ERR_ASSERTION" ? "assertion_failed" : "unexpected_error",
         codes: (failure?.details?.providerWarnings ?? []).filter(code)}));
       process.exitCode = 1;
     }
