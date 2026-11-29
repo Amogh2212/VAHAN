@@ -18,7 +18,9 @@ office, the user must confirm a choice.
 Mixed queries use an opaque, short-lived repair reference bound to the original
 query. Retrying the office choice reuses the same in-flight or finished repair.
 The provider receives a filter-only prompt that explicitly says the user is
-confirming the RTO separately. The model cannot set the RTO, and a plan that
+confirming the RTO separately. Already-resolved fuel, vehicle, date, and norm
+filters are locked by the server; the model can only fill unresolved dimensions.
+The model cannot set the RTO, and a plan that
 does not resolve any of the other
 filters does not trigger a broader search. The cache is bounded and
 process-local; after a process restart, expiry, or an instance change, re-run the
