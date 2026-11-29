@@ -74,7 +74,10 @@ try {
 } catch (error) {
   // Do not expose provider responses or secrets in GitHub's public logs.
   const reason = error?.details?.routingReason;
-  if (typeof reason === "string" && /^[a-z0-9_]+$/.test(reason)) console.error("Canary routing stopped:", reason);
+  if (typeof reason === "string" && /^[a-z0-9_]+$/.test(reason)) {
+    const codes = (error.details.providerWarnings ?? []).filter((value) => typeof value === "string" && /^[a-z0-9_]{1,100}$/.test(value));
+    console.error("Canary routing stopped:", reason, "Validation codes:", codes.join(", ") || "none");
+  }
   else if (error?.code === "ERR_ASSERTION") console.error("Canary assertion failed:", String(error.message).split("\n")[0]);
   else console.error("Canary failed before verification.");
   process.exitCode = 1;
