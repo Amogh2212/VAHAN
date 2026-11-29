@@ -3157,6 +3157,11 @@ function createDashboardQueryRoutingMetrics() {
       repairDemand: 0,
       invocations: 0,
       quotaRateLimitEvents: 0,
+      credentialErrors: 0,
+      requestErrors: 0,
+      unavailableErrors: 0,
+      timeoutErrors: 0,
+      invalidResponses: 0,
       plansValidated: 0,
       postValidationFailures: 0,
       deterministicComparisons: 0,
@@ -3600,11 +3605,20 @@ export async function decodeDashboardGroqQuery(
         ],
       };
     }
-    if (!response?.ok) throw new Error("Groq returned an unsuccessful response.");
-    const json = await response.json();
+    if (!response?.ok) {
+      const status = response?.status;
+      const bucket = status === 401 || status === 403 ? "credentialErrors"
+        : status >= 400 && status < 500 ? "requestErrors" : "unavailableErrors";
+      dashboardQueryRoutingMetrics.groq[bucket] += 1;
+      return { filters: null, warnings: ["Groq query decoding was unavailable; local rules were used."] };
+    }
+    const json = await response.json().catch(() => null);
     updateDashboardGroqQuota(response, json, currentTime, env);
     const filters = parseJsonFromModelText(json?.choices?.[0]?.message?.content);
-    if (!filters) return { filters: null, warnings: ["Groq returned an invalid filter plan; local rules were used."] };
+    if (!filters) {
+      dashboardQueryRoutingMetrics.groq.invalidResponses += 1;
+      return { filters: null, warnings: ["Groq returned an invalid filter plan; local rules were used."] };
+    }
     const result = { ...filters, aiProvider: "Groq" };
     const ttl = configuredGroqCacheTtl(env);
     if (ttl > 0) {
@@ -3612,7 +3626,9 @@ export async function decodeDashboardGroqQuery(
       dashboardGroqCache.set(cacheKey, { filters: result, expiresAt: currentTime + ttl });
     }
     return { filters: result, warnings: [] };
-  } catch {
+  } catch (error) {
+    const bucket = ["TimeoutError", "AbortError"].includes(error?.name) ? "timeoutErrors" : "unavailableErrors";
+    dashboardQueryRoutingMetrics.groq[bucket] += 1;
     return { filters: null, warnings: ["Groq query decoding was unavailable; local rules were used."] };
   }
 }
@@ -5811,7 +5827,7 @@ export function dashboardQueryPilotOptions(user, env = process.env) {
   return {
     aiProvider: () => "groq",
     decodeAi: (query, vocabulary, options) => decodeDashboardGroqQuery(query, vocabulary, {
-      ...options, env: { ...env, AI_QUERY_PROVIDER: "groq", GROQ_API_KEY: key },
+      ...options, env: { ...env, AI_QUERY_PROVIDER: "groq", GROQ_API_KEY: key, GROQ_MODEL: GROQ_DEFAULT_QUERY_MODEL },
     }),
     repairAudience: user.id,
   };

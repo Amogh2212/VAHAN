@@ -5,7 +5,7 @@ Object.assign(process.env, {
   NODE_ENV: "test", TEST_CURRENT_MONTH: "2026-11",
 });
 
-const { dashboardQueryPilotOptions, decodeDashboardGroqQuery, queryData, resetDashboardAiStateForTests } = await import("../server.mjs");
+const { dashboardQueryPilotOptions, dashboardQueryRoutingMetricsSnapshot, decodeDashboardGroqQuery, queryData, resetDashboardAiStateForTests } = await import("../server.mjs");
 const typo = "4w reg in noda in 2026";
 const explicit = "4w reg in UP16 in 2026";
 const mumbai = "Two-wheeler registrations in Mumbai RTO in October 2026";
@@ -63,6 +63,22 @@ assert.deepEqual(dashboardQueryPilotOptions(pilotTester, { ...reusedKeyEnv, GROQ
 const allowedPilot = dashboardQueryPilotOptions(pilotTester, pilotEnv);
 assert.equal(allowedPilot.aiProvider(), "groq");
 assert.equal(allowedPilot.repairAudience, "pilot-a");
+
+const savedFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async (_, request) => {
+    assert.equal(JSON.parse(request.body).model, "openai/gpt-oss-20b");
+    assert.equal(request.headers.authorization, "Bearer fixture-existing");
+    return new Response(null, { status: 401 });
+  };
+  const reuse = dashboardQueryPilotOptions(pilotTester, { ...reusedKeyEnv, GROQ_MODEL: "unverified-legacy-model" });
+  const authFailure = await reuse.decodeAi("fixture spelling", undefined, {});
+  assert.equal(authFailure.filters, null);
+  assert.equal(dashboardQueryRoutingMetricsSnapshot().groq.credentialErrors, 1);
+} finally {
+  globalThis.fetch = savedFetch;
+  resetDashboardAiStateForTests();
+}
 
 const configured = provider(plan);
 const clear = await queryData({ query: explicit }, configured);
