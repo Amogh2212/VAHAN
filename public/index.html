@@ -7,7 +7,7 @@
     <title>VAHAN Registration Dashboard - Vehicle Registration Intelligence</title>
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/atlas.css" />
+  <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" href="#queryInput">Skip to registration query</a>
@@ -87,11 +87,15 @@
             <button type="submit" id="submitBtn">
               <span class="btn-text">Run query</span>
             </button>
-          </form></section>
+          </form>
+  <div id="queryClarification" class="query-clarification" hidden>
+    <p id="queryClarificationMessage" role="status"></p>
+    <div id="queryClarificationChoices" aria-label="Matching RTO offices"></div>
+  </div></section>
   <p id="freshness" class="freshness">Run a query to see source and coverage information.</p>
 </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=monthly-evidence-v1"></script>
+    <script src="/app.js?v=single-query-repair-v1"></script>
   </body>
 </html>

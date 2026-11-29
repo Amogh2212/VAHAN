@@ -179,3 +179,12 @@ table{width:100%;border-collapse:collapse;font-size:14px}thead{display:table-hea
 .query-suggestions button{min-height:28px;padding:2px 7px;font-size:10px;line-height:1.2}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{.system-header,.query-workbench,.dashboard-actions,.mode-toggle,.scope-bar>button{display:none}body,.shell{background:white;padding:0}.panel{break-inside:avoid}}
+
+
+/* Keep the current question visible while the user chooses a matching office. */
+.query-clarification { margin-top: 9px; font-size: 13px; }
+.query-clarification p { margin: 0 0 6px; }
+#queryClarificationChoices { display: flex; flex-wrap: wrap; gap: 5px; max-height: min(28vh, 160px); overflow-y: auto; }
+#queryClarificationChoices button { min-height: 32px; padding: 4px 9px; }
+.overview-shell .query-workbench.has-clarification { max-height: min(75vh, 390px); padding: 12px 14px 13px; }
+.overview-shell.has-answer .query-workbench.has-clarification .query-form { display: grid; }

@@ -135,7 +135,7 @@ await expectQueryError(
 let metrics = dashboardQueryRoutingMetricsSnapshot({ DASHBOARD_QUERY_ROUTING_MODE: "enforced" });
 assert.equal(metrics.totalQueries, 7);
 assert.deepEqual(metrics.requestsByMode, { shadow: 1, enforced: 6 });
-assert.deepEqual(metrics.decisions, { local: 3, repair: 3, reject: 1 });
+assert.deepEqual(metrics.decisions, { local: 3, repair: 3, clarify: 0, reject: 1 });
 assert.equal(metrics.outcomes.localDeterministicSuccesses, 3);
 assert.equal(metrics.outcomes.groqAssistedSuccesses, 1);
 assert.equal(metrics.outcomes.unsupportedRejected, 1);
@@ -223,7 +223,7 @@ resetDashboardQueryRoutingMetricsForTests();
 const reset = dashboardQueryRoutingMetricsSnapshot({ DASHBOARD_QUERY_ROUTING_MODE: "shadow" });
 assert.equal(reset.configuredMode, "shadow");
 assert.equal(reset.totalQueries, 0);
-assert.deepEqual(reset.decisions, { local: 0, repair: 0, reject: 0 });
+assert.deepEqual(reset.decisions, { local: 0, repair: 0, clarify: 0, reject: 0 });
 assert.deepEqual(reset.fuzzy, { candidates: 0, accepted: 0 });
 assert.equal(reset.rates.localDeterministicSuccess, null);
 

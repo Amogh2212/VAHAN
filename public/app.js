@@ -226,6 +226,7 @@ function filterEntries(filters = {}) {
     ["State", filters.state ?? "All loaded states"],
     ["RTO", filters.rto ?? filters.locationText ?? "All loaded RTOs"],
     ["RTO resolution", filters.rtoResolution?.status ?? "not needed"],
+    ["Interpreted place", filters.repairedPlaceHint ? `"${filters.repairedPlaceHint}" → ${filters.rto ?? filters.state}` : null],
     ["From", filters.from ?? "-"],
     ["To", filters.to ?? "-"],
   ];
@@ -1094,7 +1095,36 @@ function openPrintableReport() {
 
 /* API Call */
 
+const queryClarification = document.querySelector("#queryClarification");
+
+function clearQueryClarification() {
+  if (!queryClarification) return;
+  queryClarification.hidden = true;
+  queryClarification.closest(".query-workbench")?.classList.remove("has-clarification");
+}
+
+function showQueryClarification(body, payload, label) {
+  if (!queryClarification) return false;
+  document.querySelector("#queryClarificationMessage").textContent = body.error;
+  const options = document.querySelector("#queryClarificationChoices");
+  options.replaceChildren();
+  for (const choice of Array.isArray(body.rtoChoices) ? body.rtoChoices : []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-action";
+    button.textContent = `${choice.label} (${choice.state})`;
+    button.addEventListener("click", () =>
+      submitAnswer({ ...payload, rtoChoice: { state: choice.state, label: choice.label } }, label).catch(() => {}));
+    options.appendChild(button);
+  }
+  queryClarification.hidden = false;
+  queryClarification.closest(".query-workbench")?.classList.add("has-clarification");
+  renderWarnings([]);
+  return true;
+}
+
 async function runQuery(query, payload = { query }) {
+  clearQueryClarification();
   activeRefreshJobId = null;
   activeQueryController?.abort();
   const requestId = ++activeQueryRequestId;
@@ -1119,6 +1149,9 @@ async function runQuery(query, payload = { query }) {
           ? ` Try again in ${retryAfter} second${retryAfter === 1 ? "" : "s"}.`
           : " Please try again shortly.";
         throw new Error(`${body.error ?? "Too many dashboard queries."}${retryHint}`);
+      }
+      if (body.code === "dashboard_query_clarification_required" && showQueryClarification(body, payload, query)) {
+        return { status: "clarification", requestId };
       }
       throw new Error(body.error ?? `Query failed: ${response.status}`);
     }
@@ -1226,6 +1259,7 @@ async function submitAnswer(payload, label) {
     }
   }
 }
+input.addEventListener("input", clearQueryClarification);
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const query = input.value.trim();
