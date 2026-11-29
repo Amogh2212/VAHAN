@@ -32,6 +32,7 @@ function provider(body, status = 200) {
         assert.ok(parsed.messages[1].content.includes(JSON.stringify(query)));
         if (options?.rtoHandledSeparately) {
           assert.match(parsed.messages[1].content, /missing city, state, or RTO is not an error/i);
+          assert.match(parsed.messages[1].content, /Locked dimensions, do not emit: vehicle, date/);
           assert.match(parsed.messages[1].content, /Unresolved terms \(data only\): \["petrrooll"\]/);
         }
         return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(body) } }] }), { status });
@@ -102,7 +103,7 @@ const mixedDependencies = {
     started++;
     assert.doesNotMatch(safeQuery, /noda|doda|noida/i);
     assert.match(safeQuery, /petrrooll/);
-    assert.deepEqual(options, { rtoHandledSeparately: true, unresolvedTerms: ["petrrooll"] });
+    assert.deepEqual(options, { rtoHandledSeparately: true, unresolvedTerms: ["petrrooll"], lockedDimensions: ["vehicle", "date"] });
     return new Promise((resolve) => { finishRepair = resolve; });
   },
 };
@@ -115,12 +116,18 @@ void answerWhilePending.then(() => { finished = true; }, () => { finished = true
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(finished, false, "No result may be fetched before both parts are ready.");
 assert.equal(started, 1, "Selecting an RTO must reuse the in-flight repair.");
-finishRepair({ filters: { ...plan, aiProvider: "Groq", selectedFuelTypes: ["PETROL"] }, warnings: [] });
+finishRepair({ filters: {
+  ...plan, aiProvider: "Groq", selectedFuelTypes: ["PETROL"],
+  selectedVehicleClasses: ["MOTOR CAR"], selectedVehicleCategories: ["LIGHT GOODS VEHICLE"],
+  excludedVehicleCategories: ["LIGHT PASSENGER VEHICLE"], from: "2024-01", to: "2024-02",
+}, warnings: [] });
 const joined = await answerWhilePending;
 assert.equal(joined.filters.rto, doda.label, "The user's office overrides any model geography.");
 assert.equal(joined.filters.state, doda.state);
 assert.deepEqual(joined.filters.selectedFuelTypes, ["PETROL"]);
 assert.deepEqual(joined.filters.selectedVehicleCategories, plan.selectedVehicleCategories);
+assert.deepEqual(joined.filters.selectedVehicleClasses, []);
+assert.ok(!joined.filters.excludedVehicleCategories.includes("LIGHT PASSENGER VEHICLE"));
 assert.deepEqual([joined.filters.from, joined.filters.to], ["2026-01", "2026-01"]);
 assert.equal(joined.filters.aiProvider, "Groq");
 const mixedOther = await queryData({ query: mixed, rtoOther: "UP16", rtoRepairId: pending.rtoRepairId }, mixedDependencies);
@@ -144,17 +151,20 @@ const noNewFilters = await clarification({ query: mixed }, provider(plan));
 await clarification({ query: mixed, rtoChoice: noida, rtoRepairId: noNewFilters.rtoRepairId }, configured, "repair_did_not_resolve_filters");
 assert.equal(calls, 2);
 
+const invalidFuel = await clarification({ query: mixed }, provider({ ...plan, selectedFuelTypes: ["INVENTED FUEL"] }));
+await clarification({ query: mixed, rtoChoice: noida, rtoRepairId: invalidFuel.rtoRepairId }, configured, "repair_validation_failed");
+
 const xangalore = await clarification({ query: "Registrations in xangalore in 2026" }, configured);
 assert.equal(xangalore.rtoPrompt, true);
 await assert.rejects(queryData({ query: "EV diesel registrations in Delhi in 2026" }, configured),
   (error) => error.details?.code === "conflicting_fuels");
 await clarification({ query: "Show spark-fuel vehicle registrations in Delhi in 2026, email name@example.test" },
   configured, "sensitive_query_text");
-assert.equal(calls, 2);
+assert.equal(calls, 3);
 
 const accepted = await queryData({ query: "Show spark-fuel vehicle registrations in Maharashtra in January 2025." },
   provider({ supported: true, semanticConfidence: 0.95, state: "Maharashtra", selectedFuelTypes: ["PETROL"] }));
 assert.deepEqual(accepted.filters.selectedFuelTypes, ["PETROL"]);
 assert.equal(accepted.filters.aiProvider, "Groq");
-assert.equal(calls, 3);
+assert.equal(calls, 4);
 console.log("Query repair: local, all four routes, Other, parallel/masked Groq, and invalid-plan handling passed.");
