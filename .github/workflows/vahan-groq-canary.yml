@@ -1,0 +1,30 @@
+name: VAHAN private Groq smoke test
+on:
+  push:
+    branches: [codex/vahan-groq-hosted-canary]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vahan-groq-hosted-canary
+  cancel-in-progress: true
+
+jobs:
+  fixture-check:
+    if: github.repository == 'Amogh2212/VAHAN' && github.ref == 'refs/heads/codex/vahan-groq-hosted-canary'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compare a known count with real Groq enabled
+        env:
+          GROQ_API_KEY: ${{ secrets.VAHAN_GROQ_CANARY_KEY }}
+          VAHAN_CANARY_DISPOSABLE_CHECKOUT: '1'
+        run: node scripts/hosted-groq-canary.mjs
