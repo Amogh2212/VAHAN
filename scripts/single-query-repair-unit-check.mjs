@@ -5,7 +5,7 @@ Object.assign(process.env, {
   NODE_ENV: "test", TEST_CURRENT_MONTH: "2026-11",
 });
 
-const { decodeDashboardGroqQuery, queryData, resetDashboardAiStateForTests } = await import("../server.mjs");
+const { dashboardQueryPilotOptions, decodeDashboardGroqQuery, queryData, resetDashboardAiStateForTests } = await import("../server.mjs");
 const typo = "4w reg in noda in 2026";
 const explicit = "4w reg in UP16 in 2026";
 const mumbai = "Two-wheeler registrations in Mumbai RTO in October 2026";
@@ -50,6 +50,15 @@ async function clarification(input, dependencies, reason) {
   });
   return details;
 }
+
+const pilotEnv = { GROQ_QUERY_PILOT_EMAILS: " Tester@example.invalid ", GROQ_QUERY_PILOT_API_KEY: "fixture-only" };
+const pilotTester = { id: "pilot-a", email: "tester@example.invalid" };
+assert.deepEqual(dashboardQueryPilotOptions(null, pilotEnv), {});
+assert.deepEqual(dashboardQueryPilotOptions({ id: "outsider", email: "other@example.invalid" }, pilotEnv), {});
+assert.deepEqual(dashboardQueryPilotOptions(pilotTester, { ...pilotEnv, GROQ_QUERY_PILOT_API_KEY: "" }), {});
+const allowedPilot = dashboardQueryPilotOptions(pilotTester, pilotEnv);
+assert.equal(allowedPilot.aiProvider(), "groq");
+assert.equal(allowedPilot.repairAudience, "pilot-a");
 
 const configured = provider(plan);
 const clear = await queryData({ query: explicit }, configured);
@@ -98,6 +107,7 @@ const mixed = "petrrooll 4w reg in noda in Jan 2026";
 let finishRepair;
 let started = 0;
 const mixedDependencies = {
+  repairAudience: allowedPilot.repairAudience,
   aiProvider: () => "groq",
   decodeAi: async (safeQuery, vocabulary, options) => {
     started++;
@@ -110,6 +120,10 @@ const mixedDependencies = {
 const pending = await clarification({ query: mixed }, mixedDependencies, "ambiguous_rto");
 assert.equal(started, 1, "Background repair must have started before choices are returned.");
 assert.ok(pending.rtoRepairId);
+await clarification({ query: mixed, rtoChoice: noida, rtoRepairId: pending.rtoRepairId },
+  { ...mixedDependencies, repairAudience: null }, "rto_repair_expired");
+await clarification({ query: mixed, rtoChoice: noida, rtoRepairId: pending.rtoRepairId },
+  { ...mixedDependencies, repairAudience: "pilot-b" }, "rto_repair_expired");
 const answerWhilePending = queryData({ query: mixed, rtoChoice: doda, rtoRepairId: pending.rtoRepairId }, mixedDependencies);
 let finished = false;
 void answerWhilePending.then(() => { finished = true; }, () => { finished = true; });

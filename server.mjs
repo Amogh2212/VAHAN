@@ -5727,7 +5727,7 @@ const RTO_REPAIR_MAX_JOBS = 128;
 const RTO_REPAIR_MAX_RUNNING = 4;
 let rtoRepairsRunning = 0;
 
-function prepareRtoRepair(query, safeQuery, provider, decodeAi, vocabulary, interpretation) {
+function prepareRtoRepair(query, safeQuery, provider, decodeAi, vocabulary, interpretation, repairAudience) {
   const now = Date.now();
   for (const [id, job] of rtoRepairJobs) {
     if (job.expires <= now) rtoRepairJobs.delete(id);
@@ -5742,7 +5742,7 @@ function prepareRtoRepair(query, safeQuery, provider, decodeAi, vocabulary, inte
   }).finally(() => {
     rtoRepairsRunning--;
   });
-  rtoRepairJobs.set(id, { query, safeQuery, provider, result, lockedDimensions, expires: now + RTO_REPAIR_TTL_MS });
+  rtoRepairJobs.set(id, { query, safeQuery, provider, result, lockedDimensions, repairAudience, expires: now + RTO_REPAIR_TTL_MS });
   return id;
 }
 
@@ -5803,10 +5803,25 @@ function nonGeographicScope(filters) {
   return JSON.stringify(keys.map((key) => scalars.has(key) ? filters[key] ?? null : [...(filters[key] ?? [])].sort()));
 }
 
+// The web pilot uses a separate key, without enabling the global provider.
+export function dashboardQueryPilotOptions(user, env = process.env) {
+  const allowed = String(env.GROQ_QUERY_PILOT_EMAILS ?? "").toLowerCase().split(",").map((value) => value.trim()).filter(Boolean);
+  const key = compact(env.GROQ_QUERY_PILOT_API_KEY);
+  if (!key || !user?.id || !allowed.includes(String(user.email ?? "").trim().toLowerCase())) return {};
+  return {
+    aiProvider: () => "groq",
+    decodeAi: (query, vocabulary, options) => decodeDashboardGroqQuery(query, vocabulary, {
+      ...options, env: { ...env, AI_QUERY_PROVIDER: "groq", GROQ_API_KEY: key },
+    }),
+    repairAudience: user.id,
+  };
+}
+
 export async function queryData(input, {
   aiProvider = () => configuredAiQueryProvider(),
   decodeAi = (queryText, vocabulary, repairOptions) => decodeDashboardAiQuery(queryText, vocabulary, repairOptions),
   routingMode = configuredDashboardQueryRoutingMode(),
+  repairAudience = null,
 } = {}) {
   const structured = Object.prototype.hasOwnProperty.call(input, "filters");
   const hasRtoChoice = Object.prototype.hasOwnProperty.call(input, "rtoChoice");
@@ -5893,14 +5908,14 @@ export async function queryData(input, {
       const provider = mixed && rest.state === "repair" && maskedQuery && !isSensitiveQueryText(maskedQuery)
         ? normalizeDashboardAiProvider(aiProvider()) : "none";
       const rtoRepairId = provider === "none" ? null : prepareRtoRepair(
-        query, maskedQuery, provider, decodeAi, semanticVocabulary, repairInterpretation,
+        query, maskedQuery, provider, decodeAi, semanticVocabulary, repairInterpretation, repairAudience,
       );
       recordDashboardRoutingDecision(mode, { state: "clarify", reason: "ambiguous_rto" }, deterministicInterpretation);
       throwDashboardQueryClarification("ambiguous_rto", [], { message, candidates: choices, rtoPrompt: true, rtoRepairId });
     }
     if (hasRtoRepairId) {
       prepared = rtoRepairJobs.get(input.rtoRepairId);
-      if (!prepared || prepared.query !== query || prepared.safeQuery !== maskedQuery || prepared.expires <= Date.now()) {
+      if (!prepared || prepared.query !== query || prepared.safeQuery !== maskedQuery || prepared.repairAudience !== repairAudience || prepared.expires <= Date.now()) {
         throwDashboardQueryClarification("rto_repair_expired", [], { message: "This clarification expired. Run the original query again." });
       }
     }
@@ -7679,7 +7694,7 @@ const server = http.createServer(async (request, response) => {
       const user = await currentUser(request);
       await enforceRateLimit(request, "dashboard-query", user?.id ?? null);
       const body = await readBody(request);
-      sendJson(response, 200, await withExpensiveSlot(() => queryData(body)));
+      sendJson(response, 200, await withExpensiveSlot(() => queryData(body, dashboardQueryPilotOptions(user))));
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/admin/query-agent-shadow-events") {
