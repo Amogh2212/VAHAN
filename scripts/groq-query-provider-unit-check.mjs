@@ -127,6 +127,15 @@ const enforcedFourWheeler = combineSemanticPlan("4 wheeler registrations", {
 assert.deepEqual(enforcedFourWheeler.selectedVehicleCategories, ["LIGHT MOTOR VEHICLE", "LIGHT PASSENGER VEHICLE"]);
 assert.deepEqual(enforcedFourWheeler.selectedVehicleClasses, []);
 
+const unconfirmed = await decodeDashboardAiQuery("4 wheeler registrations in Delhi", vocabulary, {
+  env,
+  now: () => 2_000,
+  fetchImpl: async () => { throw new Error("The provider interval is still active."); },
+});
+assert.equal(unconfirmed.filters, null, "A decoded but unconfirmed plan must not be cached.");
+assert.match(unconfirmed.warnings.join(" "), /cooling down/i);
+decoded.cacheAcceptedPlan();
+
 const cached = await decodeDashboardAiQuery("4 wheeler registrations in Delhi", vocabulary, {
   env,
   now: () => 2_000,

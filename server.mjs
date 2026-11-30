@@ -3257,6 +3257,7 @@ async function safelyDecodeDashboardRepair(decodeAi, query, vocabulary, repairOp
     return {
       filters: result?.filters ?? null,
       warnings: Array.isArray(result?.warnings) ? result.warnings : [],
+      cacheAcceptedPlan: typeof result?.cacheAcceptedPlan === "function" ? result.cacheAcceptedPlan : null,
     };
   } catch {
     return { filters: null, warnings: ["Dashboard query repair provider was unavailable."] };
@@ -3621,11 +3622,15 @@ export async function decodeDashboardGroqQuery(
     }
     const result = { ...filters, aiProvider: "Groq" };
     const ttl = configuredGroqCacheTtl(env);
-    if (ttl > 0) {
+    const expiresAt = currentTime + ttl;
+    // Parseable JSON is not necessarily a usable repair. Defer caching until
+    // queryData accepts the plan and its final scope.
+    const cacheAcceptedPlan = ttl > 0 ? () => {
+      if (expiresAt <= now() || dashboardGroqCache.has(cacheKey)) return;
       if (dashboardGroqCache.size >= 500) dashboardGroqCache.delete(dashboardGroqCache.keys().next().value);
-      dashboardGroqCache.set(cacheKey, { filters: result, expiresAt: currentTime + ttl });
-    }
-    return { filters: result, warnings: [] };
+      dashboardGroqCache.set(cacheKey, { filters: result, expiresAt });
+    } : null;
+    return { filters: result, warnings: [], cacheAcceptedPlan };
   } catch (error) {
     const bucket = ["TimeoutError", "AbortError"].includes(error?.name) ? "timeoutErrors" : "unavailableErrors";
     dashboardQueryRoutingMetrics.groq[bucket] += 1;
@@ -5874,6 +5879,7 @@ export async function queryData(input, {
   let routing = { state: "structured" };
   let llmFilters = null;
   let repairProviderName = "none";
+  let cacheAcceptedRepair = null;
   let repairedPlaceHint = null;
   let requiredRto = null;
   if (structured) {
@@ -5985,6 +5991,7 @@ export async function queryData(input, {
     }
     if (!prepared && repairProviderName === "groq") dashboardQueryRoutingMetrics.groq.repairDemand += 1;
     const aiDecode = prepared ? await prepared.result : await safelyDecodeDashboardRepair(decodeAi, safeQuery, semanticVocabulary);
+    cacheAcceptedRepair = aiDecode.cacheAcceptedPlan;
     if (!requiredRto && !localLocation.state && !localLocation.rto && (
       aiDecode.filters?.state || aiDecode.filters?.rto || aiDecode.filters?.rtoText || aiDecode.filters?.locationText
     )) {
@@ -6062,6 +6069,7 @@ export async function queryData(input, {
     error.statusCode = 400;
     throw error;
   }
+  cacheAcceptedRepair?.();
   // Read persisted rows before deciding whether a requested month is missing.
   // Render deployments are cache-first (and may disable live refresh), so a
   // valid Neon row must still produce an answer without a new scrape.
