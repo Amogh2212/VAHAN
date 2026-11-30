@@ -38,7 +38,7 @@ const server = spawn(process.execPath, [
   env: { ...process.env, NODE_ENV: "test", TEST_CURRENT_MONTH: "2026-11", PORT: String(port),
     BIND_HOST: "127.0.0.1", DATABASE_URL: "", VAHAN_DISABLE_LIVE_REFRESH: "1",
     AI_QUERY_PROVIDER: "groq", GROQ_API_KEY: "fixture-only", GROQ_AI_MIN_INTERVAL_MS: "0",
-    QUERY_AGENT_MODE: "off", TELEGRAM_ENABLE_POLLING: "0" },
+    QUERY_AGENT_MODE: "off", TELEGRAM_ENABLE_POLLING: "0", DASHBOARD_QUERY_RATE_LIMIT_MAX: "20" },
   stdio: "inherit",
 });
 
@@ -195,6 +195,25 @@ try {
     const stateOnly = (await stateResponse.json()).filters;
     assert.deepEqual([stateOnly.state, stateOnly.rto, stateOnly.from, stateOnly.to], ["Delhi", null, "2026-09", "2026-09"]);
     await page.waitForFunction(() => /Delhi.*All RTOs/.test(document.querySelector("#scopeSummary")?.textContent ?? ""));
+    for (const [typoState, state, month, iso] of [
+      ["Utar Pradesh", "Uttar Pradesh", "June", "2026-06"],
+      ["Taml Nadu", "Tamil Nadu", "May", "2026-05"],
+    ]) {
+      const response = await ask(`Vehicle registrations in ${typoState} in ${month} 2026`);
+      assert.equal(response.status(), 200);
+      const scope = (await response.json()).filters;
+      assert.deepEqual([scope.state, scope.rto, scope.from, scope.to], [state, null, iso, iso]);
+      await page.waitForFunction((name) => document.querySelector("#scopeSummary")?.textContent?.includes(name), state);
+    }
+    for (const [query, state, office, month] of [
+      ["Four weeler registrations in Noida in January 2026", "Uttar Pradesh", "Noida - UP16", "2026-01"],
+      ["Three wheeeler registrations in Gujarat in September 2026", "Gujarat", null, "2026-09"],
+    ]) {
+      const response = await ask(query);
+      assert.equal(response.status(), 200);
+      const scope = (await response.json()).filters;
+      assert.deepEqual([scope.state, scope.rto, scope.from, scope.to], [state, office, month, month]);
+    }
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();
     assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);
