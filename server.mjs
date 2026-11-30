@@ -2800,6 +2800,16 @@ export function interpretDashboardQuery(query, vocabulary = buildSemanticVocabul
   };
 }
 
+function isRegistrationSubjectTypo(word) {
+  return ["registration", "registrations"].some((subject) => {
+    if (editDistanceWithin(word, subject, 1) === 1) return true;
+    if (word.length !== subject.length) return false;
+    const i = [...word].findIndex((letter, index) => letter !== subject[index]);
+    return i >= 0 && i + 1 < word.length &&
+      word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2) === subject;
+  });
+}
+
 export function classifyDashboardQueryRouting(query, interpretation = interpretDashboardQuery(query)) {
   const hardConflict = interpretation.conflicts.find((conflict) => conflict.code !== "ambiguous_fuzzy_match");
   if (hardConflict) {
@@ -2812,7 +2822,9 @@ export function classifyDashboardQueryRouting(query, interpretation = interpretD
   }
 
   const unsupported = unsupportedDashboardQueryIssue(query, interpretation.filters);
-  if (unsupported) {
+  const subjectTypo = unsupported?.intent === "missing_registration_subject" &&
+    interpretation.unknownTokens.some(isRegistrationSubjectTypo);
+  if (unsupported && !subjectTypo) {
     return {
       state: "reject",
       reason: `unsupported_${unsupported.intent}`,
@@ -2865,7 +2877,7 @@ export function classifyDashboardQueryRouting(query, interpretation = interpretD
   if (interpretation.unknownTokens.length) {
     return {
       state: "repair",
-      reason: "unresolved_semantic_tokens",
+      reason: subjectTypo ? "registration_subject_typo" : "unresolved_semantic_tokens",
       unsupported: null,
       conflict: null,
     };

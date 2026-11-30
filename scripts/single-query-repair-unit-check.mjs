@@ -310,4 +310,28 @@ for (const query of [
   assert.equal(unknownPlace.rtoPrompt, undefined);
 }
 assert.equal(calls, unknownPlaceCalls + 2, "A place without local candidates should reach Groq but never broaden the scope.");
-console.log("Query repair: date typos, guarded place fallback, RTO choices, and validated-plan caching passed.");
+const keralaTypo = { query: "Show me the registraton count for Kerala in July 2026" };
+const keralaPlan = { ...delhiPlan, state: "Kerala", from: "2026-07", to: "2026-07" };
+const keralaCalls = calls;
+const keralaBaseline = await queryData({ query: keralaTypo.query.replace("registraton", "registration") }, provider(keralaPlan));
+assert.equal(calls, keralaCalls, "A correctly spelled subject stays local.");
+for (const query of [keralaTypo.query, keralaTypo.query.replace("registraton", "registartion")]) {
+  const repaired = await queryData({ query }, provider(keralaPlan));
+  assert.deepEqual([repaired.filters.state, repaired.filters.from, repaired.filters.to, repaired.filters.correctedByAi],
+    ["Kerala", "2026-07", "2026-07", true]);
+  assert.deepEqual(repaired.summary, keralaBaseline.summary);
+}
+assert.equal(calls, keralaCalls + 2, "A misspelled subject reaches the repair provider.");
+await clarification(keralaTypo, provider({ ...keralaPlan, from: "2026-06", to: "2026-06" }), "repair_validation_failed");
+await clarification(keralaTypo, noProvider, "registration_subject_typo");
+const unsupportedCalls = calls;
+for (const [query, intent] of [
+  ["Show me the population count for Kerala in July 2026", "unsupported_subject"],
+  ["Show me the deregistration count for Kerala in July 2026", "missing_registration_subject"],
+  ["Forecast registratons for Kerala in July 2026", "unsupported_metric"],
+]) {
+  await assert.rejects(queryData({ query }, provider(keralaPlan)),
+    (error) => error.statusCode === 422 && error.details?.unsupportedIntent === intent);
+}
+assert.equal(calls, unsupportedCalls, "Unsupported questions must not reach the provider.");
+console.log("Query repair: registration and date typos, guarded place fallback, RTO choices, and validated-plan caching passed.");
