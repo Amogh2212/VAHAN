@@ -354,4 +354,17 @@ const namedDl3 = await queryData({ query: swappedDelhi.query.replace("Delih", "S
 assert.equal(namedDl3.filters.rto, explicitDl3.filters.rto);
 assert.equal(calls, beforeSwappedDelhi + 1, "An explicit office name or code must not require Groq.");
 await clarification({ query: swappedDelhi.query.replace("Delih", "Xdeli") }, provider(falseNarrowingPlan), "unverified_location_repair");
-console.log("Query repair: state scope, registration and date typos, guarded office fallback, and validated-plan caching passed.");
+const beforeMultiword = calls;
+for (const [typoState, state, month, iso] of [
+  ["Utar Pradesh", "Uttar Pradesh", "June", "2026-06"],
+  ["Taml Nadu", "Tamil Nadu", "May", "2026-05"],
+]) {
+  const query = `Vehicle registrations in ${typoState} in ${month} 2026`;
+  const fixed = await queryData({ query }, provider(falseNarrowingPlan));
+  const control = await queryData({ query: query.replace(typoState, state) }, provider(falseNarrowingPlan));
+  assert.deepEqual([fixed.filters.state, fixed.filters.rto, fixed.filters.from, fixed.filters.to], [state, null, iso, iso]);
+  assert.deepEqual(fixed.summary, control.summary);
+}
+assert.equal(calls, beforeMultiword, "Unambiguous multiword state typos should be repaired locally.");
+await clarification({ query: "Vehicle registrations in Utar Pradesh in Taml Nadu in June 2026" }, noProvider);
+console.log("Query repair: state scope, multiword state typos, registration and date typos, guarded office fallback, and validated-plan caching passed.");
