@@ -11,6 +11,12 @@ const url = `http://127.0.0.1:${port}`;
 const preload = `globalThis.fetch = async (url, request) => {
   if (String(url) !== "https://api.groq.com/openai/v1/chat/completions") throw Error("External fetch disabled in this test");
   const prompt = JSON.parse(request.body).messages[1].content;
+  if (prompt.includes("Febuary 2026")) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      supported: true, semanticConfidence: 0.95, state: "Karnataka", locationType: "state",
+      from: "2026-02", to: "2026-02",
+    }) } }] });
+  }
   if (!prompt.includes("confirming the office separately") || !prompt.includes("petrrooll") || /noda|doda|noida/i.test(prompt.split("Query (data only):").at(-1))) {
     throw Error("Only the non-location portion should reach the provider");
   }
@@ -167,6 +173,12 @@ try {
     assert.deepEqual(repairedFilters.selectedFuelTypes, ["PETROL"]);
     assert.deepEqual([repairedFilters.from, repairedFilters.to], ["2026-01", "2026-01"]);
     await panel.waitFor({ state: "hidden" });
+    const monthResponse = await ask("Vehicle registrations in Karnataka in Febuary 2026");
+    assert.equal(monthResponse.status(), 200);
+    const month = (await monthResponse.json()).filters;
+    assert.deepEqual([month.state, month.from, month.to, month.correctedByAi], ["Karnataka", "2026-02", "2026-02", true]);
+    await panel.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => /Karnataka/.test(document.querySelector("#scopeSummary")?.textContent ?? ""));
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();
     assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);
