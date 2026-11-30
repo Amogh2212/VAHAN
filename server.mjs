@@ -1011,6 +1011,12 @@ const APPROVED_FUZZY_TOKEN_CORRECTIONS = new Map([
   ["motar", new Set(["motor"])],
   ["vehicl", new Set(["vehicle"])],
   ["wheelr", new Set(["wheeler"])],
+  ["wheler", new Set(["wheeler"])],
+  ["weeler", new Set(["wheeler"])],
+  ["wheeeler", new Set(["wheeler"])],
+  ["dizel", new Set(["diesel"])],
+  ["disel", new Set(["diesel"])],
+  ["petrl", new Set(["petrol"])],
   ["maharashrta", new Set(["maharashtra"])],
   ["karnatka", new Set(["karnataka"])],
   ["bangalor", new Set(["bangalore"])],
@@ -5737,22 +5743,22 @@ function unresolvedQueryPlaceHints(query, interpretation) {
 function repairStateSpelling(query, interpretation) {
   if (interpretation.filters.state || interpretation.filters.rto || interpretation.conflicts.length ||
     hasExplicitRtoIntent(query)) return null;
-  const hints = unresolvedQueryPlaceHints(query, interpretation);
-  // A separate misspelled month is not a second place.
+  // Compare the whole place phrase, not individual words in a name.
   const dateWords = expectedMonthRepair(query, interpretation)?.words ?? [];
-  const places = hints.filter((word) => !dateWords.includes(word));
+  const places = [...query.matchAll(/\bin\s+([a-z]+(?:\s+[a-z]+)*?)(?=\s+(?:in|from|during|for|between|20\d{2})\b|[.!?]?$)/gi)]
+    .filter((span) => normalizeDashboardQueryText(span[1]).split(" ")
+      .some((word) => interpretation.unknownTokens.includes(word) && !dateWords.includes(word)));
   if (places.length !== 1) return null;
-  const [place] = places;
+  const [span] = places;
+  const place = normalizeDashboardQueryText(span[1]);
+  if (place.length < 4) return null;
   const candidates = new Set(STATE_NAME_ALIAS_ENTRIES
     .filter(([alias]) => alias.length >= 4 && isOneTypo(place, alias))
     .map(([, state]) => state));
   if (candidates.size !== 1) return null;
   const [state] = candidates;
-  const matches = [...query.matchAll(new RegExp(`\\bin\\s+(${place})(?=\\s+(?:in|from|during|for|between|20\\d{2})\\b|[.!?]?$)`, "gi"))];
-  if (matches.length !== 1) return null;
-  const [span] = matches;
   const start = span.index + span[0].length - span[1].length;
-  return { query: query.slice(0, start) + state + query.slice(start + place.length), place };
+  return { query: query.slice(0, start) + state + query.slice(start + span[1].length), place };
 }
 
 function expectedMonthRepair(query, interpretation) {

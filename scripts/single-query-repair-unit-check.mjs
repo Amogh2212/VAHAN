@@ -354,4 +354,40 @@ const namedDl3 = await queryData({ query: swappedDelhi.query.replace("Delih", "S
 assert.equal(namedDl3.filters.rto, explicitDl3.filters.rto);
 assert.equal(calls, beforeSwappedDelhi + 1, "An explicit office name or code must not require Groq.");
 await clarification({ query: swappedDelhi.query.replace("Delih", "Xdeli") }, provider(falseNarrowingPlan), "unverified_location_repair");
-console.log("Query repair: state scope, registration and date typos, guarded office fallback, and validated-plan caching passed.");
+const beforeMultiword = calls;
+for (const [typoState, state, month, iso] of [
+  ["Utar Pradesh", "Uttar Pradesh", "June", "2026-06"],
+  ["Taml Nadu", "Tamil Nadu", "May", "2026-05"],
+]) {
+  const query = `Vehicle registrations in ${typoState} in ${month} 2026`;
+  const fixed = await queryData({ query }, provider(falseNarrowingPlan));
+  const control = await queryData({ query: query.replace(typoState, state) }, provider(falseNarrowingPlan));
+  assert.deepEqual([fixed.filters.state, fixed.filters.rto, fixed.filters.from, fixed.filters.to], [state, null, iso, iso]);
+  assert.deepEqual(fixed.summary, control.summary);
+}
+assert.equal(calls, beforeMultiword, "Unambiguous multiword state typos should be repaired locally.");
+await clarification({ query: "Vehicle registrations in Utar Pradesh in Taml Nadu in June 2026" }, noProvider);
+const vehicleFuelCases = [
+  ["Two wheler registrations in Delhi in October 2026", "wheler", "wheeler"],
+  ["Four weeler registrations in Noida in January 2026", "weeler", "wheeler"],
+  ["Three wheeeler registrations in Gujarat in September 2026", "wheeeler", "wheeler"],
+  ["Dizel 4w registrations in Maharashtra in October 2026", "Dizel", "Diesel"],
+  ["Petorl 2w registrations in Karnataka in June 2026", "Petorl", "Petrol"],
+  ["Electirc 2w registrations in Kerala in August 2026", "Electirc", "Electric"],
+  ["CNG four wheelr registrations in Delhi in July 2026", "wheelr", "wheeler"],
+  ["4w registrations in Haryana in May 2026, excluding disel", "disel", "diesel"],
+  ["Petrl vehicle registrations in Tamil Nadu in April 2026", "Petrl", "Petrol"],
+];
+const filterKeys = ["state", "rto", "from", "to", "fuelType", "fuelSegment", "selectedFuelTypes",
+  "excludedFuelTypes", "selectedVehicleCategories", "selectedVehicleClasses"];
+for (const [query, typo, spelling] of vehicleFuelCases) {
+  const before = calls;
+  const answer = await queryData({ query }, noProvider);
+  const clean = await queryData({ query: query.replace(typo, spelling) }, noProvider);
+  assert.deepEqual(filterKeys.map((key) => answer.filters[key]), filterKeys.map((key) => clean.filters[key]), query);
+  assert.deepEqual(answer.summary, clean.summary, query);
+  assert.equal(calls, before, query);
+}
+await assert.rejects(queryData({ query: "Electric and petrol 2w registrations in Rajasthan in March 2026" }, noProvider),
+  (error) => error.statusCode === 422 && /conflicting fuel terms/i.test(error.message));
+console.log("Query repair: state scope, multiword state, vehicle, and fuel typos, registration and date typos, guarded office fallback, and validated-plan caching passed.");
