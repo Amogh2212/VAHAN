@@ -4337,22 +4337,27 @@ function queryScopeRows(filters, rows) {
     && rowMatchesAnswerContext(row, filters));
 }
 
+function queryCoverageRows(filters, rows) {
+  const fuels = new Set((filters.selectedFuelTypes ?? []).map(normalizeLookup));
+  const matching = queryScopeRows(filters, rows).filter((row) =>
+    !fuels.size || fuels.has(normalizeLookup(row.fuel_type)));
+  return selectRegistrationAnswerRows(preferAnswerFuelContextRows(matching, filters));
+}
+
 export function rollingQueryPlan(filters, rows, nowMonth = currentMonthKey()) {
   const now = monthIndex(nowMonth);
   const missing = new Set();
   const refreshGroups = answerFilterVariants(filters).flatMap((variant) => {
     const scope = { ...variant, state: variant.state ?? INDIA_TOTAL };
-    const requiredFuels = new Set((scope.selectedFuelTypes ?? []).map(normalizeLookup));
     const rowsByMonth = new Map();
-    for (const row of queryScopeRows(scope, rows)) {
-      if (requiredFuels.size && !requiredFuels.has(normalizeLookup(row.fuel_type))) continue;
+    for (const row of queryCoverageRows(scope, rows)) {
       const key = monthKey(row.year, row.month);
       if (!rowsByMonth.has(key)) rowsByMonth.set(key, []);
       rowsByMonth.get(key).push(row);
     }
     const keys = requestedMonthKeys(filters).filter((key) => {
       const index = monthIndex(key);
-      const matching = selectRegistrationAnswerRows(preferAnswerFuelContextRows(rowsByMonth.get(key) ?? [], scope));
+      const matching = rowsByMonth.get(key) ?? [];
       const observed = matching.map((row) => {
         const millis = row.scraped_at ? Date.parse(row.scraped_at) : NaN;
         return Number.isFinite(millis) ? monthIndex(indiaMonthKey(new Date(millis))) : -Infinity;
@@ -5515,8 +5520,9 @@ function summarizeMapRtoRows(rows, filters = {}) {
     .sort((a, b) => b.evShare - a.evShare || b.evTotal - a.evTotal || a.rto.localeCompare(b.rto));
 }
 
-function queryResultFreshness(rows, coverageRows = rows) {
-  const oldest = coverageRows.reduce((min, row) =>
+function queryResultFreshness(filters, rows, coverageRows) {
+  const evidence = answerFilterVariants(filters).flatMap((variant) => queryCoverageRows(variant, coverageRows));
+  const oldest = evidence.reduce((min, row) =>
     Math.min(min, row.scraped_at ? Date.parse(row.scraped_at) : NaN), Infinity);
   return { ...freshness(rows), lastFetchedAt: Number.isFinite(oldest) ? new Date(oldest).toISOString() : null };
 }
@@ -5741,7 +5747,7 @@ function startLiveRefreshJob({
         persistenceStatus: job.persistenceStatus,
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
-        freshnessInfo: rolling ? queryResultFreshness(combinedRows, combinedCoverage) : freshness(combinedRows),
+        freshnessInfo: rolling ? queryResultFreshness(filters, combinedRows, combinedCoverage) : freshness(combinedRows),
         fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, combinedRows),
       });
     } catch (error) {
@@ -5765,7 +5771,7 @@ function startLiveRefreshJob({
         llmFilters,
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
-        freshnessInfo: rolling ? queryResultFreshness(baseRows, baseCoverageRows) : freshness(baseRows),
+        freshnessInfo: rolling ? queryResultFreshness(filters, baseRows, baseCoverageRows) : freshness(baseRows),
         fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, baseRows),
       });
       console.error(`[refresh:${id}] ${safeErrorMessage(error)}`);
@@ -6268,7 +6274,7 @@ export async function queryData(input, {
     llmFilters,
     liveRefresh: liveRefreshJob ? liveRefreshInfo(liveRefreshJob) : null,
     preFiltered: true,
-    freshnessInfo: rolling ? queryResultFreshness(answerRows, coverageRows) : freshness(rows),
+    freshnessInfo: rolling ? queryResultFreshness(filters, answerRows, coverageRows) : freshness(rows),
     dataQualityWarnings,
     refreshContext,
     fuelDistribution,

@@ -93,12 +93,14 @@ assert.deepEqual(scrapes, [[202610], [202610], [200101], [200101]]);
 assert.equal(saveCalls, 2);
 
 fail = false;
-saved.push(row(8, "2026-11-01T00:00:00Z", { vehicle_count: 51 }));
+saved.push(row(8, "2026-11-01T00:00:00Z", { vehicle_count: 51 }),
+  row(8, "2026-08-20T00:00:00Z", { vehicle_count: 7, fuel_type: "PETROL" }));
 const range = { filters: { ...scope("2026-08", "2026-10") } };
 const combined = await wait(await queryData(range, fixture));
 assert.deepEqual(scrapes.at(-1), [202609, 202610]);
 assert.deepEqual(combined.trend.map(({ count }) => count), [51, 103, 103]);
 assert.equal(combined.dataStatus, "live");
+assert.equal(combined.freshness.lastFetchedAt, "2026-11-01T00:00:00.000Z", "ignore rows superseded by the aggregate");
 
 fail = true;
 const incomplete = await wait(await queryData({ filters: { ...scope("2026-07", "2026-08") } }, fixture));
