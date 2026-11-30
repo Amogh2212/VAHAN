@@ -170,6 +170,8 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production";
 // only for maintenance windows; production requests are protected by the
 // database rate limiter and shared Public Dashboard scrape slot.
 const LIVE_REFRESH_DISABLED = envFlag("VAHAN_DISABLE_LIVE_REFRESH", false);
+const ROLLING_QUERY_REFRESH = envFlag("VAHAN_ROLLING_QUERY_REFRESH", false);
+const indiaMonthFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" });
 const TELEGRAM_ENABLE_POLLING = envFlag("TELEGRAM_ENABLE_POLLING", !IS_PRODUCTION);
 const TELEGRAM_ALERT_THRESHOLD_POINTS = envNumber("TELEGRAM_ALERT_THRESHOLD_POINTS", 2);
 const TELEGRAM_SUMMARY_FETCH_MISSING = envFlag("TELEGRAM_SUMMARY_FETCH_MISSING", !IS_PRODUCTION);
@@ -1330,9 +1332,14 @@ function rowIdentity(row) {
   ].join("||");
 }
 
-function mergeRegistrationRows(existingRows, freshRows) {
+function mergeRegistrationRows(existingRows, freshRows, { replaceContexts = false } = {}) {
+  const contextKey = (row) => [row.year, row.month, row.state, row.rto,
+    ...FILTER_CONTEXT_FIELDS.map((field) => row[field] ?? ALL_FILTER)].join("||");
+  const replaced = new Set(replaceContexts ? freshRows.map(contextKey) : []);
   const merged = new Map();
-  for (const row of existingRows) merged.set(rowIdentity(row), row);
+  for (const row of existingRows) {
+    if (!replaced.has(contextKey(row))) merged.set(rowIdentity(row), row);
+  }
   for (const row of freshRows) merged.set(rowIdentity(row), row);
   return [...merged.values()].sort((a, b) =>
     a.year - b.year ||
@@ -1473,8 +1480,8 @@ async function loadCatalog(rows = []) {
 // User queries resolve labels and RTO names from the catalog before reading
 // the requested persisted registration slice. The catalog is metadata only;
 // Neon remains the persistence layer for the result rows.
-async function loadQueryMetadata() {
-  const rows = await readRegistrationsCsv(DATA_FILE);
+async function loadQueryMetadata(readRegistrationCache = readRegistrationsCsv) {
+  const rows = await readRegistrationCache(DATA_FILE);
   return {
     rows,
     catalog: await loadCatalog(rows),
@@ -1508,10 +1515,10 @@ function mergeRtoCatalogs(primary, fallback) {
   };
 }
 
-async function persistScrapedRows(rows, { replaceContexts = false } = {}) {
+async function persistScrapedRows(rows, { replaceContexts = false, rolling = false } = {}) {
   if (!rows.length) return;
 
-  const csvRows = mergeRegistrationRows(await readRegistrationsCsv(DATA_FILE), rows);
+  const csvRows = mergeRegistrationRows(await readRegistrationsCsv(DATA_FILE), rows, { replaceContexts: rolling });
   await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
   await fs.writeFile(DATA_FILE, toRegistrationsCsv(csvRows), "utf8");
 
@@ -1523,8 +1530,10 @@ async function persistScrapedRows(rows, { replaceContexts = false } = {}) {
     } catch (error) {
       databaseUnavailable = true;
       console.warn(`[persist] Saved scraped rows to CSV, but Neon upsert failed: ${safeErrorMessage(error)}`);
+      return { databaseSaved: false };
     }
   }
+  return { databaseSaved: true };
 }
 
 async function canonicalRtoInput(input = {}) {
@@ -1596,8 +1605,8 @@ function queueScrapedRowsPersistence(rows, options = {}) {
   const task = persistenceQueue
     .catch(() => {})
     .then(async () => {
-      await persistScrapedRows(rows, options);
-      return { skipped: false, count: rows.length };
+      const result = await persistScrapedRows(rows, options);
+      return { skipped: false, count: rows.length, ...result };
     });
 
   persistenceQueue = task.then(() => undefined, () => undefined);
@@ -1779,7 +1788,7 @@ function currentMonthKey(date = null) {
   const testMonth = process.env.NODE_ENV === "test" ? String(process.env.TEST_CURRENT_MONTH ?? "") : "";
   if (!date && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(testMonth)) return testMonth;
   const effectiveDate = date ?? new Date();
-  return monthKey(effectiveDate.getFullYear(), effectiveDate.getMonth() + 1);
+  return ROLLING_QUERY_REFRESH ? indiaMonthKey(effectiveDate) : monthKey(effectiveDate.getFullYear(), effectiveDate.getMonth() + 1);
 }
 
 function clampFutureDateRange(filters, maxMonth = currentMonthKey()) {
@@ -4310,6 +4319,76 @@ function answerFilterVariants(filters = {}) {
   return [filters, ...sideFilterExclusionVariants(filters)];
 }
 
+function indiaMonthKey(date) {
+  const parts = indiaMonthFormatter.formatToParts(date);
+  return parts.find((part) => part.type === "year").value + "-" + parts.find((part) => part.type === "month").value;
+}
+
+function monthIndex(key) {
+  const { year, month } = monthKeyToParts(key);
+  return year * 12 + month - 1;
+}
+
+function queryScopeRows(filters, rows) {
+  const state = filters.state ?? INDIA_TOTAL;
+  return rows.filter((row) => row.state === state
+    && (filters.rto ? row.rto === filters.rto : filters.rtoSearch
+      ? row.rto.toLowerCase().includes(filters.rtoSearch.toLowerCase()) : row.rto === ALL_RTO)
+    && rowMatchesAnswerContext(row, filters));
+}
+
+export function rollingQueryPlan(filters, rows, nowMonth = currentMonthKey()) {
+  const now = monthIndex(nowMonth);
+  const missing = new Set();
+  const refreshGroups = answerFilterVariants(filters).flatMap((variant) => {
+    const scope = { ...variant, state: variant.state ?? INDIA_TOTAL };
+    const requiredFuels = new Set((scope.selectedFuelTypes ?? []).map(normalizeLookup));
+    const rowsByMonth = new Map();
+    for (const row of queryScopeRows(scope, rows)) {
+      if (requiredFuels.size && !requiredFuels.has(normalizeLookup(row.fuel_type))) continue;
+      const key = monthKey(row.year, row.month);
+      if (!rowsByMonth.has(key)) rowsByMonth.set(key, []);
+      rowsByMonth.get(key).push(row);
+    }
+    const keys = requestedMonthKeys(filters).filter((key) => {
+      const index = monthIndex(key);
+      const matching = selectRegistrationAnswerRows(preferAnswerFuelContextRows(rowsByMonth.get(key) ?? [], scope));
+      const observed = matching.map((row) => {
+        const millis = row.scraped_at ? Date.parse(row.scraped_at) : NaN;
+        return Number.isFinite(millis) ? monthIndex(indiaMonthKey(new Date(millis))) : -Infinity;
+      });
+      const complete = completeLoadedMonthKeys(scope, matching).has(key)
+        && (index === now || observed.every((fetch) => fetch > index));
+      if (!complete) missing.add(key);
+      return index <= now && (now - index < 3 || !complete
+        || observed.some((fetch) => now - fetch >= 3 || fetch > now));
+    });
+    return groupMonthKeys(keys).map((group) => ({ ...group, filters: variant }));
+  });
+  return { refreshGroups, missingMonths: groupMonthKeys([...missing]) };
+}
+
+export function validatedRollingRefreshRows(filters, groups, runs) {
+  return groups.flatMap((group, index) => {
+    const run = runs[index];
+    if (!run?.success || run.syntheticZero) throw new Error(run?.error || "VAHAN did not return verified registration rows.");
+    const scope = { ...(group.filters ?? filters), state: filters.state ?? INDIA_TOTAL };
+    const returned = run.rows ?? [];
+    const matching = queryScopeRows(scope, returned);
+    if (matching.length !== returned.length || matching.some((row) =>
+      row.year !== group.year || !group.months.includes(row.month)
+      || !Number.isSafeInteger(row.vehicle_count) || row.vehicle_count < 0
+      || !row.scraped_at || !Number.isFinite(Date.parse(row.scraped_at)))) {
+      throw new Error("VAHAN returned invalid rows for the requested scope.");
+    }
+    const complete = completeLoadedMonthKeys(scope, matching);
+    if (group.months.some((month) => !complete.has(monthKey(group.year, month)))) {
+      throw new Error("VAHAN did not return matching data for every month being refreshed.");
+    }
+    return matching;
+  });
+}
+
 function directQueryRefreshGroups(filters = {}) {
   const requestedGroups = requestedMonthGroups(filters);
   return answerFilterVariants(filters).flatMap((variant) =>
@@ -5436,6 +5515,12 @@ function summarizeMapRtoRows(rows, filters = {}) {
     .sort((a, b) => b.evShare - a.evShare || b.evTotal - a.evTotal || a.rto.localeCompare(b.rto));
 }
 
+function queryResultFreshness(rows, coverageRows = rows) {
+  const oldest = coverageRows.reduce((min, row) =>
+    Math.min(min, row.scraped_at ? Date.parse(row.scraped_at) : NaN), Infinity);
+  return { ...freshness(rows), lastFetchedAt: Number.isFinite(oldest) ? new Date(oldest).toISOString() : null };
+}
+
 function freshness(rows) {
   const latest = rows
     .map((row) => monthKey(row.year, row.month))
@@ -5468,7 +5553,9 @@ export function dashboardPayload({
   );
   const status = liveRefresh?.status === "pending"
     ? resolveImmediateDataStatus({ rows: resultRows, missingMonths, liveRefresh })
-    : resolveDataStatus({ rows: resultRows, missingMonths, scraper });
+    : liveRefresh?.status === "failed" && liveRefresh.rolling
+      ? resultRows.length ? (missingMonths.length ? "partial" : "stale") : "fetch_failed"
+      : resolveDataStatus({ rows: resultRows, missingMonths, scraper });
   const summary = summarize(resultRows);
 
   return {
@@ -5491,6 +5578,7 @@ export function dashboardPayload({
     warnings: [
       ...dataQualityWarnings,
       llmFilters?.decodeWarning,
+      liveRefresh?.rolling && missingMonths.length && resultRows.length ? "The saved total does not cover the full requested period." : null,
       liveRefresh?.status === "pending" ? `Fetching ${liveRefresh.requiredMonths.length} missing/latest month${liveRefresh.requiredMonths.length === 1 ? "" : "s"} from the Public Dashboard. Saved data is shown now and will update automatically.` : null,
       liveRefresh?.status === "failed" ? "Public Dashboard refresh did not complete. Results may still be incomplete." : null,
       scraper.syntheticZeroRuns.length
@@ -5500,6 +5588,7 @@ export function dashboardPayload({
         ? "Public Dashboard fetch failed for this query. Results may be missing or stale."
         : null,
       persistenceStatus === "pending" ? "Fresh Public Dashboard data is displayed now and is being saved in the background." : null,
+      persistenceStatus === "partial" ? "Fresh data was saved locally, but could not be saved to the database." : null,
       status === "stale" ? "Showing last known matching local data because the live fetch failed." : null,
       dataReliabilityWarning(status, summary),
       status === "partial" ? "Some requested months are missing from local data." : null,
@@ -5531,6 +5620,7 @@ function liveRefreshInfo(job) {
     sourceUrl: PUBLIC_DASHBOARD_SOURCE_URL,
     auditId: job.auditId ?? null,
     error: job.error ?? null,
+    ...(job.rolling ? { rolling: true } : {}),
   };
 }
 
@@ -5540,7 +5630,10 @@ export function findPendingRefreshJob({ jobsByCanonicalKey, jobs, canonicalKey }
   return existing?.status === "pending" ? existing : null;
 }
 
-function startLiveRefreshJob({ filters, baseRows, refreshGroups, llmFilters, auditId = null, canonicalKey }) {
+function startLiveRefreshJob({
+  filters, baseRows, refreshGroups, llmFilters, auditId = null, canonicalKey,
+  rolling, baseCoverageRows, baseMissingMonths, scrape = runScraperForFilters, save = queueScrapedRowsPersistence,
+}) {
   cleanupRefreshJobs();
   const existing = findPendingRefreshJob({
     jobsByCanonicalKey: refreshJobsByCanonicalKey,
@@ -5561,6 +5654,7 @@ function startLiveRefreshJob({ filters, baseRows, refreshGroups, llmFilters, aud
     status: "pending",
     filters,
     baseRows,
+    rolling,
     refreshGroups,
     requiredMonths: [...new Set(refreshGroups.flatMap((group) => group.months.map((month) => monthKey(group.year, month))))],
     llmFilters,
@@ -5579,29 +5673,47 @@ function startLiveRefreshJob({ filters, baseRows, refreshGroups, llmFilters, aud
 
   job.promise = (async () => {
     try {
-      const runs = await withPublicDashboardRefreshSlot(() => runScraperForFilters(filters, refreshGroups));
-      const freshRows = runs.flatMap((run) => run.rows ?? []);
+      const runs = await withPublicDashboardRefreshSlot(() => scrape(filters, refreshGroups));
       job.scraperRuns = runs;
+      const freshRows = rolling
+        ? validatedRollingRefreshRows(filters, refreshGroups, runs)
+        : runs.flatMap((run) => run.rows ?? []);
       job.freshRows = freshRows;
 
       if (await sideFilterScrapeLooksUnapplied(filters, freshRows)) {
         throw new Error("VAHAN returned the same rows as the unfiltered report; side filters were not applied, so the scrape was rejected.");
       }
 
+      let combinedCoverage = null;
+      let rollingMissingMonths = null;
+      if (rolling) {
+        const refreshed = new Set();
+        for (const group of refreshGroups) {
+          for (const row of queryScopeRows(group.filters ?? filters, baseCoverageRows)) {
+            if (row.year === group.year && group.months.includes(row.month)) refreshed.add(row);
+          }
+        }
+        combinedCoverage = mergeRegistrationRows(baseCoverageRows.filter((row) => !refreshed.has(row)), freshRows);
+        rollingMissingMonths = rollingQueryPlan(filters, combinedCoverage).missingMonths;
+        if (rollingMissingMonths.length) throw new Error("VAHAN did not return complete data for the requested period.");
+      }
+
       if (freshRows.length > 0) {
+        const persistence = await save(freshRows, { replaceContexts: true, rolling });
+        job.persistenceStatus = persistence.skipped ? "skipped" : persistence.databaseSaved === false ? "partial" : "saved";
         if (hasDatabaseUrl()) {
           dataCache = null;
         } else {
           const currentRows = await loadRows();
-          dataCache = mergeRegistrationRows(currentRows, freshRows);
+          dataCache = mergeRegistrationRows(currentRows, freshRows, { replaceContexts: rolling });
         }
-        const persistence = await queueScrapedRowsPersistence(freshRows, { replaceContexts: true });
-        job.persistenceStatus = persistence.skipped ? "skipped" : "saved";
       }
 
       const freshAnswerRows = filterRows(freshRows, filters);
-      const combinedRows = preferAnswerFuelContextRows(mergeRegistrationRows(baseRows, freshAnswerRows), filters);
-      const missingMonths = findMissingAnswerMonths(filters, combinedRows);
+      const combinedRows = rolling
+        ? filterRows(combinedCoverage, filters)
+        : preferAnswerFuelContextRows(mergeRegistrationRows(baseRows, freshAnswerRows), filters);
+      const missingMonths = rolling ? rollingMissingMonths : findMissingAnswerMonths(filters, combinedRows);
       job.status = runs.some((run) => !run.success) || missingMonths.length > 0 ? "failed" : "complete";
       job.error = job.status === "failed"
         ? runs.find((run) => !run.success)?.error
@@ -5629,8 +5741,8 @@ function startLiveRefreshJob({ filters, baseRows, refreshGroups, llmFilters, aud
         persistenceStatus: job.persistenceStatus,
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
-        freshnessInfo: freshness(combinedRows),
-        fuelDistribution: await publicFuelDistributionForQuery(filters, combinedRows),
+        freshnessInfo: rolling ? queryResultFreshness(combinedRows, combinedCoverage) : freshness(combinedRows),
+        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, combinedRows),
       });
     } catch (error) {
       job.status = "failed";
@@ -5649,12 +5761,12 @@ function startLiveRefreshJob({ filters, baseRows, refreshGroups, llmFilters, aud
         filters,
         rows: baseRows,
         scraperRuns: job.scraperRuns,
-        missingMonths: findMissingAnswerMonths(filters, baseRows),
+        missingMonths: rolling ? baseMissingMonths : findMissingAnswerMonths(filters, baseRows),
         llmFilters,
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
-        freshnessInfo: freshness(baseRows),
-        fuelDistribution: await publicFuelDistributionForQuery(filters, baseRows),
+        freshnessInfo: rolling ? queryResultFreshness(baseRows, baseCoverageRows) : freshness(baseRows),
+        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, baseRows),
       });
       console.error(`[refresh:${id}] ${safeErrorMessage(error)}`);
     }
@@ -5838,6 +5950,7 @@ export async function queryData(input, {
   decodeAi = (queryText, vocabulary, repairOptions) => decodeDashboardAiQuery(queryText, vocabulary, repairOptions),
   routingMode = configuredDashboardQueryRoutingMode(),
   repairAudience = null,
+  scrape, save, readRegistrationCache = readRegistrationsCsv,
 } = {}) {
   const structured = Object.prototype.hasOwnProperty.call(input, "filters");
   const hasRtoChoice = Object.prototype.hasOwnProperty.call(input, "rtoChoice");
@@ -5866,7 +5979,7 @@ export async function queryData(input, {
     throw Object.assign(new Error("Enter an RTO name or code, without links or personal details."), { statusCode: 400 });
   }
 
-  const queryMetadata = await loadQueryMetadata();
+  const queryMetadata = await loadQueryMetadata(readRegistrationCache);
   const rows = queryMetadata.rows;
   const semanticVocabulary = buildSemanticVocabulary(rows);
   const catalog = queryMetadata.catalog;
@@ -6062,10 +6175,13 @@ export async function queryData(input, {
     error.statusCode = 400;
     throw error;
   }
-  // Read persisted rows before deciding whether a requested month is missing.
-  // Render deployments are cache-first (and may disable live refresh), so a
-  // valid Neon row must still produce an answer without a new scrape.
+  // Read persisted rows first so an upstream failure cannot erase a saved answer.
   const queryUsesDatabase = useDatabaseStorage();
+  const rolling = ROLLING_QUERY_REFRESH;
+  let coverageRows = rolling
+    ? answerFilterVariants(filters).flatMap((variant) => queryScopeRows(variant, rows))
+      .filter((row) => monthKey(row.year, row.month) >= filters.from && monthKey(row.year, row.month) <= filters.to)
+    : [];
   let immediateRows = queryUsesDatabase ? [] : filterRows(rows, filters);
   let immediateRowsNeedFiltering = queryUsesDatabase;
   if (queryUsesDatabase && !filters.ambiguousRtos) {
@@ -6073,8 +6189,9 @@ export async function queryData(input, {
       const variants = answerFilterVariants({ ...filters, state: filters.state ?? INDIA_TOTAL });
       immediateRows = mergeRegistrationRows(
         [],
-        (await Promise.all(variants.map((variant) => queryRegistrationRows(variant)))).flat(),
+        (await Promise.all(variants.map((variant) => queryRegistrationRows(variant, { includeFuel: !rolling })))).flat(),
       );
+      if (rolling) coverageRows = immediateRows;
     } catch (error) {
       databaseUnavailable = true;
       immediateRows = filterRows(rows, filters);
@@ -6084,14 +6201,15 @@ export async function queryData(input, {
   }
   const refreshEligibility = publicDashboardRefreshEligibility(filters);
   const requestedMonths = requestedMonthGroups(filters);
+  const rollingPlan = rolling ? rollingQueryPlan(filters, coverageRows) : null;
   const refreshGroups = !LIVE_REFRESH_DISABLED && refreshEligibility.eligible && !filters.ambiguousRtos && !filters.unresolvedLocation
-    ? directQueryRefreshGroups(filters)
+    ? rollingPlan?.refreshGroups ?? directQueryRefreshGroups(filters)
     : [];
-  const loadedMissingMonths = hasRequiredScrapeFilters(filters) && !filters.ambiguousRtos && !filters.unresolvedLocation
+  const loadedMissingMonths = rollingPlan?.missingMonths ?? (hasRequiredScrapeFilters(filters) && !filters.ambiguousRtos && !filters.unresolvedLocation
     ? useDatabaseStorage()
       ? await findMissingAnswerMonthsFromDb(filters)
       : findMissingAnswerMonths(filters, rows)
-    : [];
+    : []);
   const answerRows = immediateRowsNeedFiltering ? filterRows(immediateRows, filters) : immediateRows;
   const missingMonths = loadedMissingMonths;
   const dataQualityWarnings = [];
@@ -6127,6 +6245,7 @@ export async function queryData(input, {
         llmFilters,
         auditId: audit.id,
         canonicalKey,
+        rolling, baseCoverageRows: coverageRows, baseMissingMonths: missingMonths, scrape, save,
       })
     : null;
   if (liveRefreshJob && audit.id) {
@@ -6141,7 +6260,7 @@ export async function queryData(input, {
     coverage,
   };
 
-  const fuelDistribution = await publicFuelDistributionForQuery(filters, answerRows);
+  const fuelDistribution = rolling ? null : await publicFuelDistributionForQuery(filters, answerRows);
   const payload = dashboardPayload({
     filters,
     rows: answerRows,
@@ -6149,7 +6268,7 @@ export async function queryData(input, {
     llmFilters,
     liveRefresh: liveRefreshJob ? liveRefreshInfo(liveRefreshJob) : null,
     preFiltered: true,
-    freshnessInfo: freshness(rows),
+    freshnessInfo: rolling ? queryResultFreshness(answerRows, coverageRows) : freshness(rows),
     dataQualityWarnings,
     refreshContext,
     fuelDistribution,

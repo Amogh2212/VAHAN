@@ -12,7 +12,7 @@ const base = { state: filters.state, rto: filters.rto, year: 2026, fuel_segment:
 const fresh = counts.map((vehicle_count, index) => ({ ...base, month: index + 1, fuel_type: "ALL", vehicle_count, scraped_at: "2026-10-04T12:58:25.174Z" }));
 const old = { ...base, month: 1, fuel_type: "PETROL", vehicle_count: 17602, scraped_at: "2026-05-17T06:37:33.390Z" };
 const final = dashboardPayload({ filters, rows: [...fresh, old], preFiltered: true, missingMonths: [], liveRefresh: { status: "complete", requiredMonths: ["2026-10"] } });
-const initial = dashboardPayload({ filters, rows: [old], preFiltered: true, missingMonths: [], liveRefresh: { jobId: "fixture", status: "pending", requiredMonths: ["2026-10"] } });
+const initial = dashboardPayload({ filters, rows: [old], preFiltered: true, missingMonths: [], freshnessInfo: { source: "VAHAN", latestMonth: "2026-01", lastFetchedAt: old.scraped_at }, liveRefresh: { jobId: "fixture", status: "pending", rolling: true, requiredMonths: ["2026-10"] } });
 let releaseRefresh;
 const refreshGate = new Promise((resolve) => { releaseRefresh = resolve; });
 const server = http.createServer(async (request, response) => {
@@ -45,6 +45,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/?query=${encodeURIComponent("registrations in noida in 2026")}`);
   await page.waitForFunction(() => document.querySelector("#fuelBreakdown")?.textContent.includes("PETROL"));
+  assert.match(await page.locator("#freshness").textContent(), /Last fetched/);
   releaseRefresh();
   await page.waitForFunction(() => document.querySelector("#total")?.textContent.replace(/\D/g, "") === "138965", null, { timeout: 20000 });
   assert.match(await page.locator("#peak").textContent(), /17,615/);
