@@ -7,7 +7,7 @@ from the model. The four paths are:
 | --- | --- |
 | Clear registration query | Run it locally with no model call. |
 | Only the RTO is unclear | Show catalog choices and **Other** without calling the model. Verify the selected office or code against the catalog. |
-| Only non-RTO wording is unclear | Ask the configured provider for a filter plan. Validate it against the existing query contract and keep the locally understood location. |
+| Only non-RTO wording is unclear | Ask the configured provider for a filter plan. Keep an exact locally verified state or RTO and ignore Groq’s geography fields before validating the non-geographic filters. An unverified location is never accepted from the model. |
 | An unclear RTO and unclear filters | Show the RTO picker immediately. At the same time, ask the configured provider to repair only the rest of the query, with the ambiguous office phrase removed. Wait for both before querying registration records. |
 
 For example, `4w reg in noda in 2026` offers Noida and Doda without an AI call.

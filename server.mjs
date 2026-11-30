@@ -5999,7 +5999,19 @@ export async function queryData(input, {
         message: "I couldn’t verify the place locally. Try again with an exact state or RTO code.",
       });
     }
-    const repairPayload = prepared ? restrictPreparedRtoRepair(aiDecode.filters, prepared.lockedDimensions) : aiDecode.filters;
+    // The non-geographic repair must not reclassify an exact location that
+    // the application already resolved. Unverified places still fail closed.
+    const hasVerifiedLocalGeography = localLocation.state && !localLocation.unresolvedLocation &&
+      !localLocation.ambiguousRtos?.length && (
+        !localLocation.rto || localLocation.rto === ALL_RTO
+          ? deterministicInterpretation.evidence.some(({ dimension, matchType }) => dimension === "location" && matchType === "exact")
+          : ["exact", "alias-exact", "rto-code-exact"].includes(localLocation.rtoResolution?.method)
+      );
+    const repairPayload = prepared
+      ? restrictPreparedRtoRepair(aiDecode.filters, prepared.lockedDimensions)
+      : repairProviderName === "groq" && hasVerifiedLocalGeography
+        ? stripAiGeography(aiDecode.filters)
+        : aiDecode.filters;
     const repairValidation = validateDashboardAiRepair(repairPayload, {
       query: safeQuery, interpretation: repairInterpretation, vocabulary: semanticVocabulary, catalog, rows,
     });
