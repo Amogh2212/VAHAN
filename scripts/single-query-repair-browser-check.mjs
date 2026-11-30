@@ -11,6 +11,12 @@ const url = `http://127.0.0.1:${port}`;
 const preload = `globalThis.fetch = async (url, request) => {
   if (String(url) !== "https://api.groq.com/openai/v1/chat/completions") throw Error("External fetch disabled in this test");
   const prompt = JSON.parse(request.body).messages[1].content;
+  if (prompt.includes("registraton count for Kerala")) {
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      supported: true, semanticConfidence: 0.95, state: "Kerala", locationType: "state",
+      from: "2026-07", to: "2026-07",
+    }) } }] });
+  }
   if (prompt.includes("Febuary 2026")) {
     return Response.json({ choices: [{ message: { content: JSON.stringify({
       supported: true, semanticConfidence: 0.95, state: "Karnataka", locationType: "state",
@@ -179,6 +185,11 @@ try {
     assert.deepEqual([month.state, month.from, month.to, month.correctedByAi], ["Karnataka", "2026-02", "2026-02", true]);
     await panel.waitFor({ state: "hidden" });
     await page.waitForFunction(() => /Karnataka/.test(document.querySelector("#scopeSummary")?.textContent ?? ""));
+    const subjectResponse = await ask("Show me the registraton count for Kerala in July 2026");
+    assert.equal(subjectResponse.status(), 200);
+    const subject = (await subjectResponse.json()).filters;
+    assert.deepEqual([subject.state, subject.from, subject.to, subject.correctedByAi], ["Kerala", "2026-07", "2026-07", true]);
+    await page.waitForFunction(() => /Kerala/.test(document.querySelector("#scopeSummary")?.textContent ?? ""));
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();
     assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);
