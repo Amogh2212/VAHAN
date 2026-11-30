@@ -201,4 +201,43 @@ const accepted = await queryData({ query: "Show spark-fuel vehicle registrations
 assert.deepEqual(accepted.filters.selectedFuelTypes, ["PETROL"]);
 assert.equal(accepted.filters.aiProvider, "Groq");
 assert.equal(calls, 4);
-console.log("Query repair: local, all four routes, Other, parallel/masked Groq, and invalid-plan handling passed.");
+
+resetDashboardAiStateForTests();
+const delhiTypo = { query: "Vehicle registartions in Delhi in Feb 2026" };
+const delhiPlan = {
+  supported: true, semanticConfidence: 0.95, metric: "registrations",
+  state: "Delhi", locationType: "state", from: "2026-02", to: "2026-02",
+};
+let retryClock = 1_000;
+let retryCalls = 0;
+const retryDependencies = {
+  aiProvider: () => "groq",
+  decodeAi: (query, vocabulary, options) => decodeDashboardGroqQuery(query, vocabulary, {
+    ...options,
+    env: { ...groqEnv, GROQ_AI_MIN_INTERVAL_MS: "30000" },
+    now: () => retryClock,
+    fetchImpl: async () => {
+      retryCalls++;
+      const responsePlan = retryCalls === 1 ? { ...delhiPlan, state: "Maharashtra" } : delhiPlan;
+      return Response.json({ choices: [{ message: { content: JSON.stringify(responsePlan) } }] });
+    },
+  }),
+};
+const rejectedDelhiPlan = await clarification(delhiTypo, retryDependencies, "repair_validation_failed");
+assert.ok(rejectedDelhiPlan.providerWarnings.includes("state_conflicts_with_exact_deterministic_location"));
+retryClock += 1;
+const cooldown = await clarification(delhiTypo, retryDependencies, "repair_provider_failure");
+assert.match(cooldown.providerWarnings.join(" "), /cooling down/);
+assert.equal(retryCalls, 1);
+retryClock += 30_000;
+const repairedDelhi = await queryData(delhiTypo, retryDependencies);
+assert.equal(retryCalls, 2, "A rejected plan must not prevent a new call after cooldown.");
+assert.equal(repairedDelhi.filters.correctedByAi, true);
+assert.deepEqual(
+  [repairedDelhi.filters.state, repairedDelhi.filters.from, repairedDelhi.filters.to],
+  ["Delhi", "2026-02", "2026-02"],
+);
+assert.equal((await queryData(delhiTypo, retryDependencies)).filters.aiProvider, "Groq");
+assert.equal(retryCalls, 2, "An accepted plan should still be served from cache.");
+
+console.log("Query repair: local, all four routes, Other, parallel/masked Groq, and validated-plan caching passed.");

@@ -24,7 +24,9 @@ The model cannot set the RTO, and a plan that
 does not resolve any of the other
 filters does not trigger a broader search. The cache is bounded and
 process-local; after a process restart, expiry, or an instance change, re-run the
-original query. If the provider isn't configured, is unavailable, or the text
+original query. Groq plans enter the query cache only after the server accepts
+the repair and validates the final filters. A rejected plan can be retried
+after the normal provider cooldown. If the provider isn't configured, is unavailable, or the text
 cannot be separated reliably, the service asks for exact filters instead.
 Detected personal details and links are not sent to the repair provider.
 Missing registration data and zero counts do not trigger AI repair.

@@ -186,12 +186,13 @@ const successfulFetch = async () => {
     }),
   };
 };
-await decodeDashboardGroqQuery(cachedQuery, undefined, {
+const cacheCandidate = await decodeDashboardGroqQuery(cachedQuery, undefined, {
   env: groqEnv,
   fetchImpl: successfulFetch,
   timeoutSignal: noTimeout,
   now: () => 2_000_000,
 });
+cacheCandidate.cacheAcceptedPlan();
 await decodeDashboardGroqQuery(cachedQuery, undefined, {
   env: groqEnv,
   fetchImpl: successfulFetch,
