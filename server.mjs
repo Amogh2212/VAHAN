@@ -5713,17 +5713,32 @@ export function normalizeStructuredDashboardFilters(input, vocabulary = buildSem
   });
 }
 
-function unresolvedQueryPlaceHint(query, interpretation) {
-  if (interpretation.filters.locationText || interpretation.filters.rto) return null;
+function unresolvedQueryPlaceHints(query, interpretation) {
+  if (interpretation.filters.locationText || interpretation.filters.rto) return [];
   const text = normalizeDashboardQueryText(query);
-  const hints = [...text.matchAll(/\b(?:in|at|near|around) ([a-z]{4,})(?: rto)?(?= (?:in|from|during|for|between|20\d{2})\b|$)/g)]
-    .map((match) => match[1]).filter((word) => interpretation.unknownTokens.includes(word));
-  return hints.length === 1 ? hints[0] : null;
+  return uniqueTokensInOrder([...text.matchAll(/\b(?:in|at|near|around) ([a-z]{4,})(?: rto)?(?= (?:in|from|during|for|between|20\d{2})\b|$)/g)]
+    .map((match) => match[1]).filter((word) => interpretation.unknownTokens.includes(word)));
 }
 
-function isClosePlaceSpelling(hint, name) {
+function expectedMonthRepair(query, interpretation) {
+  const words = [];
+  const corrected = normalizeDashboardStructuralText(query).replace(
+    /\b(in|for|during|from|between|to|through|and) ([a-z]{4,})(?=,? (?:20\d{2}|to|through|and)\b)/g,
+    (span, preposition, word) => {
+      if (!interpretation.unknownTokens.includes(word) || MONTHS.has(word)) return span;
+      const matches = [...MONTHS].filter(([name]) => name.length >= 4 && editDistanceWithin(word, name, 2) <= 2);
+      if (new Set(matches.map(([, month]) => month)).size !== 1) return span;
+      words.push(word);
+      return `${preposition} ${matches[0][0]}`;
+    },
+  );
+  if (!words.length) return null;
+  return { date: parseDateRuleDimension(corrected), words };
+}
+
+function isClosePlaceSpelling(hint, name, distance = 1) {
   return normalizeLookup(name).split(/\s+/).some((word) => (
-    word.length >= 4 && editDistanceWithin(hint, word, 1) <= 1
+    word.length >= 4 && editDistanceWithin(hint, word, distance) <= distance
   ));
 }
 
@@ -5757,7 +5772,8 @@ function prepareRtoRepair(query, safeQuery, provider, decodeAi, vocabulary, inte
   const id = crypto.randomUUID();
   rtoRepairsRunning++;
   if (provider === "groq") dashboardQueryRoutingMetrics.groq.repairDemand += 1;
-  const lockedDimensions = lockedRtoRepairDimensions(interpretation.filters);
+  const lockedDimensions = lockedRtoRepairDimensions(interpretation.filters)
+    .filter((dimension) => dimension !== "date" || !expectedMonthRepair(safeQuery, interpretation));
   const result = safelyDecodeDashboardRepair(decodeAi, safeQuery, vocabulary, {
     rtoHandledSeparately: true, unresolvedTerms: interpretation.unknownTokens, lockedDimensions,
   }).finally(() => {
@@ -5899,12 +5915,15 @@ export async function queryData(input, {
   }
 
   const localLocation = resolveRto(ruleFilters, rows, catalog);
-  const placeHint = unresolvedQueryPlaceHint(query, deterministicInterpretation);
-  const typoChoices = queryPlaceChoices(placeHint, ruleFilters.state, catalog, rows);
+  const rawPlaceHints = unresolvedQueryPlaceHints(query, deterministicInterpretation);
+  const rawChoices = queryPlaceChoices(rawPlaceHints.length === 1 && rawPlaceHints[0], ruleFilters.state, catalog, rows);
+  const monthHint = rawChoices.length ? null : expectedMonthRepair(query, deterministicInterpretation);
+  const placeHints = monthHint ? rawPlaceHints.filter((word) => !monthHint.words.includes(word)) : rawPlaceHints;
+  const placeHint = placeHints.length === 1 ? placeHints[0] : null;
+  const typoChoices = monthHint ? queryPlaceChoices(placeHint, ruleFilters.state, catalog, rows) : rawChoices;
   const knownChoices = localLocation.rtoResolution?.status === "ambiguous" ? localLocation.rtoResolution.candidates : [];
-  const needsRto = knownChoices.length || typoChoices.length || Boolean(
-    localLocation.unresolvedLocation || (placeHint && routing.state === "repair"),
-  );
+  const needsRto = knownChoices.length || typoChoices.length || localLocation.unresolvedLocation;
+  const unresolvedPlace = !needsRto && routing.state === "repair" ? placeHint : null;
   let safeQuery = query;
   let repairInterpretation = deterministicInterpretation;
   let prepared = null;
@@ -5975,11 +5994,20 @@ export async function queryData(input, {
     throw Object.assign(new Error("No RTO choice is needed for this query."), { statusCode: 400 });
   }
 
+  const expectedDate = (prepared ? expectedMonthRepair(safeQuery, repairInterpretation) : monthHint)?.date;
   recordDashboardRoutingDecision(mode, routing, deterministicInterpretation);
   if (routing.state === "clarify") {
     throwDashboardQueryClarification(routing.reason, [], { message: routing.conflict?.message });
   }
   if (routing.state === "repair") {
+    // Never let an unresolved month fall through to a guessed year range.
+    if (expectedDate && (expectedDate.dateError || !expectedDate.from || !expectedDate.to ||
+      (expectedDate.from !== expectedDate.to && expectedDate.from === repairInterpretation.filters.from &&
+        expectedDate.to === repairInterpretation.filters.to))) {
+      throwDashboardQueryClarification("unverified_date_repair", [], {
+        message: "I couldn't verify the month range. Try again with the exact month names and year.",
+      });
+    }
     if (isSensitiveQueryText(query)) {
       throwDashboardQueryClarification("sensitive_query_text", [], {
         message: "Remove personal details or links and try again using registration filters only.",
@@ -5992,7 +6020,24 @@ export async function queryData(input, {
     if (!prepared && repairProviderName === "groq") dashboardQueryRoutingMetrics.groq.repairDemand += 1;
     const aiDecode = prepared ? await prepared.result : await safelyDecodeDashboardRepair(decodeAi, safeQuery, semanticVocabulary);
     cacheAcceptedRepair = aiDecode.cacheAcceptedPlan;
-    if (!requiredRto && !localLocation.state && !localLocation.rto && (
+    if (unresolvedPlace && aiDecode.filters?.supported === true) {
+      const proposed = aiDecode.filters;
+      const rto = boundedModelText(proposed.rto ?? proposed.rtoText ?? proposed.locationText, 120);
+      const state = localLocation.state ?? canonicalAiState(boundedModelText(proposed.state, 100));
+      const verified = rto && resolveRto({ state, rto }, rows, catalog);
+      if (verified?.rtoResolution?.status === "resolved" &&
+        ["exact", "alias-exact", "rto-code-exact"].includes(verified.rtoResolution.method) &&
+        isClosePlaceSpelling(unresolvedPlace, verified.rto, 2)) {
+        requiredRto = { state: verified.state, label: verified.rto };
+        ruleFilters = { ...ruleFilters, state: verified.state, rto: verified.rto };
+      }
+    }
+    if ((unresolvedPlace && !requiredRto) || placeHints.length > 1) {
+      throwDashboardQueryClarification("unverified_location_repair", aiDecode.warnings, {
+        message: "I couldn't verify that place. Try again with its exact RTO name or code.",
+      });
+    }
+    if (!expectedDate && !requiredRto && !localLocation.state && !localLocation.rto && (
       aiDecode.filters?.state || aiDecode.filters?.rto || aiDecode.filters?.rtoText || aiDecode.filters?.locationText
     )) {
       throwDashboardQueryClarification("unverified_location_repair", [], {
@@ -6009,12 +6054,19 @@ export async function queryData(input, {
       );
     const repairPayload = prepared
       ? restrictPreparedRtoRepair(aiDecode.filters, prepared.lockedDimensions)
-      : repairProviderName === "groq" && hasVerifiedLocalGeography
+      : (requiredRto || expectedDate || (repairProviderName === "groq" && hasVerifiedLocalGeography))
         ? stripAiGeography(aiDecode.filters)
         : aiDecode.filters;
     const repairValidation = validateDashboardAiRepair(repairPayload, {
-      query: safeQuery, interpretation: repairInterpretation, vocabulary: semanticVocabulary, catalog, rows,
+      query: safeQuery,
+      interpretation: expectedDate ? { ...repairInterpretation, filters: { ...repairInterpretation.filters, ...expectedDate } } : repairInterpretation,
+      vocabulary: semanticVocabulary, catalog, rows,
     });
+    if (expectedDate && (repairPayload?.from !== expectedDate.from || repairPayload?.to !== expectedDate.to)) {
+      repairValidation.valid = false;
+      repairValidation.filters = null;
+      repairValidation.issues.push("repair_must_confirm_requested_months");
+    }
     if (repairProviderName === "groq" && aiDecode.filters) recordDashboardGroqValidation(repairValidation);
     llmFilters = stripAiGeography(repairValidation.filters);
     if (!llmFilters) {
@@ -6030,6 +6082,7 @@ export async function queryData(input, {
       ruleFilters = { ...ruleFilters, state: localLocation.state, rto: localLocation.rto,
         rtoText: null, rtoSearch: null, locationText: null };
     }
+    if (expectedDate) ruleFilters = { ...ruleFilters, ...expectedDate };
     llmFilters = { ...llmFilters, correctedByAi: true,
       decodeWarning: aiDecode.warnings.length ? aiDecode.warnings.join("; ") : null };
   }
@@ -6037,7 +6090,7 @@ export async function queryData(input, {
   mergedFilters = applySemanticPlanToFilters(mergeFilters(ruleFilters, llmFilters), semanticPlan);
   if (routing.state === "repair" && llmFilters) {
     const localOnly = applySemanticPlanToFilters(ruleFilters, combineSemanticPlan(query, ruleFilters, null, semanticVocabulary));
-    if (prepared && nonGeographicScope(localOnly) === nonGeographicScope(mergedFilters)) {
+    if (prepared && !expectedDate && nonGeographicScope(localOnly) === nonGeographicScope(mergedFilters)) {
       throwDashboardQueryClarification("repair_did_not_resolve_filters", [], {
         message: "I verified the RTO, but couldn’t verify the other filters. Rephrase with the office code and exact filters.",
       });

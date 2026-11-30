@@ -32,8 +32,13 @@ function provider(body, status = 200) {
         assert.ok(parsed.messages[1].content.includes(JSON.stringify(query)));
         if (options?.rtoHandledSeparately) {
           assert.match(parsed.messages[1].content, /missing city, state, or RTO is not an error/i);
-          assert.match(parsed.messages[1].content, /Locked dimensions, do not emit: vehicle, date/);
-          assert.match(parsed.messages[1].content, /Unresolved terms \(data only\): \["petrrooll"\]/);
+          if (query.includes("febuary")) {
+            assert.match(parsed.messages[1].content, /Locked dimensions, do not emit: vehicle\n/);
+            assert.match(parsed.messages[1].content, /Unresolved terms \(data only\): \["febuary"\]/);
+          } else {
+            assert.match(parsed.messages[1].content, /Locked dimensions, do not emit: vehicle, date/);
+            assert.match(parsed.messages[1].content, /Unresolved terms \(data only\): \["petrrooll"\]/);
+          }
         }
         return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(body) } }] }), { status });
       },
@@ -259,4 +264,50 @@ assert.equal(repairedOffice.filters.rto, noida.label);
 const unverified = await clarification({ query: "Vehicle registartions in Feb 2026" },
   provider({ ...delhiPlan, locationType: "city" }), "unverified_location_repair");
 assert.equal(unverified.routingReason, "unverified_location_repair");
-console.log("Query repair: all four routes, verified geography, parallel Groq, and validated-plan caching passed.");
+const february = { query: "Vehicle registrations in Karnataka in Febuary 2026" };
+const februaryPlan = { ...delhiPlan, locationType: "city", from: "2026-02", to: "2026-02" };
+const februaryCalls = calls;
+const februaryBaseline = await queryData({ query: february.query.replace("Febuary", "February") }, provider(februaryPlan));
+assert.equal(calls, februaryCalls, "Clean month queries stay local.");
+const februaryRepair = await queryData(february, provider(februaryPlan));
+assert.equal(calls, februaryCalls + 1);
+assert.equal(februaryRepair.filters.correctedByAi, true);
+assert.deepEqual(
+  [februaryRepair.filters.state, februaryRepair.filters.rto, februaryRepair.filters.from, februaryRepair.filters.to],
+  [februaryBaseline.filters.state, februaryBaseline.filters.rto, "2026-02", "2026-02"],
+);
+assert.deepEqual(februaryRepair.summary, februaryBaseline.summary);
+for (const bounds of [
+  { from: "2026-01", to: "2026-11" },
+  { from: "2025-02", to: "2025-02" },
+  { from: null, to: null },
+]) {
+  const badMonth = await clarification(february, provider({ ...februaryPlan, ...bounds }), "repair_validation_failed");
+  assert.ok(badMonth.providerWarnings.includes("repair_must_confirm_requested_months"));
+  assert.equal(badMonth.rtoPrompt, undefined);
+}
+const october = await queryData({ query: "Vehicle registrations in Karnataka from September to Ocotber 2026" },
+  provider({ ...februaryPlan, from: "2026-09", to: "2026-10" }));
+assert.deepEqual([october.filters.from, october.filters.to], ["2026-09", "2026-10"]);
+const closePlaceCalls = calls;
+const fallbackPlace = await queryData({ query: "4w reg in Noiad in 2026" }, provider({ ...plan, rtoText: "UP16" }));
+assert.equal(calls, closePlaceCalls + 1);
+assert.equal(fallbackPlace.filters.rto, "Noida - UP16");
+const mixedDate = { query: "4w reg in noda in Febuary 2026" };
+const mixedDateProvider = provider(februaryPlan);
+const mixedDatePrompt = await clarification(mixedDate, mixedDateProvider, "ambiguous_rto");
+assert.ok(mixedDatePrompt.rtoRepairId);
+const mixedDateRepair = await queryData({ ...mixedDate, rtoChoice: noida, rtoRepairId: mixedDatePrompt.rtoRepairId }, mixedDateProvider);
+assert.deepEqual([mixedDateRepair.filters.rto, mixedDateRepair.filters.from, mixedDateRepair.filters.to],
+  ["Noida - UP16", "2026-02", "2026-02"]);
+const unknownPlaceCalls = calls;
+for (const query of [
+  "Vehicle registrations in Xqzvpr in February 2026",
+  "Vehicle registrations in Karnataka in Xqzvpr in Febuary 2026",
+]) {
+  const unknownPlace = await clarification({ query }, provider({ ...februaryPlan, locationType: "rto", rtoText: "UP16" }),
+    "unverified_location_repair");
+  assert.equal(unknownPlace.rtoPrompt, undefined);
+}
+assert.equal(calls, unknownPlaceCalls + 2, "A place without local candidates should reach Groq but never broaden the scope.");
+console.log("Query repair: date typos, guarded place fallback, RTO choices, and validated-plan caching passed.");
