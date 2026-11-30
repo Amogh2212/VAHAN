@@ -2800,14 +2800,16 @@ export function interpretDashboardQuery(query, vocabulary = buildSemanticVocabul
   };
 }
 
+function isOneTypo(word, expected) {
+  if (editDistanceWithin(word, expected, 1) === 1) return true;
+  if (word.length !== expected.length) return false;
+  const i = [...word].findIndex((letter, index) => letter !== expected[index]);
+  return i >= 0 && i + 1 < word.length &&
+    word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2) === expected;
+}
+
 function isRegistrationSubjectTypo(word) {
-  return ["registration", "registrations"].some((subject) => {
-    if (editDistanceWithin(word, subject, 1) === 1) return true;
-    if (word.length !== subject.length) return false;
-    const i = [...word].findIndex((letter, index) => letter !== subject[index]);
-    return i >= 0 && i + 1 < word.length &&
-      word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2) === subject;
-  });
+  return ["registration", "registrations"].some((subject) => isOneTypo(word, subject));
 }
 
 export function classifyDashboardQueryRouting(query, interpretation = interpretDashboardQuery(query)) {
@@ -5732,6 +5734,27 @@ function unresolvedQueryPlaceHints(query, interpretation) {
     .map((match) => match[1]).filter((word) => interpretation.unknownTokens.includes(word)));
 }
 
+function repairStateSpelling(query, interpretation) {
+  if (interpretation.filters.state || interpretation.filters.rto || interpretation.conflicts.length ||
+    hasExplicitRtoIntent(query)) return null;
+  const hints = unresolvedQueryPlaceHints(query, interpretation);
+  // A separate misspelled month is not a second place.
+  const dateWords = expectedMonthRepair(query, interpretation)?.words ?? [];
+  const places = hints.filter((word) => !dateWords.includes(word));
+  if (places.length !== 1) return null;
+  const [place] = places;
+  const candidates = new Set(STATE_NAME_ALIAS_ENTRIES
+    .filter(([alias]) => alias.length >= 4 && isOneTypo(place, alias))
+    .map(([, state]) => state));
+  if (candidates.size !== 1) return null;
+  const [state] = candidates;
+  const matches = [...query.matchAll(new RegExp(`\\bin\\s+(${place})(?=\\s+(?:in|from|during|for|between|20\\d{2})\\b|[.!?]?$)`, "gi"))];
+  if (matches.length !== 1) return null;
+  const [span] = matches;
+  const start = span.index + span[0].length - span[1].length;
+  return { query: query.slice(0, start) + state + query.slice(start + place.length), place };
+}
+
 function expectedMonthRepair(query, interpretation) {
   const words = [];
   const corrected = normalizeDashboardStructuralText(query).replace(
@@ -5752,6 +5775,32 @@ function isClosePlaceSpelling(hint, name, distance = 1) {
   return normalizeLookup(name).split(/\s+/).some((word) => (
     word.length >= 4 && editDistanceWithin(hint, word, distance) <= distance
   ));
+}
+
+function officeNameWithoutCode(label) {
+  return normalizeLookup(label).replace(/\b[a-z]{2}-?\d{1,2}\b/g, "").replace(/^[\s-]+|[\s-]+$/g, "");
+}
+
+function matchesWholeOfficeName(hint, label) {
+  // A parent place token alone does not identify an office such as South Delhi.
+  const name = officeNameWithoutCode(label);
+  return name.length >= 4 && !/\s/.test(name) && editDistanceWithin(hint, name, 2) <= 2;
+}
+
+function resolveNamedOfficeInQuery(query, interpretation, rows, catalog) {
+  if (interpretation.filters.rto || interpretation.filters.locationText ||
+    !interpretation.unknownTokens.length || interpretation.conflicts.length) return null;
+  const spans = [...query.matchAll(/\bin\s+([a-z]+(?:\s+[a-z]+)+?)(?=\s+(?:in|from|during|for|between|20\d{2})\b|[.!?]?$)/gi)];
+  if (spans.length !== 1) return null;
+  const [span] = spans;
+  const name = normalizeDashboardQueryText(span[1]);
+  if (!name.split(" ").some((word) => interpretation.unknownTokens.includes(word))) return null;
+  const { state, rto, rtoResolution } = resolveRto({ state: interpretation.filters.state, rto: name }, rows, catalog);
+  if (rtoResolution?.status !== "resolved" || !rto || officeNameWithoutCode(rto) !== name) return null;
+  const [code] = rtoCodesInText(rto);
+  if (!code || rtoStateForCode(code) !== state) return null;
+  const start = span.index + span[0].length - span[1].length;
+  return query.slice(0, start) + code + query.slice(start + span[1].length);
 }
 
 function queryPlaceChoices(hint, state, catalog, rows) {
@@ -5913,9 +5962,14 @@ export async function queryData(input, {
   if (structured) {
     ruleFilters = mergedFilters = normalizeStructuredDashboardFilters(input.filters, semanticVocabulary, rows, catalog);
   } else {
-  const deterministicInterpretation = interpretDashboardQuery(query, semanticVocabulary);
+  const originalInterpretation = interpretDashboardQuery(query, semanticVocabulary);
+  const stateCorrection = repairStateSpelling(query, originalInterpretation);
+  let safeQuery = stateCorrection?.query ?? resolveNamedOfficeInQuery(query, originalInterpretation, rows, catalog) ?? query;
+  const deterministicInterpretation = safeQuery !== query
+    ? interpretDashboardQuery(safeQuery, semanticVocabulary) : originalInterpretation;
+  repairedPlaceHint = stateCorrection?.place ?? null;
   ruleFilters = deterministicInterpretation.filters;
-  routing = classifyDashboardQueryRouting(query, deterministicInterpretation);
+  routing = classifyDashboardQueryRouting(safeQuery, deterministicInterpretation);
   const mode = normalizeDashboardQueryRoutingMode(
     typeof routingMode === "function" ? routingMode() : routingMode,
   );
@@ -5927,23 +5981,22 @@ export async function queryData(input, {
   }
 
   const localLocation = resolveRto(ruleFilters, rows, catalog);
-  const rawPlaceHints = unresolvedQueryPlaceHints(query, deterministicInterpretation);
+  const rawPlaceHints = unresolvedQueryPlaceHints(safeQuery, deterministicInterpretation);
   const rawChoices = queryPlaceChoices(rawPlaceHints.length === 1 && rawPlaceHints[0], ruleFilters.state, catalog, rows);
-  const monthHint = rawChoices.length ? null : expectedMonthRepair(query, deterministicInterpretation);
+  const monthHint = rawChoices.length ? null : expectedMonthRepair(safeQuery, deterministicInterpretation);
   const placeHints = monthHint ? rawPlaceHints.filter((word) => !monthHint.words.includes(word)) : rawPlaceHints;
   const placeHint = placeHints.length === 1 ? placeHints[0] : null;
   const typoChoices = monthHint ? queryPlaceChoices(placeHint, ruleFilters.state, catalog, rows) : rawChoices;
   const knownChoices = localLocation.rtoResolution?.status === "ambiguous" ? localLocation.rtoResolution.candidates : [];
   const needsRto = knownChoices.length || typoChoices.length || localLocation.unresolvedLocation;
   const unresolvedPlace = !needsRto && routing.state === "repair" ? placeHint : null;
-  let safeQuery = query;
   let repairInterpretation = deterministicInterpretation;
   let prepared = null;
 
   if (needsRto) {
     const place = placeHint ?? localLocation.rtoResolution?.query ?? localLocation.unresolvedLocation;
     let choices = knownChoices.length ? knownChoices : typoChoices;
-    const maskedQuery = withoutQueryPlace(query, place);
+    const maskedQuery = withoutQueryPlace(safeQuery, place);
     if (maskedQuery) {
       safeQuery = maskedQuery;
       repairInterpretation = interpretDashboardQuery(safeQuery, semanticVocabulary);
@@ -6039,7 +6092,7 @@ export async function queryData(input, {
       const verified = rto && resolveRto({ state, rto }, rows, catalog);
       if (verified?.rtoResolution?.status === "resolved" &&
         ["exact", "alias-exact", "rto-code-exact"].includes(verified.rtoResolution.method) &&
-        isClosePlaceSpelling(unresolvedPlace, verified.rto, 2)) {
+        matchesWholeOfficeName(unresolvedPlace, verified.rto)) {
         requiredRto = { state: verified.state, label: verified.rto };
         ruleFilters = { ...ruleFilters, state: verified.state, rto: verified.rto };
       }

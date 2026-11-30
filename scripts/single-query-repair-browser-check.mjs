@@ -190,6 +190,11 @@ try {
     const subject = (await subjectResponse.json()).filters;
     assert.deepEqual([subject.state, subject.from, subject.to, subject.correctedByAi], ["Kerala", "2026-07", "2026-07", true]);
     await page.waitForFunction(() => /Kerala/.test(document.querySelector("#scopeSummary")?.textContent ?? ""));
+    const stateResponse = await ask("Vehicle registrations in Delih in September 2026");
+    assert.equal(stateResponse.status(), 200);
+    const stateOnly = (await stateResponse.json()).filters;
+    assert.deepEqual([stateOnly.state, stateOnly.rto, stateOnly.from, stateOnly.to], ["Delhi", null, "2026-09", "2026-09"]);
+    await page.waitForFunction(() => /Delhi.*All RTOs/.test(document.querySelector("#scopeSummary")?.textContent ?? ""));
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktop = await chat.boundingBox();
     assert.ok(desktop.width >= 460 && desktop.x >= 0 && desktop.x + desktop.width <= 1440);
