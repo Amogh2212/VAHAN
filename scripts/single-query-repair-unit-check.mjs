@@ -204,6 +204,7 @@ assert.equal(calls, 4);
 
 resetDashboardAiStateForTests();
 const delhiTypo = { query: "Vehicle registartions in Delhi in Feb 2026" };
+const delhiBaseline = await queryData({ query: "Vehicle registrations in Delhi in Feb 2026" });
 const delhiPlan = {
   supported: true, semanticConfidence: 0.95, metric: "registrations",
   state: "Delhi", locationType: "state", from: "2026-02", to: "2026-02",
@@ -218,13 +219,15 @@ const retryDependencies = {
     now: () => retryClock,
     fetchImpl: async () => {
       retryCalls++;
-      const responsePlan = retryCalls === 1 ? { ...delhiPlan, state: "Maharashtra" } : delhiPlan;
+      const responsePlan = retryCalls === 1
+        ? { ...delhiPlan, from: "2026-03", to: "2026-03" }
+        : { ...delhiPlan, state: "Maharashtra", rtoText: "Mumbai", locationType: "city" };
       return Response.json({ choices: [{ message: { content: JSON.stringify(responsePlan) } }] });
     },
   }),
 };
 const rejectedDelhiPlan = await clarification(delhiTypo, retryDependencies, "repair_validation_failed");
-assert.ok(rejectedDelhiPlan.providerWarnings.includes("state_conflicts_with_exact_deterministic_location"));
+assert.ok(rejectedDelhiPlan.providerWarnings.includes("from_conflicts_with_exact_deterministic_date"));
 retryClock += 1;
 const cooldown = await clarification(delhiTypo, retryDependencies, "repair_provider_failure");
 assert.match(cooldown.providerWarnings.join(" "), /cooling down/);
@@ -233,6 +236,7 @@ retryClock += 30_000;
 const repairedDelhi = await queryData(delhiTypo, retryDependencies);
 assert.equal(retryCalls, 2, "A rejected plan must not prevent a new call after cooldown.");
 assert.equal(repairedDelhi.filters.correctedByAi, true);
+assert.equal(repairedDelhi.filters.rto ?? null, delhiBaseline.filters.rto ?? null);
 assert.deepEqual(
   [repairedDelhi.filters.state, repairedDelhi.filters.from, repairedDelhi.filters.to],
   ["Delhi", "2026-02", "2026-02"],
@@ -240,4 +244,19 @@ assert.deepEqual(
 assert.equal((await queryData(delhiTypo, retryDependencies)).filters.aiProvider, "Groq");
 assert.equal(retryCalls, 2, "An accepted plan should still be served from cache.");
 
-console.log("Query repair: local, all four routes, Other, parallel/masked Groq, and validated-plan caching passed.");
+const invalidTypeOnly = await queryData(delhiTypo, provider({ ...delhiPlan, locationType: "city" }));
+assert.equal(invalidTypeOnly.filters.correctedByAi, true);
+assert.deepEqual(
+  [invalidTypeOnly.filters.state, invalidTypeOnly.filters.rto, invalidTypeOnly.filters.from, invalidTypeOnly.filters.to],
+  [delhiBaseline.filters.state, delhiBaseline.filters.rto, delhiBaseline.filters.from, delhiBaseline.filters.to],
+);
+
+const repairedOffice = await queryData({ query: "4w registartions in UP16 in Jan 2026" },
+  provider({ ...plan, rtoText: "Mumbai", state: "Maharashtra", locationType: "city" }));
+assert.equal(repairedOffice.filters.state, noida.state);
+assert.equal(repairedOffice.filters.rto, noida.label);
+
+const unverified = await clarification({ query: "Vehicle registartions in Feb 2026" },
+  provider({ ...delhiPlan, locationType: "city" }), "unverified_location_repair");
+assert.equal(unverified.routingReason, "unverified_location_repair");
+console.log("Query repair: all four routes, verified geography, parallel Groq, and validated-plan caching passed.");
