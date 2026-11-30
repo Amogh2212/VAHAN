@@ -1011,6 +1011,13 @@ const APPROVED_FUZZY_TOKEN_CORRECTIONS = new Map([
   ["motar", new Set(["motor"])],
   ["vehicl", new Set(["vehicle"])],
   ["wheelr", new Set(["wheeler"])],
+  ["wheler", new Set(["wheeler"])],
+  ["weeler", new Set(["wheeler"])],
+  ["wheeeler", new Set(["wheeler"])],
+  ["dizel", new Set(["diesel"])],
+  ["disel", new Set(["diesel"])],
+  ["petrl", new Set(["petrol"])],
+  ["electrc", new Set(["electric"])],
   ["maharashrta", new Set(["maharashtra"])],
   ["karnatka", new Set(["karnataka"])],
   ["bangalor", new Set(["bangalore"])],
@@ -2649,9 +2656,9 @@ function deterministicInterpretationConflicts(query, ruleFilters, rulePlan, voca
   const exactNonEvFuelValues = uniqueLabelValues(exactFuelMatches
     .filter((match) => match.definition.fuelSegment === "NON_EV")
     .map((match) => match.definition.value));
-  const hasExactEvCue = /\b(?:ev|bov|electric|battery)\b/i.test(normalizedPositive);
-  const excludesEvWhileIncludingEv = splitNegatedQuery(query).excludesEv && hasExactEvCue;
-  if (hasExactEvCue && (exactNonEvFuelValues.length || excludesEvWhileIncludingEv)) {
+  const hasEvCue = /\b(?:ev|bov)\b/i.test(normalizedPositive) || hasFuzzyWord(normalizedPositive, ["electric", "battery"]);
+  const excludesEvWhileIncludingEv = splitNegatedQuery(query).excludesEv && hasEvCue;
+  if (hasEvCue && (exactNonEvFuelValues.length || excludesEvWhileIncludingEv)) {
     add(
       "conflicting_fuels",
       "fuel",
