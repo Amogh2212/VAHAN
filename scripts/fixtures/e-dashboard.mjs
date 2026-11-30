@@ -36,8 +36,8 @@ return http.createServer(async(req,res)=>{
  else if(url.pathname==='/api/me')data={user:null};
  else if(url.pathname==='/api/rto-daily/coverage')data={enabled:true,cycle:null,summary:{},cohortSize:100};
  else if(url.pathname==='/api/rto-daily/search')data={matches:[{state:'Uttar Pradesh',rto:'NOIDA - UP16'}]};
- else if(url.pathname==='/api/rto-daily/status')data={state:'Uttar Pradesh',rto:'NOIDA - UP16',status:{lastSnapshotDate:'2024-12-31',pinned:false,job:null}};
- else if(url.pathname==='/api/rto-daily/trend')data={rows:[{snapshotDate:'2024-12-29',targetMonth:'2024-12',vehicleCount:150,dailyDelta:null,qualityStatus:'verified fixture'},{snapshotDate:'2024-12-30',targetMonth:'2024-12',vehicleCount:162,dailyDelta:12,qualityStatus:'verified fixture'},{snapshotDate:'2024-12-31',targetMonth:'2024-12',vehicleCount:177,dailyDelta:15,qualityStatus:'verified fixture'}]};
+ else if(url.pathname==='/api/rto-daily/status')data={state:'Uttar Pradesh',rto:'NOIDA - UP16',status:{lastRegistrationObservationDate:'2024-12-31',pinned:false,job:null}};
+ else if(url.pathname==='/api/rto-daily/trend')data={rows:[{snapshotDate:'2024-12-29',targetMonth:'2024-12',monthToDateTotal:150,dailyRegistration:null,status:'verified fixture'},{snapshotDate:'2024-12-30',targetMonth:'2024-12',monthToDateTotal:162,dailyRegistration:12,status:'verified fixture'},{snapshotDate:'2024-12-31',targetMonth:'2024-12',monthToDateTotal:177,dailyRegistration:15,status:'verified fixture'}]};
  else if(url.pathname==='/api/rto-reports/readiness')data={ready:false,expectedRtos:100,completedRtos:0,reasons:['Fixture: no completed collection cycle.']};
  else if(url.pathname==='/api/rto-reports/batches')data={batches:[]};
  else if(url.pathname==='/api/rto-insights/coverage')data={summary:{},warnings:[],sources:[]};

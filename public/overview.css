@@ -1,0 +1,166 @@
+/* The overview keeps exploration visible without showing empty charts as data. */
+.overview-shell:not(.has-answer) :is(.scope-bar, .result-intro, .overview-answer-nav, #dashboardLayout, #freshness, .dashboard-actions),
+.overview-shell.has-answer .overview-start {
+  display: none;
+}
+.overview-shell .overview-start {
+  order: -2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(245px, 1fr);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  overflow: clip;
+}
+.overview-start-main,
+.overview-start-nav {
+  padding: clamp(24px, 3.5vw, 46px);
+}
+.overview-start-main h2 {
+  max-width: 22ch;
+  font-size: clamp(24px, 3.2vw, 38px);
+  line-height: 1.18;
+}
+.overview-start-main p {
+  margin: 12px 0 24px;
+  max-width: 51ch;
+  color: var(--text-secondary);
+}
+.overview-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.overview-start-actions button {
+  min-height: 44px;
+}
+.overview-start .overview-start-ask {
+  min-height: 44px;
+  border-color: var(--accent-from);
+  background: var(--accent-from);
+  color: white;
+}
+.overview-start .overview-start-ask:hover {
+  background: #3d3694;
+}
+.overview-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.overview-examples button {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-color: var(--border-subtle);
+  text-align: left;
+}
+.overview-examples button:hover {
+  border-color: var(--accent-from);
+}
+.overview-start-nav {
+  background: var(--info-bg);
+}
+.overview-start-nav h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.overview-start-nav a {
+  display: block;
+  padding-block: 14px;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.overview-start-nav a + a {
+  border-top: 1px solid var(--border-subtle);
+}
+.overview-start-nav a strong {
+  display: block;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.overview-start-nav a span {
+  display: block;
+  margin-top: 4px;
+  color: #4e4868;
+  font-size: 14px;
+}
+.overview-shell .dashboard-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.overview-shell .overview-answer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin: -6px 0 16px;
+}
+.overview-answer-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.overview-shell :is(#trendPanel, #tablePanel, #fuelPanel, #scopeDetail) {
+  scroll-margin-block: 16px;
+}
+.overview-shell #card-status:has(.answer-quality:not([hidden])) {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-surface-2);
+}
+.answer-quality {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+@media (max-width: 720px) {
+  .overview-shell .overview-start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview-start-main,
+  .overview-start-nav {
+    padding: 20px;
+  }
+  .overview-shell .scope-bar {
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .editorial-home .query-chat-launcher span {
+    display: none;
+  }
+  .editorial-home .query-chat-launcher img {
+    width: 48px;
+    height: 64px;
+  }
+  .overview-shell.has-answer .dashboard-toolbar {
+    margin-bottom: 10px;
+  }
+  .overview-shell .monthly-summary {
+    min-width: 0;
+    font-size: 12px;
+  }
+  .overview-shell .monthly-summary :is(th, td) {
+    padding-inline: 5px;
+  }
+  .overview-shell #openFilters {
+    flex-shrink: 0;
+    min-height: 44px;
+  }
+}
+@media print {
+  .overview-shell .overview-answer-nav,
+  .overview-shell .dashboard-actions,
+  .overview-shell .overview-start,
+  .editorial-home .query-chat {
+    display: none;
+  }
+}

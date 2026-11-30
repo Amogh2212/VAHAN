@@ -48,23 +48,31 @@ function scrollQueryChat() {
   queryChatBody.scrollTop = queryChatBody.scrollHeight;
 }
 
-function setQueryChatOpen(open, { restoreFocus = true } = {}) {
+let queryChatOpener = null;
+
+function setQueryChatOpen(open, { restoreFocus = true, opener = null } = {}) {
+  if (open && opener) queryChatOpener = opener;
   queryPanel.hidden = !open;
   queryLauncher.hidden = open;
-  queryLauncher.setAttribute("aria-expanded", String(open));
+  document.querySelectorAll('[aria-controls="queryPanel"]').forEach((control) => {
+    control.setAttribute("aria-expanded", String(open));
+  });
   if (open) {
     input.focus();
     scrollQueryChat();
   } else if (restoreFocus) {
-    queryLauncher.focus();
+    const returnTo = queryChatOpener?.getClientRects().length ? queryChatOpener : queryLauncher;
+    returnTo.focus();
   }
 }
 
-queryLauncher.addEventListener("click", () => setQueryChatOpen(true));
+[queryLauncher, ...document.querySelectorAll("[data-open-query]")].forEach((control) => {
+  control.addEventListener("click", () => setQueryChatOpen(true, { opener: control }));
+});
 document.querySelector("#minimizeQuery").addEventListener("click", () => setQueryChatOpen(false));
 document.querySelector("#skipToQuery").addEventListener("click", (event) => {
   event.preventDefault();
-  setQueryChatOpen(true);
+  setQueryChatOpen(true, { opener: event.currentTarget });
 });
 queryPanel.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.isComposing) {
@@ -129,7 +137,8 @@ async function configureQuerySuggestions() {
 querySuggestionButtons.forEach((button) => {
   button.addEventListener("click", () => {
     input.value = button.dataset.querySuggestion ?? "";
-    input.focus();
+    if (queryPanel.hidden) setQueryChatOpen(true, { opener: button });
+    else input.focus();
   });
 });
 
@@ -783,9 +792,12 @@ function render(data, query, requestId) {
     });
   });
   const scope = data.filters ?? {};
+  const appliedPeriod = scope.from && scope.to
+    ? [scope.from, ...(scope.to === scope.from ? [] : [scope.to])].map(displayMonth).join(" to ")
+    : "All saved months";
   const scopeItems = [
-    ['geography', scope.state || 'All India'], ['geography', scope.rto || 'All RTOs'],
-    ['geography', scope.from && scope.to ? `${displayMonth(scope.from)} – ${displayMonth(scope.to)}` : 'All saved months'],
+    ['geography', scope.state || 'All India'], ['geography', !scope.rto || /^All Vahan4 Running Office$/i.test(scope.rto) ? 'All RTOs' : scope.rto],
+    ['geography', appliedPeriod],
     ['vehicle', selectedVehicleCategoryText(scope)], ['fuel', selectedFuelLabelText(scope)],
   ];
   document.querySelector('#scopeSummary').innerHTML = scopeItems.map(([section,label]) => `<button type="button" class="scope-chip" data-filter-section="${section}">${escapeHtml(label)}</button>`).join('');
@@ -795,6 +807,12 @@ function render(data, query, requestId) {
   selectedDistributionMonth = null;
   setText("answerHeading", `Registration evidence for “${query}”`);
   const status = data.dataStatus ?? "complete";
+  const answerQuality = document.querySelector("#answerQuality");
+  const quality = reliabilityMessage(data) ?? (status === "refreshing"
+    ? (data.rows?.length ? "Saved rows are shown while data refreshes." : "Waiting for matching data.")
+    : "");
+  answerQuality.textContent = quality;
+  answerQuality.hidden = !quality;
   if (chatStatusRequestId === requestId) {
     setQueryChatStatus(data.liveRefresh?.status === "pending" ? "refreshing"
       : ["missing", "fetch_failed"].includes(status) ? "unavailable"
@@ -1413,11 +1431,24 @@ form.addEventListener("submit", (event) => {
   addQueryChatMessage(query, { user: true });
   submitAnswer({query},query).catch(() => {});
 });
+document.querySelector(".overview-answer-nav").addEventListener("click", (event) => {
+  const link = event.target.closest("a");
+  if (!link) return;
+  const target = document.getElementById(link.hash.slice(1));
+  if (!target) return;
+  event.preventDefault();
+  if (target instanceof HTMLDetailsElement) target.open = true;
+  (target.querySelector("summary") ?? target).focus({ preventScroll: true });
+  target.scrollIntoView({ block: "start" });
+});
+
 const editScope = (section) => VahanUI.openFilters({
   filters: latestData?.filters ?? {}, section,
   onApply: (filters) => submitAnswer({filters},VahanUI.describeScope(filters)),
 });
-document.querySelector('#openFilters').addEventListener('click', () => editScope());
+document.querySelectorAll('#openFilters, #startFilters').forEach((button) => {
+  button.addEventListener('click', () => editScope());
+});
 document.querySelector('#scopeSummary').addEventListener('click', (event) => { const button = event.target.closest('[data-filter-section]'); if (button) editScope(button.dataset.filterSection); });
 document.querySelector('#resetFuelSelection').addEventListener('click', () => setFuelMixSelection(null));
 document.querySelector('#toggleEvidence').addEventListener('click', (event) => {

@@ -3,19 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Query and explore VAHAN vehicle registration data across Indian states and RTOs. Powered by live scraping of the VAHAN public dashboard." />
+    <meta name="description" content="Query and explore VAHAN vehicle registration data across Indian states and RTOs. See registration trends, applied filters, and data coverage." />
     <title>VAHAN Registration Dashboard - Vehicle Registration Intelligence</title>
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
     <link rel="stylesheet" href="/query-chat.css?v=4" />
+    <link rel="stylesheet" href="/overview.css?v=1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
     <div class="app-frame">
       <header class="system-header" id="systemHeader"><a href="/">Vahan Analyst</a></header>
     <main class="shell overview-shell" id="app">
-  <section class="dashboard-toolbar"><div><p class="eyebrow">India mobility intelligence</p><h1>Registration overview</h1><p class="query-deck">Your scope. The trend. The evidence behind it.</p></div><div class="dashboard-actions"><div class="download-menu">
+  <section class="dashboard-toolbar"><div><p class="eyebrow">India mobility intelligence</p><h1>Registration overview</h1><p class="query-deck">Explore Indian vehicle registrations by place, month, vehicle type, and fuel.</p></div><div class="dashboard-actions"><button type="button" class="secondary-action overview-next-query" data-open-query aria-controls="queryPanel" aria-expanded="false">Ask another question</button><div class="download-menu">
               <button type="button" class="download-trigger" id="downloadMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="Export current answer">
                 <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
                   <path d="M12 3v10m0 0 4-4m-4 4-4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
@@ -27,9 +28,29 @@
                 <button type="button" class="secondary-action" id="downloadPdfBtn" role="menuitem" disabled>Download PDF</button>
               </div>
             </div></div></section>
-  <section class="scope-bar" aria-label="Applied query scope"><div id="scopeSummary">Choose a scope or ask your first question.</div><button type="button" id="openFilters" class="secondary-action">Filters <span aria-hidden="true">↗</span></button></section>
+  <section class="overview-start" aria-labelledby="startTitle">
+    <div class="overview-start-main">
+      <h2 id="startTitle">Start with a question</h2>
+      <p>Pick an example to edit, or ask your own question. Your answer will show the filters VAHAN used and which months are covered.</p>
+      <div class="overview-start-actions">
+        <button type="button" class="overview-start-ask" data-open-query aria-controls="queryPanel" aria-expanded="false">Ask Vahan</button>
+        <button type="button" class="secondary-action" id="startFilters">Build with filters</button>
+      </div>
+      <div class="overview-examples" role="group" aria-label="Example questions">
+        <button type="button" data-query-suggestion="EV registrations in Maharashtra from January to March 2026" aria-controls="queryPanel" aria-expanded="false">EV registrations in Maharashtra</button>
+        <button type="button" data-query-suggestion="Two-wheeler registrations in Delhi in 2025" aria-controls="queryPanel" aria-expanded="false">Two-wheelers in Delhi</button>
+      </div>
+    </div>
+    <nav class="overview-start-nav" aria-label="Other ways to explore">
+      <h3>Explore another way</h3>
+      <a href="/compare.html"><strong>Compare registrations</strong><span>Put two places or time periods side by side.</span></a>
+      <a href="/map.html"><strong>Explore the India map</strong><span>See how registrations vary by state.</span></a>
+    </nav>
+  </section>
+  <section class="scope-bar" aria-label="Applied query scope"><div id="scopeSummary">Choose a place, dates, and filters.</div><button type="button" id="openFilters" class="secondary-action">Filters</button></section>
   <section id="warnings" class="warnings" aria-live="polite" hidden></section>
   <section class="result-intro"><h2 id="answerHeading" tabindex="-1">Explore vehicle registrations</h2><div class="mode-toggle dashboard-mode-toggle" role="group" aria-label="Answer detail level"><button type="button" class="active" data-dashboard-mode="command" aria-pressed="true">Overview</button><button type="button" data-dashboard-mode="analyst" aria-pressed="false">Detail</button><button type="button" data-dashboard-mode="executive" aria-pressed="false">Brief</button></div></section>
+  <nav class="overview-answer-nav" aria-label="Jump to answer details"><a href="#trendPanel">Trend</a><a href="#tablePanel">Monthly evidence</a><a href="#fuelPanel">Fuel composition</a><a href="#scopeDetail">Data source and scope</a></nav>
   <section id="dashboardLayout" class="dashboard-layout" data-mode="command"><div class="overview-metrics"><section class="cards" id="summaryCards">
             <article id="card-total">
               <span>Total registrations</span>
@@ -43,11 +64,11 @@
               <span>Peak month</span>
               <strong id="peak">-</strong>
             </article>
-            <article id="card-status">
+            <article id="card-status" aria-live="polite">
               <span>Data status</span>
-              <strong id="sourceStatusPill">Waiting</strong>
+              <strong id="sourceStatusPill">Waiting</strong><p id="answerQuality" class="answer-quality" hidden></p>
             </article>
-          </section><section class="panel" id="fuelPanel"><div class="panel-head"><h2>Fuel composition</h2><button class="text-action" type="button" id="resetFuelSelection">All months</button></div><p id="fuelMixSelection" class="panel-kicker">All months</p><div id="fuelBreakdown" class="fuel-list"><p class="result-empty">Fuel labels appear with your answer.</p></div><p id="fuelLeader" class="panel-kicker"></p></section></div><div class="overview-evidence"><article class="panel" id="trendPanel">
+          </section><section class="panel" id="fuelPanel" tabindex="-1"><div class="panel-head"><h2>Fuel composition</h2><button class="text-action" type="button" id="resetFuelSelection">All months</button></div><p id="fuelMixSelection" class="panel-kicker">All months</p><div id="fuelBreakdown" class="fuel-list"><p class="result-empty">Fuel labels appear with your answer.</p></div><p id="fuelLeader" class="panel-kicker"></p></section></div><div class="overview-evidence"><article class="panel" id="trendPanel" tabindex="-1">
               <div class="panel-head">
                 <div>
                   <p class="section-label">Time series</p>
@@ -56,7 +77,7 @@
                 <span class="panel-kicker" id="trendRange">Waiting for data</span>
               </div>
               <div id="trend" class="bars"></div>
-            </article><section class="panel" id="tablePanel">
+            </article><section class="panel" id="tablePanel" tabindex="-1">
             <div class="panel-head">
               <div>
                 <p class="section-label">Underlying detail</p>
@@ -67,7 +88,7 @@
             <div id="rowChart" class="row-chart">
               <p class="result-empty">Run a query to review results grouped by month.</p>
             </div>
-          </section></div><details class="scope-detail"><summary>Review applied scope and provenance</summary><article class="panel" id="filtersPanel">
+          </section></div><details class="scope-detail" id="scopeDetail"><summary>Review applied scope and provenance</summary><article class="panel" id="filtersPanel">
               <div class="panel-head">
                 <div>
                   <p class="section-label">Query scope</p>
@@ -121,6 +142,6 @@
       </section>
     </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=query-chat-v3"></script>
+    <script src="/app.js?v=overview-usability-1"></script>
   </body>
 </html>
