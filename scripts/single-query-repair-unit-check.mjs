@@ -334,4 +334,24 @@ for (const [query, intent] of [
     (error) => error.statusCode === 422 && error.details?.unsupportedIntent === intent);
 }
 assert.equal(calls, unsupportedCalls, "Unsupported questions must not reach the provider.");
-console.log("Query repair: registration and date typos, guarded place fallback, RTO choices, and validated-plan caching passed.");
+const swappedDelhi = { query: "Vehicle registrations in Delih in September 2026" };
+const falseNarrowingPlan = { ...delhiPlan, rtoText: "DL3", locationType: "rto", from: "2026-09", to: "2026-09" };
+const beforeSwappedDelhi = calls;
+const exactSeptember = await queryData({ query: swappedDelhi.query.replace("Delih", "Delhi") }, provider(falseNarrowingPlan));
+const stateOnly = await queryData(swappedDelhi, provider(falseNarrowingPlan));
+assert.equal(calls, beforeSwappedDelhi, "A uniquely corrected state must not ask the model to pick an RTO.");
+assert.deepEqual([stateOnly.filters.state, stateOnly.filters.rto, stateOnly.filters.from, stateOnly.filters.to],
+  ["Delhi", null, "2026-09", "2026-09"]);
+assert.deepEqual(stateOnly.summary, exactSeptember.summary);
+assert.ok(stateOnly.warnings.some((warning) => warning.includes('Interpreted "delih" as Delhi')));
+const mixedState = await queryData({ query: swappedDelhi.query.replace("registrations", "registraton count") }, provider(falseNarrowingPlan));
+assert.equal(calls, beforeSwappedDelhi + 1);
+assert.equal(mixedState.filters.correctedByAi, true);
+assert.deepEqual([mixedState.filters.state, mixedState.filters.rto], ["Delhi", null]);
+const explicitDl3 = await queryData({ query: swappedDelhi.query.replace("Delih", "DL3") }, provider(falseNarrowingPlan));
+assert.equal(explicitDl3.filters.rto, "SOUTH DELHI - DL3");
+const namedDl3 = await queryData({ query: swappedDelhi.query.replace("Delih", "South Delhi") }, provider(falseNarrowingPlan));
+assert.equal(namedDl3.filters.rto, explicitDl3.filters.rto);
+assert.equal(calls, beforeSwappedDelhi + 1, "An explicit office name or code must not require Groq.");
+await clarification({ query: swappedDelhi.query.replace("Delih", "Xdeli") }, provider(falseNarrowingPlan), "unverified_location_repair");
+console.log("Query repair: state scope, registration and date typos, guarded office fallback, and validated-plan caching passed.");
