@@ -507,7 +507,7 @@ document.querySelector("#trend")?.addEventListener("click", (event) => {
 
 function renderInsightRail(data) {
   const status = data.dataStatus ?? "complete";
-  const waitingForExactSideFilterRows = status === "refreshing" && hasSideFilterContext(data.filters) && !(data.rows?.length ?? 0);
+  const waitingForExactSideFilterRows = status === "refreshing" && (data.liveRefresh?.rolling || hasSideFilterContext(data.filters)) && !(data.rows?.length ?? 0);
   const sourceStatusPill = document.querySelector("#sourceStatusPill");
   const sourceMetric = document.querySelector("#sourceMetric");
   const railLatestMonth = document.querySelector("#railLatestMonth");
@@ -803,7 +803,7 @@ function render(data, query, requestId) {
   const hasTrustedRows = !isUntrustedStatus(status) && (data.rows?.length ?? 0) > 0;
   setExportButtonsEnabled(Boolean(latestData) && hasTrustedRows);
   document.querySelector("#summaryCards")?.classList.toggle("is-untrusted", isUntrustedStatus(status));
-  const waitingForExactSideFilterRows = status === "refreshing" && hasSideFilterContext(data.filters) && !(data.rows?.length ?? 0);
+  const waitingForExactSideFilterRows = status === "refreshing" && (data.liveRefresh?.rolling || hasSideFilterContext(data.filters)) && !(data.rows?.length ?? 0);
   const showMetricNumbers = status !== "missing" && status !== "fetch_failed" && !waitingForExactSideFilterRows;
   setMetricDisplay("total", data.summary.total, { trusted: showMetricNumbers });
   setMetricDisplay("average", Math.round(data.summary.monthlyAverage), { trusted: showMetricNumbers });
@@ -817,7 +817,7 @@ function render(data, query, requestId) {
   );
 
   document.querySelector("#freshness").textContent =
-    `${data.freshness.source}. Latest loaded month: ${data.freshness.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available"}. Status: ${data.dataStatus ?? "complete"}. Save: ${data.persistenceStatus ?? "saved"}.`;
+    `${data.freshness.source}. Latest loaded month: ${data.freshness.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available"}. Status: ${data.dataStatus ?? "complete"}. Save: ${data.persistenceStatus ?? "saved"}.${Object.hasOwn(data.freshness, "lastFetchedAt") && (data.rows?.length ?? 0) > 0 ? ` Last fetched (oldest snapshot): ${data.freshness.lastFetchedAt ? formatTimestamp(data.freshness.lastFetchedAt) : "unknown"}.` : ""}`;
 
   const scraperMessage = data.scraper?.autoTriggered
     ? data.scraper.success
