@@ -1,5 +1,5 @@
 /* Compatibility entrypoint for shared route styling. */
-@import url("/system.css?v=single-query-repair-v1");
+@import url("/system.css?v=rto-switch-match");
 
 /* Keep the report's two-position view switch above the shared button theme. */
 .rto-reports-page .rto-report-trend-toggle button {

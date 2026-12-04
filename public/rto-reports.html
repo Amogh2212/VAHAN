@@ -7,7 +7,7 @@
     <title>VAHAN RTO Reports</title>
     <link rel="stylesheet" href="/styles.css?v=rto-toolbar-controls-v2" />
 
-  <link rel="stylesheet" href="/atlas.css?v=20260927-rto-report-scope-v1" />
+  <link rel="stylesheet" href="/atlas.css?v=rto-switch-match" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
 </head>
   <body class="atlas-page tracked-page rto-reports-page rto-reports-no-batch" data-atlas-route="rto-reports">
@@ -41,13 +41,13 @@
 
         <section class="rto-report-toolbar" aria-label="Report controls">
           <div class="rto-report-view-switches">
-            <fieldset class="rto-report-scope-control">
-              <legend>RTO set</legend>
+            <div class="rto-report-scope-control">
+              <span class="rto-report-switch-label" aria-hidden="true">RTO set</span>
               <div class="rto-report-scope-switch" role="group" aria-label="Choose RTO set">
                 <button type="button" class="active" aria-pressed="true" data-rto-scope="fixed">Fixed 100</button>
                 <button type="button" aria-pressed="false" data-rto-scope="monitored" aria-controls="monitoredRtoSignIn monitoredRtoSection rtoReportWorkspace">My selected RTOs</button>
               </div>
-            </fieldset>
+            </div>
             <div class="rto-report-cadence-control">
               <span class="rto-report-switch-label" aria-hidden="true">View by</span>
               <div class="rto-report-tabs" role="tablist" aria-label="Report cadence">

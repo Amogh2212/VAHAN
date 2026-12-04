@@ -304,6 +304,10 @@ async function main() {
     assert.equal(await addPanel.isHidden(), true, "Fixed 100 must not offer add controls");
     await monitoredPage.getByRole("button", { name: "My selected RTOs" }).click();
     assert.equal(await addPanel.isVisible(), true, "My selected RTOs must offer add controls");
+    await monitoredPage.getByRole("tab", { name: "Weekly", exact: true }).click();
+    assert.equal(await monitoredPage.getByRole("tab", { name: "Weekly", exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(await monitoredPage.getByRole("button", { name: "My selected RTOs", exact: true }).getAttribute("aria-pressed"), "true");
+    await monitoredPage.getByRole("tab", { name: "Daily", exact: true }).click();
     assert.equal(await monitoredPage.locator("#monitoredRtoSignIn").isHidden(), true);
     assert.equal(await monitoredPage.locator("#rtoReportWorkspace").isVisible(), true);
     assert.equal(await monitoredPage.getByLabel("Search for an RTO", { exact: true }).isEnabled(), true);
@@ -643,13 +647,21 @@ async function assertTabsContained(page) {
     const cadence = rail.querySelector(".rto-report-cadence-control").getBoundingClientRect();
     const selected = rail.querySelector('[role="tab"][aria-selected="true"]');
     const idle = rail.querySelector('[role="tab"][aria-selected="false"]');
+    const tone = (button) => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.color, style.borderRadius, button.getBoundingClientRect().height];
+    };
+    const scopeSelected = rail.querySelector('[data-rto-scope][aria-pressed="true"]');
+    const scopeIdle = rail.querySelector('[data-rto-scope][aria-pressed="false"]');
     return { scopeBottom: scope.bottom, scopeRight: scope.right, cadenceLeft: cadence.left, cadenceTop: cadence.top,
       narrow: matchMedia("(max-width: 620px)").matches,
-      selectedBg: getComputedStyle(selected).backgroundColor, idleBg: getComputedStyle(idle).backgroundColor };
+      selectedTone: tone(selected), idleTone: tone(idle), scopeSelectedTone: tone(scopeSelected), scopeIdleTone: tone(scopeIdle) };
   });
   assert.ok(switches.narrow ? switches.scopeBottom <= switches.cadenceTop : switches.scopeRight <= switches.cadenceLeft,
     "scope and cadence should stack on phones and sit side by side otherwise");
-  assert.notEqual(switches.selectedBg, switches.idleBg, "the active date cadence should be visibly distinct");
+  assert.notEqual(switches.selectedTone[0], switches.idleTone[0], "the active date cadence should be visibly distinct");
+  assert.deepEqual(switches.scopeSelectedTone, switches.selectedTone, "selected controls should match across the two switch groups");
+  assert.deepEqual(switches.scopeIdleTone, switches.idleTone, "unselected controls should match across the two switch groups");
   const geometry = await page.locator(".rto-report-tabs").evaluate((container) => {
     const track = container.getBoundingClientRect();
     const tabs = [...container.querySelectorAll(".rto-report-tab")].map((tab) => {
