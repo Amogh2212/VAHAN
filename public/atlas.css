@@ -1,6 +1,119 @@
 /* Compatibility entrypoint for shared route styling. */
 @import url("/system.css?v=rto-switch-match");
 
+/* Report controls must override the shared shell spacing and button theme. */
+.rto-report-shell.tracked-shell {
+  gap: 12px;
+}
+
+.rto-report-shell .rto-report-toolbar {
+  padding-block: 8px 0;
+  row-gap: 12px;
+}
+
+.rto-report-toolbar .rto-report-date-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 42px;
+  width: 100%;
+  padding: 0 11px;
+  border: 1px solid var(--border-glow, var(--border-subtle));
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+}
+
+.rto-report-date-trigger svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.rto-report-calendar {
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 28px));
+  max-height: 90dvh;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: 0 14px 40px #141b3233;
+}
+
+.rto-report-calendar::backdrop {
+  background: #10182855;
+}
+
+.rto-report-calendar-head,
+.rto-report-calendar-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.rto-report-calendar-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.rto-report-calendar-nav {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.rto-report-calendar button {
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--bg-surface-2, var(--bg-base));
+  font-size: 13px;
+}
+
+.rto-report-calendar-head button,
+.rto-report-calendar-nav button {
+  width: 32px;
+  font-size: 19px;
+}
+
+.rto-report-calendar button:disabled {
+  opacity: .35;
+}
+
+.rto-report-calendar button[aria-current="date"] {
+  color: white;
+  background: var(--accent, #4f46b8);
+}
+
+.rto-report-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.rto-report-calendar-grid[aria-hidden="true"] {
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  text-align: center;
+}
+
+.rto-report-calendar p,
+#rtoReportDateMessage {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+
 /* Keep the report's two-position view switch above the shared button theme. */
 .rto-reports-page .rto-report-trend-toggle button {
   min-height: 38px;

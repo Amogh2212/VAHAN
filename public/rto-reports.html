@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Daily, weekly, and monthly registration reports for the fixed 100-RTO cohort and your selected RTOs." />
     <title>VAHAN RTO Reports</title>
-    <link rel="stylesheet" href="/styles.css?v=rto-full-width-switches" />
+    <link rel="stylesheet" href="/styles.css?v=rto-report-controls" />
 
-  <link rel="stylesheet" href="/atlas.css?v=rto-switch-match" />
+  <link rel="stylesheet" href="/atlas.css?v=rto-report-controls" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
 </head>
   <body class="atlas-page tracked-page rto-reports-page rto-reports-no-batch" data-atlas-route="rto-reports">
@@ -39,6 +39,13 @@
                 <button type="button" aria-pressed="false" data-rto-scope="monitored" aria-controls="monitoredRtoSignIn monitoredRtoSection rtoReportWorkspace">My selected RTOs</button>
               </div>
             </div>
+            <div class="rto-report-rank-control" id="rtoRegistrationSortControl" hidden>
+              <span class="rto-report-switch-label" aria-hidden="true">Rank by</span>
+              <div class="rto-report-scope-switch" role="group" aria-label="Rank RTOs by">
+                <button type="button" class="active" aria-pressed="true" data-rto-rank="share">EV share</button>
+                <button type="button" aria-pressed="false" data-rto-rank="ev">EV registrations</button>
+              </div>
+            </div>
             <div class="rto-report-cadence-control">
               <span class="rto-report-switch-label" aria-hidden="true">View by</span>
               <div class="rto-report-tabs" role="tablist" aria-label="Report cadence">
@@ -57,7 +64,12 @@
               </select>
             </label>
             <span id="rtoReportPeriodLabel">Period</span>
-            <input id="rtoReportBatchDate" type="date" aria-labelledby="rtoReportPeriodLabel" />
+            <button class="rto-report-date-trigger" id="rtoReportBatchDate" type="button" aria-haspopup="dialog"
+              aria-controls="rtoReportCalendar" aria-labelledby="rtoReportPeriodLabel rtoReportDateValue" disabled>
+              <span id="rtoReportDateValue">Choose date</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            </button>
+            <small id="rtoReportDateMessage" role="status" hidden></small>
           </div>
           <label class="rto-report-control rto-report-search-control">
             <span>Search RTO</span>
@@ -114,13 +126,6 @@
                 <span id="rtoReportListMeta">No generated batch</span>
               </div>
             </div>
-            <label id="rtoRegistrationSortControl" hidden>Sort RTO reports
-              <select id="rtoRegistrationSort">
-                <option value="share">EV share</option>
-                <option value="ev">EV registrations</option>
-                <option value="total">Total registrations</option>
-              </select>
-            </label>
             <div class="rto-report-list" id="rtoReportList">
               <p class="result-empty">No report batch has been generated yet.</p>
             </div>
@@ -134,9 +139,26 @@
             </div>
           </article>
         </section>
+
+        <dialog class="rto-report-calendar" id="rtoReportCalendar" aria-labelledby="rtoReportCalendarTitle">
+          <header class="rto-report-calendar-head">
+            <h2 id="rtoReportCalendarTitle">Choose report date</h2>
+            <button type="button" id="rtoReportCalendarClose" aria-label="Close calendar">×</button>
+          </header>
+          <div class="rto-report-calendar-nav">
+            <button type="button" data-calendar-month="-1" aria-label="Previous month">‹</button>
+            <span id="rtoReportCalendarMonth" aria-live="polite"></span>
+            <button type="button" data-calendar-month="1" aria-label="Next month">›</button>
+          </div>
+          <div class="rto-report-calendar-grid" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          </div>
+          <div class="rto-report-calendar-grid" id="rtoReportCalendarDays" role="group" aria-label="Dates"></div>
+          <p id="rtoReportCalendarHelp"></p>
+        </dialog>
       </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/rto-reports.js?v=rto-no-snapshot-badge" defer></script>
+    <script src="/rto-reports.js?v=rto-report-controls" defer></script>
   </body>
 </html>

@@ -20,6 +20,8 @@ const state = {
   trendMode: "date",
   scope: "fixed",
   periodSource: "registrations",
+  selectedDate: "",
+  sortMetric: "share",
   monitoredReports: [],
   monitoredReport: null,
   monitoredRequestId: 0,
@@ -27,14 +29,17 @@ const state = {
 
 const OEM_CATEGORIES = Object.freeze(["2W", "3W", "4W"]);
 
-const batchDateInput = document.querySelector("#rtoReportBatchDate");
+const batchDateButton = document.querySelector("#rtoReportBatchDate");
+const calendar = document.querySelector("#rtoReportCalendar");
+const calendarDays = document.querySelector("#rtoReportCalendarDays");
+let calendarMonth = "";
 const periodStatus = document.querySelector("#rtoReportPeriodStatus");
 const periodLabel = document.querySelector("#rtoReportPeriodLabel");
 const periodHelp = document.querySelector("#rtoReportPeriodHelp");
 const periodSource = document.querySelector("#rtoReportPeriodSource");
 const searchInput = document.querySelector("#rtoReportSearch");
 const statusFilter = document.querySelector("#rtoReportStatusFilter");
-const registrationSort = document.querySelector("#rtoRegistrationSort");
+const registrationSort = document.querySelector("#rtoRegistrationSortControl");
 const reportList = document.querySelector("#rtoReportList");
 const reportDetail = document.querySelector("#rtoReportDetail");
 
@@ -131,8 +136,8 @@ function activateEvidence(readiness) {
   state.batch = null;
   state.reports = readiness.currentCycleEvidence ?? [];
   state.report = orderedRtoReports()[0] ?? null;
-  batchDateInput.disabled = false;
-  batchDateInput.value = readiness.run?.snapshotDate ?? "";
+  batchDateButton.disabled = false;
+  setPeriodDate(readiness.run?.snapshotDate);
   statusFilter.disabled = true;
   statusFilter.value = "";
   if (periodLabel) periodLabel.textContent = "Snapshot date";
@@ -175,6 +180,7 @@ function selectCadence(cadence) {
     state.batch = null;
     state.reports = [];
     state.report = null;
+    setPeriodInputDate(null);
     updatePeriodStatus(null);
     renderBatch();
     renderReportList();
@@ -188,7 +194,7 @@ function selectCadence(cadence) {
   }
   const preferred =
     matching.find((batch) => batch.id === state.batch?.id) ??
-    findBatchForDate(batchDateInput.value, matching) ??
+    findBatchForDate(state.selectedDate, matching) ??
     matching[0];
   setPeriodInputDate(preferred);
   selectBatch(preferred.id);
@@ -289,27 +295,27 @@ function updatePeriodSourceControl() {
 }
 
 function renderPeriodPicker(batches) {
-  if (!batchDateInput) return;
-  const dates = batches.flatMap((batch) => [batch.periodStart, batch.periodEnd].filter(Boolean));
-  const evidenceReadiness = activeEvidenceReadiness();
-  const currentEvidenceDate = state.cadence === "daily" && evidenceReadiness?.currentCycleEvidence?.length
-    ? evidenceReadiness?.run?.snapshotDate
-    : null;
-  if (currentEvidenceDate) dates.push(currentEvidenceDate);
-  batchDateInput.disabled = batches.length === 0;
-  batchDateInput.min = dates.length ? dates.reduce((min, date) => date < min ? date : min, dates[0]) : "";
-  batchDateInput.max = dates.length ? dates.reduce((max, date) => date > max ? date : max, dates[0]) : "";
-  batchDateInput.setCustomValidity("");
+  batchDateButton.disabled = !batches.length
+    && !(state.cadence === "daily" && state.readiness?.currentCycleEvidence?.length);
+  setDateMessage();
+}
+
+function setPeriodDate(date = "", batch = null) {
+  state.selectedDate = date;
+  batchDateButton.dataset.date = date;
+  document.querySelector("#rtoReportDateValue").textContent = batch && batch.cadence !== "daily"
+    ? periodOption(batch) : date ? longDate(date) : "Choose date";
 }
 
 function setPeriodInputDate(batch) {
-  if (!batchDateInput) return;
-  if (!batch) {
-    batchDateInput.value = "";
-    return;
-  }
-  batchDateInput.value = batch.periodEnd ?? batch.sourceSnapshotDate ?? batch.periodStart ?? "";
-  batchDateInput.setCustomValidity("");
+  setPeriodDate(batch?.periodEnd ?? batch?.sourceSnapshotDate ?? batch?.periodStart ?? "", batch);
+  setDateMessage();
+}
+
+function setDateMessage(message = "") {
+  const element = document.querySelector("#rtoReportDateMessage");
+  element.textContent = message;
+  element.hidden = !message;
 }
 
 function findBatchForDate(date, batches = batchesForCadence()) {
@@ -334,13 +340,57 @@ function updatePeriodStatus(batch) {
   }
 }
 
+function shiftCalendarMonth(month, step) {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + step);
+  return date.toISOString().slice(0, 7);
+}
+
+function calendarDateBounds() {
+  const dates = batchesForCadence().flatMap((batch) => [batch.periodStart, batch.periodEnd].filter(Boolean));
+  if (state.cadence === "daily" && state.readiness?.run?.snapshotDate) dates.push(state.readiness.run.snapshotDate);
+  dates.sort();
+  return { earliest: state.cadence === "daily" ? "1900-01-01" : dates[0], latest: dates.at(-1) };
+}
+
+function renderCalendar() {
+  const first = new Date(`${calendarMonth}-01T00:00:00Z`);
+  const blank = (first.getUTCDay() + 6) % 7;
+  const end = new Date(`${shiftCalendarMonth(calendarMonth, 1)}-01T00:00:00Z`);
+  end.setUTCDate(0);
+  const { earliest, latest } = calendarDateBounds();
+  const daily = state.cadence === "daily";
+  const batches = batchesForCadence();
+  document.querySelector("#rtoReportCalendarMonth").textContent = new Intl.DateTimeFormat("en-IN", {
+    month: "long", year: "numeric", timeZone: "UTC",
+  }).format(first);
+  calendar.querySelector('[data-calendar-month="-1"]').disabled = calendarMonth <= earliest?.slice(0, 7);
+  calendar.querySelector('[data-calendar-month="1"]').disabled = calendarMonth >= latest?.slice(0, 7);
+  document.querySelector("#rtoReportCalendarHelp").textContent = daily
+    ? "Choose a date to see whether a Daily report or saved evidence is available."
+    : `Choose a day in an available ${state.cadence === "weekly" ? "week" : "month"}.`;
+  calendarDays.replaceChildren(...Array.from({ length: blank }, () => document.createElement("span")));
+  for (let day = 1; day <= end.getUTCDate(); day++) {
+    const date = `${calendarMonth}-${String(day).padStart(2, "0")}`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.calendarDate = date;
+    button.textContent = day;
+    button.setAttribute("aria-label", longDate(date));
+    if (date === state.selectedDate) button.setAttribute("aria-current", "date");
+    button.disabled = date < earliest || date > latest || (!daily && !findBatchForDate(date, batches));
+    calendarDays.append(button);
+  }
+}
+
 function openDatePicker() {
-  if (!batchDateInput || batchDateInput.disabled) return;
-  batchDateInput.focus({ preventScroll: true });
-  if (typeof batchDateInput.showPicker !== "function") return;
-  try {
-    batchDateInput.showPicker();
-  } catch {}
+  if (batchDateButton.disabled || calendar.open) return;
+  const date = state.selectedDate || calendarDateBounds().latest;
+  if (!date) return;
+  calendarMonth = date.slice(0, 7);
+  renderCalendar();
+  calendar.showModal();
+  (calendarDays.querySelector('[aria-current="date"]:not(:disabled)') ?? calendarDays.querySelector("button:not(:disabled)"))?.focus();
 }
 
 function registrationSortActive() {
@@ -372,7 +422,7 @@ function registrationSortMetrics(report) {
 
 function orderedRtoReports() {
   if (!registrationSortActive()) return state.reports;
-  const field = registrationSort.value;
+  const field = state.sortMetric;
   return [...state.reports].sort((a, b) => {
     const av = registrationSortMetrics(a);
     const bv = registrationSortMetrics(b);
@@ -384,14 +434,14 @@ function orderedRtoReports() {
 }
 
 function registrationSortRank(report, index, fallback = "--") {
-  if (registrationSortActive() && registrationSort.value === "share" && registrationSortMetrics(report).share !== null) {
+  if (registrationSortActive() && state.sortMetric === "share" && registrationSortMetrics(report).share !== null) {
     return `<span class="rto-report-rank" title="EV-share position in the shown list">#${index + 1}</span>`;
   }
   return `<span class="rto-report-rank">${escapeHtml(fallback)}</span>`;
 }
 
 function renderReportList() {
-  document.querySelector("#rtoRegistrationSortControl").hidden = !registrationSortActive();
+  registrationSort.hidden = !registrationSortActive();
   if (state.scope === "monitored") {
     document.querySelector("#rtoReportListTitle").textContent = "My selected RTOs";
     const q = searchInput.value.trim().toLowerCase();
@@ -1318,6 +1368,7 @@ function renderEmptyDetail(
 function renderError(message) {
   console.error("RTO report source request failed.", message);
   document.body.classList.add("rto-reports-no-batch", "rto-reports-source-error");
+  registrationSort.hidden = true;
   document.querySelector("#rtoReportLastFetched").textContent = "Fetch status unavailable";
   document.querySelector("#rtoReportFetchCoverage").hidden = true;
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
@@ -1410,33 +1461,51 @@ periodSource.addEventListener("change", () => {
   state.periodSource = periodSource.value;
   selectCadence(state.cadence);
 });
-batchDateInput?.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0) return;
-  event.preventDefault();
-  openDatePicker();
+batchDateButton.addEventListener("click", openDatePicker);
+calendar.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || button.disabled) return;
+  if (button.id === "rtoReportCalendarClose") return calendar.close();
+  if (button.dataset.calendarMonth) {
+    calendarMonth = shiftCalendarMonth(calendarMonth, Number(button.dataset.calendarMonth));
+    renderCalendar();
+    if (button.disabled) (calendarDays.querySelector("button:not(:disabled)") ?? calendar.querySelector("#rtoReportCalendarClose")).focus();
+  }
+  if (button.dataset.calendarDate) {
+    calendar.close();
+    choosePeriodDate(button.dataset.calendarDate);
+  }
 });
-batchDateInput?.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" && event.key !== " ") return;
+calendarDays.addEventListener("keydown", (event) => {
+  const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  if (!(event.key in steps) || !event.target.dataset.calendarDate) return;
   event.preventDefault();
-  openDatePicker();
+  const days = [...calendarDays.querySelectorAll("button")];
+  const step = steps[event.key];
+  for (let index = days.indexOf(event.target) + step; index >= 0 && index < days.length; index += step) {
+    if (!days[index].disabled) {
+      days[index].focus();
+      break;
+    }
+  }
 });
-batchDateInput?.addEventListener("change", () => {
+
+function choosePeriodDate(date) {
+  setDateMessage();
   const currentEvidenceDate = state.cadence === "daily" && state.readiness?.currentCycleEvidence?.length
     ? state.readiness?.run?.snapshotDate
     : null;
-  if (batchDateInput.value === currentEvidenceDate) {
+  if (date === currentEvidenceDate) {
     selectCadence("daily");
     return;
   }
-  const batch = findBatchForDate(batchDateInput.value);
+  const batch = findBatchForDate(date);
   if (!batch) {
-    if (state.cadence === "daily" && batchDateInput.value) {
-      loadHistoricalEvidence(batchDateInput.value);
+    if (state.cadence === "daily" && date) {
+      loadHistoricalEvidence(date);
       return;
     }
-    batchDateInput.setCustomValidity(`No ${state.cadence} RTO report exists for this date.`);
-    batchDateInput.reportValidity();
-    setPeriodInputDate(state.batch);
+    setDateMessage(`No ${state.cadence} RTO report exists for this date.`);
     return;
   }
   state.currentEvidenceMode = false;
@@ -1446,7 +1515,7 @@ batchDateInput?.addEventListener("change", () => {
   if (periodHelp) periodHelp.textContent = "Select a generated report period.";
   if (state.readiness) renderReadiness();
   selectBatch(batch.id);
-});
+}
 
 async function loadHistoricalEvidence(date) {
   const requestId = ++state.requestId;
@@ -1457,13 +1526,21 @@ async function loadHistoricalEvidence(date) {
     activateEvidence(readiness);
   } catch (error) {
     if (requestId !== state.requestId) return;
-    batchDateInput.setCustomValidity(error.message);
-    batchDateInput.reportValidity();
-    batchDateInput.value = activeEvidenceReadiness()?.run?.snapshotDate ?? "";
+    setDateMessage(error.message);
   }
 }
 statusFilter.addEventListener("change", loadReports);
-registrationSort.addEventListener("change", renderReportList);
+registrationSort.addEventListener("click", (event) => {
+  const metric = event.target.closest("button[data-rto-rank]")?.dataset.rtoRank;
+  if (!metric || !registrationSortActive()) return;
+  state.sortMetric = metric;
+  for (const button of registrationSort.querySelectorAll("button[data-rto-rank]")) {
+    const active = button.dataset.rtoRank === metric;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  renderReportList();
+});
 searchInput.addEventListener("input", () => {
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(loadReports, 220);
@@ -1506,8 +1583,10 @@ async function loadSelectedRtoReports() {
   state.monitoredReport = null;
   state.monitoredReports = [];
   statusFilter.disabled = true;
-  batchDateInput.disabled = true;
-  batchDateInput.value = "";
+  batchDateButton.disabled = true;
+  setPeriodDate();
+  setDateMessage();
+  registrationSort.hidden = true;
   if (periodLabel) periodLabel.textContent = "Report period";
   if (periodHelp) periodHelp.textContent = "Latest saved report for each selected RTO.";
   periodStatus.textContent = "Latest available";
