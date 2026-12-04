@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Daily, weekly, and monthly registration reports for the fixed 100-RTO cohort and your selected RTOs." />
     <title>VAHAN RTO Reports</title>
-    <link rel="stylesheet" href="/styles.css?v=20260930-rto-add-v1" />
+    <link rel="stylesheet" href="/styles.css?v=rto-toolbar-controls-v2" />
 
   <link rel="stylesheet" href="/atlas.css?v=20260927-rto-report-scope-v1" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
@@ -51,17 +51,22 @@
         </section>
 
         <section class="rto-report-toolbar" aria-label="Report controls">
-          <fieldset class="rto-report-scope-control">
-            <legend>RTO set</legend>
-            <div class="rto-report-scope-switch" role="group" aria-label="Choose RTO set">
-              <button type="button" class="active" aria-pressed="true" data-rto-scope="fixed">Fixed 100</button>
-              <button type="button" aria-pressed="false" data-rto-scope="monitored">My selected RTOs</button>
+          <div class="rto-report-view-switches">
+            <fieldset class="rto-report-scope-control">
+              <legend>RTO set</legend>
+              <div class="rto-report-scope-switch" role="group" aria-label="Choose RTO set">
+                <button type="button" class="active" aria-pressed="true" data-rto-scope="fixed">Fixed 100</button>
+                <button type="button" aria-pressed="false" data-rto-scope="monitored">My selected RTOs</button>
+              </div>
+            </fieldset>
+            <div class="rto-report-cadence-control">
+              <span class="rto-report-switch-label" aria-hidden="true">View by</span>
+              <div class="rto-report-tabs" role="tablist" aria-label="Report cadence">
+                <button type="button" class="rto-report-tab active" role="tab" aria-selected="true" data-cadence="daily">Daily</button>
+                <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="weekly">Weekly</button>
+                <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="monthly">Monthly</button>
+              </div>
             </div>
-          </fieldset>
-          <div class="rto-report-tabs" role="tablist" aria-label="Report cadence">
-            <button type="button" class="rto-report-tab active" role="tab" aria-selected="true" data-cadence="daily">Daily</button>
-            <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="weekly">Weekly</button>
-            <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="monthly">Monthly</button>
           </div>
           <div class="rto-report-control rto-report-period-control">
             <label class="rto-report-control" hidden>

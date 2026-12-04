@@ -609,6 +609,18 @@ async function assertNoPageOverflow(page) {
 }
 
 async function assertTabsContained(page) {
+  const switches = await page.locator(".rto-report-view-switches").evaluate((rail) => {
+    const scope = rail.querySelector(".rto-report-scope-control").getBoundingClientRect();
+    const cadence = rail.querySelector(".rto-report-cadence-control").getBoundingClientRect();
+    const selected = rail.querySelector('[role="tab"][aria-selected="true"]');
+    const idle = rail.querySelector('[role="tab"][aria-selected="false"]');
+    return { scopeBottom: scope.bottom, scopeRight: scope.right, cadenceLeft: cadence.left, cadenceTop: cadence.top,
+      narrow: matchMedia("(max-width: 620px)").matches,
+      selectedBg: getComputedStyle(selected).backgroundColor, idleBg: getComputedStyle(idle).backgroundColor };
+  });
+  assert.ok(switches.narrow ? switches.scopeBottom <= switches.cadenceTop : switches.scopeRight <= switches.cadenceLeft,
+    "scope and cadence should stack on phones and sit side by side otherwise");
+  assert.notEqual(switches.selectedBg, switches.idleBg, "the active date cadence should be visibly distinct");
   const geometry = await page.locator(".rto-report-tabs").evaluate((container) => {
     const track = container.getBoundingClientRect();
     const tabs = [...container.querySelectorAll(".rto-report-tab")].map((tab) => {
