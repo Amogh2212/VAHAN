@@ -335,9 +335,9 @@ body::before {
 
 .rto-report-view-switches {
   grid-column: 1 / -1;
+  justify-self: stretch;
   display: flex;
   flex-wrap: wrap;
-  max-width: 720px;
   justify-content: space-between;
   gap: 18px;
   min-width: 0;
@@ -351,6 +351,7 @@ body::before {
 .rto-report-cadence-control {
   flex: 1 1 255px;
   min-width: 0;
+  max-width: 310px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -358,6 +359,7 @@ body::before {
 
 .rto-report-cadence-control {
   flex-basis: 280px;
+  max-width: 345px;
 }
 
 .rto-report-scope-control legend,
@@ -1444,6 +1446,11 @@ body::before {
     grid-template-columns: minmax(0, 1fr);
     gap: 11px;
     padding: 11px;
+  }
+
+  .rto-report-scope-control,
+  .rto-report-cadence-control {
+    max-width: none;
   }
 }
 

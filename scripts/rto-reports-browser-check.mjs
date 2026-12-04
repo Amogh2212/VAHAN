@@ -690,6 +690,14 @@ async function assertTabsContained(page) {
     const scopeSelected = rail.querySelector('[data-rto-scope][aria-pressed="true"]');
     const scopeIdle = rail.querySelector('[data-rto-scope][aria-pressed="false"]');
     const panel = rail.getBoundingClientRect();
+    const toolbar = rail.closest(".rto-report-toolbar").getBoundingClientRect();
+    const fullWidth = Math.abs(panel.left - toolbar.left) <= 1 && Math.abs(panel.right - toolbar.right) <= 1;
+    const panelStyle = getComputedStyle(rail);
+    const scale = panel.width / rail.offsetWidth;
+    const leftInset = scale * (parseFloat(panelStyle.paddingLeft) + parseFloat(panelStyle.borderLeftWidth));
+    const rightInset = scale * (parseFloat(panelStyle.paddingRight) + parseFloat(panelStyle.borderRightWidth));
+    const alignedToEnds = Math.abs(scope.left - panel.left - leftInset) <= 1
+      && Math.abs(panel.right - cadence.right - rightInset) <= 1;
     const tracks = [...rail.querySelectorAll(".rto-report-scope-switch, .rto-report-tabs")];
     const tracksContained = tracks.every((track) => {
       const rect = track.getBoundingClientRect();
@@ -702,11 +710,13 @@ async function assertTabsContained(page) {
       const bounds = button.getBoundingClientRect();
       return fragments.length === 1 && fragments[0].left >= bounds.left - 1 && fragments[0].right <= bounds.right + 1;
     }));
-    return { tracksContained, labelsFit, viewport: innerWidth,
+    return { fullWidth, alignedToEnds, tracksContained, labelsFit, viewport: innerWidth,
       scopeBottom: scope.bottom, scopeRight: scope.right, cadenceLeft: cadence.left, cadenceTop: cadence.top,
       narrow: matchMedia("(max-width: 620px)").matches,
       selectedTone: tone(selected), idleTone: tone(idle), scopeSelectedTone: tone(scopeSelected), scopeIdleTone: tone(scopeIdle) };
   });
+  assert.ok(switches.fullWidth, `switch panel must span the report toolbar at ${switches.viewport}px`);
+  assert.ok(switches.alignedToEnds, `switch groups must align to the panel edges at ${switches.viewport}px`);
   assert.ok(switches.tracksContained, `both switch tracks must fit in the panel at ${switches.viewport}px`);
   assert.ok(switches.labelsFit, `switch labels must fit on one line at ${switches.viewport}px`);
   assert.ok(switches.narrow ? switches.scopeBottom <= switches.cadenceTop : switches.scopeRight <= switches.cadenceLeft,
