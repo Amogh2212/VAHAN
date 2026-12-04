@@ -271,7 +271,8 @@ async function main() {
 
     await page.locator("#rtoReportBatchDate").fill("2026-07-23");
     await page.locator("#rtoReportBatchDate").dispatchEvent("change");
-    await page.getByText("Month-to-date snapshot", { exact: true }).waitFor();
+    await page.locator("body.rto-reports-current-evidence").waitFor();
+    await page.locator("#rtoReportPeriodStatus").waitFor({ state: "hidden" });
     // Current Daily evidence uses a shorter filter row; its switches still
     // need the full panel width at a tablet-sized viewport or desktop zoom.
     for (const width of [900, 690, 390, 320]) {
@@ -279,7 +280,7 @@ async function main() {
       await assertTabsContained(page);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "MONTH-TO-DATE SNAPSHOT");
+    assert.equal(await page.getByText("Month-to-date snapshot", { exact: true }).count(), 0);
     assert.equal(await page.locator("#rtoReportLastFetched").innerText(), "Last fetched: 24 Jul 2026");
     assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
     assert.equal(await page.locator(".rto-report-list-item").count(), 3);

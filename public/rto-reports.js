@@ -138,7 +138,6 @@ function activateEvidence(readiness) {
   if (periodLabel) periodLabel.textContent = "Snapshot date";
   if (periodHelp) periodHelp.textContent = "Saved month-to-date figures, not a full Daily registration report.";
   updatePeriodStatus(null);
-  periodStatus.textContent = "Month-to-date snapshot";
   renderBatch();
   renderReportList();
   renderCurrentEvidenceDetail(state.report);
@@ -324,6 +323,7 @@ function findBatchForDate(date, batches = batchesForCadence()) {
 
 function updatePeriodStatus(batch) {
   if (!periodStatus) return;
+  periodStatus.hidden = state.currentEvidenceMode;
   periodStatus.className = `status-pill ${batch ? statusClass(batch.status) : ""}`;
   periodStatus.textContent = batch ? statusLabel(batch.status) : "No report";
   if (batch && batch.cadence !== "daily" && periodHelp) {
