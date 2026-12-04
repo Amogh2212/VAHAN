@@ -357,7 +357,7 @@ body::before {
 
 .rto-report-toolbar {
   display: grid;
-  grid-template-columns: minmax(230px, 330px) minmax(160px, 1fr) minmax(130px, 180px) auto;
+  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(120px, 150px) max-content;
   gap: 14px;
   align-items: end;
   padding: 20px 0;
@@ -447,14 +447,14 @@ body::before {
 }
 
 .rto-reports-current-evidence .rto-report-toolbar {
-  grid-template-columns: minmax(230px, 340px) minmax(160px, 1fr);
+  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px);
 }
 
 .rto-reports-current-evidence .rto-report-status-control {
   display: none;
 }
 
-.rto-reports-current-evidence .rto-report-period-picker input[type="date"] {
+.rto-reports-current-evidence #rtoReportBatchDate {
   color: var(--text-secondary);
   opacity: 1;
 }
@@ -484,23 +484,48 @@ body::before {
   color: var(--text-primary);
 }
 
-.rto-report-period-picker {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-  min-width: 0;
-}
-
-.rto-report-period-picker input[type="date"] {
+#rtoReportBatchDate {
   color-scheme: dark;
 }
 
-.rto-report-period-picker .status-pill {
-  min-height: 42px;
-  padding-inline: 10px;
-  justify-content: center;
-  white-space: nowrap;
+.rto-report-period-context {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.rto-report-search-control {
+  width: 100%;
+  max-width: 260px;
+}
+
+.rto-report-search-control input {
+  padding-inline-start: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 11px center;
+}
+
+.rto-report-metrics article:has(.rto-report-total-source) {
+  border-color: var(--accent);
+}
+
+.rto-report-total-source {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.rto-report-total-source summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.rto-report-total-source p {
+  margin: 5px 0 0;
 }
 
 .rto-report-batch-download {
@@ -1368,6 +1393,7 @@ body::before {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.rto-reports-no-batch .rto-report-period-context,
 .rto-reports-no-batch .rto-report-period-control,
 .rto-reports-no-batch .rto-report-search-control,
 .rto-reports-no-batch .rto-report-status-control,
@@ -1411,6 +1437,7 @@ body::before {
   border-bottom: 0;
 }
 
+.rto-reports-monitored-scope .rto-report-period-context,
 .rto-reports-monitored-scope .rto-report-period-control,
 .rto-reports-monitored-scope .rto-report-status-control,
 .rto-reports-monitored-scope .rto-report-batch-download {
@@ -1427,11 +1454,7 @@ body::before {
 
 @media (max-width: 1120px) {
   .rto-report-toolbar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .rto-report-period-picker {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(160px, 200px) minmax(200px, 260px);
   }
 
   .rto-report-workspace {
@@ -1480,7 +1503,7 @@ body::before {
   }
 
   .rto-report-search-control {
-    grid-column: auto;
+    max-width: none;
   }
 
   .rto-report-batch-strip {
@@ -5617,12 +5640,6 @@ button:disabled,
 
 .rto-trends-page .tracked-sparkline svg {
   max-height: 140px;
-}
-
-@media (min-width: 781px) and (max-width: 1120px) {
-  .rto-reports-current-evidence .rto-report-toolbar {
-    grid-template-columns: minmax(200px, 320px) minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 780px) {

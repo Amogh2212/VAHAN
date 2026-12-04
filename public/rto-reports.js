@@ -175,10 +175,10 @@ function activateEvidence(readiness) {
   batchDateInput.value = readiness.run?.snapshotDate ?? "";
   statusFilter.disabled = true;
   statusFilter.value = "";
-  if (periodLabel) periodLabel.textContent = "Source evidence date";
-  if (periodHelp) periodHelp.textContent = "Saved month-to-date source evidence; this is not a complete Daily registration report.";
+  if (periodLabel) periodLabel.textContent = "Snapshot date";
+  if (periodHelp) periodHelp.textContent = "Saved month-to-date figures, not a full Daily registration report.";
   updatePeriodStatus(null);
-  periodStatus.textContent = "Source evidence";
+  periodStatus.textContent = "Month-to-date snapshot";
   renderBatch();
   renderReportList();
   renderCurrentEvidenceDetail(state.report);
@@ -369,7 +369,7 @@ function updatePeriodStatus(batch) {
   if (batch && batch.cadence !== "daily" && periodHelp) {
     periodHelp.hidden = false;
     periodHelp.textContent = batch.isRegistrationPeriod
-      ? "Registrations from verified Daily evidence. Choose a report date to change periods."
+      ? "Choose a report date to change periods."
       : "Archived active-stock report. Choose a report date to change periods.";
   }
 }
@@ -710,7 +710,17 @@ function renderPeriodRegistrationDetail(report) {
   const complete = coverage.verifiedDays === coverage.expectedDays;
   const official = cadence === "monthly" && report.payload.source?.fullMonthSource === "official_vahan";
   const values = official || complete ? metrics.period : metrics.subtotal;
-  const label = official ? "Official VAHAN · full month" : complete ? "Full period" : "Verified days only";
+  const label = official || complete ? "" : "Verified days only";
+  const totalSource = official ? "Source: VAHAN monthly total" : "Source: Verified VAHAN daily records";
+  const observedAt = report.payload.source?.fullMonthObservedAt;
+  const checked = Number.isFinite(Date.parse(observedAt))
+    ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(observedAt))
+    : null;
+  const sourceDetails = official
+    ? `Full-month VAHAN Public Dashboard total for active two-, three- and four-wheelers. ${checked ? `Checked ${checked} (IST). ` : ""}Daily coverage is shown separately below.`
+    : complete
+      ? "Sum of the verified daily records for the full period."
+      : "Subtotal from verified days only. Missing days are not counted as zero.";
   const periodShare = official || complete ? registrationShareMetrics(metrics.period?.ev, metrics.period?.ice).share : null;
   const apiBase = report.monitored ? "/api/rto-reports/monitored" : "/api/rto-reports";
   reportDetail.innerHTML = `
@@ -724,10 +734,9 @@ function renderPeriodRegistrationDetail(report) {
       </div>
     </header>
     <section class="rto-report-metrics" aria-label="Headline metrics">
+      ${metricBlock(official || complete ? "Total registrations" : "Registration subtotal", values.total, totalSource, sourceDetails)}
       ${metricBlock("EV registrations", values.ev, label)}
       ${metricBlock("ICE registrations", values.ice, label)}
-      ${metricBlock("Total registrations", values.total, label)}
-      ${metricBlock("Daily coverage", `${coverage.verifiedDays} / ${coverage.expectedDays}`, "Verified days")}
       ${metricBlock(cadence === "monthly" ? "Full-month EV share" : "Full-week EV share",
         periodShare === null ? "Unavailable" : `${periodShare.toFixed(2)}%`, "Active 2W, 3W and 4W")}
     </section>
@@ -735,7 +744,7 @@ function renderPeriodRegistrationDetail(report) {
     ${cadence === "monthly" ? renderMonthlyEvChange(report.payload.evCategoryChange) : ""}
     <section class="rto-report-evidence">
       <div class="rto-report-section-head"><div><h3>${escapeHtml(cadence === "weekly" ? "Weekly registrations" : "Monthly registrations")}</h3>
-      <span>Verified Daily VAHAN counts by calendar date (IST)</span></div></div>
+      <span>${fmt(coverage.verifiedDays)} of ${fmt(coverage.expectedDays)} days verified · Calendar dates in IST</span></div></div>
       <div class="rto-report-table-wrap"><table class="rto-report-table">
         <thead><tr><th>Date</th><th>EV</th><th>ICE</th><th>Total</th><th>Evidence</th></tr></thead>
         <tbody>${trend.map((point) => `<tr><th scope="row">${escapeHtml(longDate(point.date))}</th>
@@ -898,9 +907,10 @@ function safeHttpUrl(value) {
   }
 }
 
-function metricBlock(label, value, comparison) {
+function metricBlock(label, value, comparison, sourceDetails) {
   const display = typeof value === "string" ? value : fmt(value);
-  return `<article><span>${escapeHtml(label)}</span><strong>${escapeHtml(display)}</strong><small>${escapeHtml(comparison ?? "")}</small></article>`;
+  return `<article><span>${escapeHtml(label)}</span><strong>${escapeHtml(display)}</strong><small>${escapeHtml(comparison ?? "")}</small>
+    ${sourceDetails ? `<details class="rto-report-total-source"><summary>View source details</summary><p>${escapeHtml(sourceDetails)}</p></details>` : ""}</article>`;
 }
 
 function sourceEvidenceMetricBlock(label, total, daily, comparison = "Current cycle") {
@@ -950,7 +960,7 @@ function renderCurrentEvidenceDetail(entry) {
     <section class="rto-report-metrics" aria-label="Month-to-date source totals">
       ${sourceEvidenceMetricBlock("EV registrations", entry.evMonthToDate, { value: daily.ev, status: daily.status })}
       ${sourceEvidenceMetricBlock("ICE registrations", entry.iceMonthToDate, { value: daily.ice, status: daily.status })}
-      ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "EV + ICE combined" : "Partial source coverage")}
+      ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "Source: VAHAN month-to-date snapshot" : "Source: VAHAN snapshot · partial coverage")}
       ${metricBlock("Daily total", dailyAvailable ? signed(daily.total) : "Unavailable", dailyAvailable ? `${date} · verified previous-day match` : daily.reason ?? "Daily comparison unavailable")}
     </section>
     <section class="rto-report-quality"><strong>${dailyAvailable ? "Individual Daily value verified" : "Daily value unavailable"}</strong><p>${dailyAvailable ? "EV, ICE, and total Daily changes use this RTO’s six current and previous-day registration scopes." : escapeHtml(daily.reason ?? "The matching source observations could not verify a Daily change.")}</p></section>

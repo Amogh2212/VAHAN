@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Daily, weekly, and monthly registration reports for the fixed 100-RTO cohort and your selected RTOs." />
     <title>VAHAN RTO Reports</title>
-    <link rel="stylesheet" href="/styles.css?v=rto-toolbar-controls-v2" />
+    <link rel="stylesheet" href="/styles.css?v=compact-rto-filters" />
 
   <link rel="stylesheet" href="/atlas.css?v=rto-switch-match" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
@@ -66,15 +66,11 @@
               </select>
             </label>
             <span id="rtoReportPeriodLabel">Period</span>
-            <div class="rto-report-period-picker">
-              <input id="rtoReportBatchDate" type="date" aria-label="Report period date" />
-              <span class="status-pill" id="rtoReportPeriodStatus">No report</span>
-            </div>
-            <small id="rtoReportPeriodHelp" hidden></small>
+            <input id="rtoReportBatchDate" type="date" aria-labelledby="rtoReportPeriodLabel" />
           </div>
           <label class="rto-report-control rto-report-search-control">
-            <span>RTO</span>
-            <input id="rtoReportSearch" type="search" placeholder="Search RTO or state" autocomplete="off" />
+            <span>Search RTO</span>
+            <input id="rtoReportSearch" type="search" placeholder="RTO name or state" autocomplete="off" />
           </label>
           <label class="rto-report-control rto-report-status-control">
             <span>Status</span>
@@ -86,6 +82,10 @@
             </select>
           </label>
           <a class="secondary-action rto-report-batch-download" id="rtoReportBatchCsv" href="#" hidden>Download all CSV</a>
+          <div class="rto-report-period-context">
+            <span class="status-pill" id="rtoReportPeriodStatus">No report</span>
+            <small id="rtoReportPeriodHelp" hidden></small>
+          </div>
         </section>
 
         <section class="monitored-rto-section" id="monitoredRtoSignIn" aria-labelledby="monitoredRtoSignInTitle" hidden>
@@ -146,6 +146,6 @@
       </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/rto-reports.js?v=personal-rto-sign-in" defer></script>
+    <script src="/rto-reports.js?v=compact-rto-filters" defer></script>
   </body>
 </html>

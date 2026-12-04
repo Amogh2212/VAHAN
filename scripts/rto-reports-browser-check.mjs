@@ -244,7 +244,7 @@ async function main() {
     await page.locator("#rtoReportBatchDate").fill("2026-07-24");
     await page.locator("#rtoReportBatchDate").dispatchEvent("change");
     await page.waitForFunction(() => document.querySelector("#rtoReportBatchCsv")?.getAttribute("href") === "/api/rto-reports/batches/901.csv");
-    const search = page.getByPlaceholder("Search RTO or state");
+    const search = page.getByPlaceholder("RTO name or state");
     await search.fill("Mumbai");
     await page.waitForFunction(() => document.querySelectorAll(".rto-report-list-item").length === 1);
     await page.getByRole("heading", { name: "Mumbai Central RTO" }).waitFor({ state: "visible" });
@@ -270,8 +270,8 @@ async function main() {
 
     await page.locator("#rtoReportBatchDate").fill("2026-07-23");
     await page.locator("#rtoReportBatchDate").dispatchEvent("change");
-    await page.getByText("Source evidence", { exact: true }).waitFor();
-    assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "SOURCE EVIDENCE");
+    await page.getByText("Month-to-date snapshot", { exact: true }).waitFor();
+    assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "MONTH-TO-DATE SNAPSHOT");
     assert.equal(await page.locator(".rto-report-list-item").count(), 3);
     assert.match(await page.locator(".rto-report-detail").innerText(), /6\/6 verified monthly-registration scopes/i);
     await page.locator('.rto-annual-oem-result[aria-busy="false"]').waitFor();
@@ -463,7 +463,27 @@ async function checkRegistrationPeriodsAndArchive(browser) {
   await page.getByRole("tab", { name: "Monthly" }).click();
   await page.getByRole("heading", { name: "Monthly registrations" }).waitFor();
   assert.match(await page.locator("#rtoReportDetail").innerText(), /1 of 31 days verified/);
-  assert.match(await page.locator("#rtoReportDetail").innerText(), /Official VAHAN · full month/);
+  const total = page.locator(".rto-report-metrics article").first();
+  assert.match(await total.innerText(), /Total registrations\s+100\s+Source: VAHAN monthly total/i);
+  await total.getByText("View source details").click();
+  assert.match(await total.innerText(), /Daily coverage is shown separately/);
+  const periodDate = page.locator("#rtoReportBatchDate");
+  const searchField = page.locator("#rtoReportSearch");
+  const dateBox = await periodDate.boundingBox();
+  const searchBox = await searchField.boundingBox();
+  assert.ok(Math.abs(dateBox.y - searchBox.y) <= 2, "date and search stay on the same desktop row");
+  assert.ok(searchBox.x - dateBox.x - dateBox.width <= 20, "date and search are adjacent");
+  assert.ok(searchBox.width <= 261, "desktop search is compact");
+  await total.getByText("View source details").click();
+  if (process.env.RTO_REPORT_CAPTURE_PREVIEW === "1") {
+    await page.screenshot({ path: path.join(OUTPUT_DIR, "vahan-compact-monthly-preview.png") });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileDate = await periodDate.boundingBox();
+  const mobileSearch = await searchField.boundingBox();
+  assert.ok(mobileSearch.y >= mobileDate.y + mobileDate.height, "search stacks below date on a phone");
+  await assertNoPageOverflow(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
   assert.match(await page.locator("#rtoReportDetail").innerText(), /40.00%/);
   assert.equal(await page.getByRole("heading", { name: "What drove the EV change?" }).isVisible(), true);
   assert.match(await page.getByRole("row", { name: /2W.*25.*30/ }).innerText(), /\+5/);
