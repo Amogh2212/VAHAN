@@ -3,7 +3,7 @@
 This is an isolated, read-only pilot for Pune MH12 in Maharashtra. It does not write to the OEM database, change the active 2025 baseline, affect the dashboard, or alter the collection schedule.
 
 ```sh
-node scripts/rto-oem-monthly-pilot.mjs --date 2026-12-04
+node scripts/pilot-rto-oem-monthly.mjs --date 2026-12-04
 node scripts/rto-oem-monthly-pilot-unit-check.mjs
 ```
 
@@ -20,3 +20,5 @@ The command prints the shortlist or 2025 fallback, gaps and cutoffs, and request
 ## Initial measured control, 4 Dec 2026
 
 The read-only source returned explicit Pune EV 2W totals of **4,314** for October and **4,184** for November. With the annual candidates and eight candidate hints, matching maker counts reconciled to the filtered subset, but the unaccounted totals were **227** and **191**, versus observed fifth-place cutoffs of **216** and **144**. Neither was a certificate at that stage, so no switch away from 2025 was made. BGauss (not on the 2025 shortlist) was measured at **355** and **321** respectively. Those are maker counts, not a claim about the final verified rank.
+
+The final bounded check verified October (198 unaccounted versus 216 in fifth place), with BGauss fourth. November remained unverified (178 unaccounted versus a cutoff of 144), so the pilot still returned the 2025 fallback.
