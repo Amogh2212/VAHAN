@@ -84,7 +84,8 @@ async function loadInitialState() {
     state.batches = batchesBody.batches ?? [];
     state.readiness = readiness;
     renderReadiness(readiness);
-    selectCadence(state.cadence);
+    if (location.hash === "#my-rtos" && state.scope !== "monitored") selectRtoScope("monitored");
+    else selectCadence(state.cadence);
   } catch (error) {
     renderError(error.message);
   }
@@ -186,7 +187,6 @@ function activateEvidence(readiness) {
 function selectCadence(cadence) {
   state.cadence = cadence;
   state.evidenceReadiness = null;
-  loadMonitoredRtos();
   if (state.readiness) renderReadiness(state.readiness);
   ++state.requestId;
   ++state.detailRequestId;
@@ -294,6 +294,7 @@ function renderBatch() {
   document.body.classList.toggle("rto-reports-no-batch", !state.batch && !state.currentEvidenceMode && state.scope !== "monitored");
   document.body.classList.toggle("rto-reports-current-evidence", state.currentEvidenceMode);
   document.body.classList.toggle("rto-reports-monitored-scope", state.scope === "monitored");
+  renderMonitoredAccess();
   if (!state.batch) {
     strip.hidden = true;
     download.hidden = true;
@@ -1504,6 +1505,9 @@ searchInput.addEventListener("input", () => {
 });
 
 const monitoredSection = document.querySelector("#monitoredRtoSection");
+const monitoredSignIn = document.querySelector("#monitoredRtoSignIn");
+const reportWorkspace = document.querySelector("#rtoReportWorkspace");
+const reportSearchControl = searchInput.closest("label");
 const monitoredSearch = document.querySelector("#monitoredRtoSearch");
 const monitoredMatches = document.querySelector("#monitoredRtoMatches");
 const monitoredMessage = document.querySelector("#monitoredRtoMessage");
@@ -1514,14 +1518,15 @@ function showMonitoredMessage(message) {
   monitoredMessage.hidden = !message;
 }
 
-async function loadMonitoredRtos() {
-  monitoredSearch.disabled = !state.currentUser;
-  if (!state.currentUser) {
-    monitoredMessage.hidden = false;
-    monitoredMessage.innerHTML = 'Sign in to save RTOs. <a href="/auth/google?returnTo=/rto-reports.html">Sign in</a>';
-  } else if (monitoredMessage.querySelector("a")) {
-    showMonitoredMessage("");
-  }
+function renderMonitoredAccess() {
+  const personal = state.scope === "monitored";
+  const canManage = personal && Boolean(state.currentUser);
+  const needsSignIn = personal && !canManage;
+  monitoredSection.hidden = !canManage;
+  monitoredSearch.disabled = !canManage;
+  monitoredSignIn.hidden = !needsSignIn;
+  reportWorkspace.hidden = needsSignIn;
+  reportSearchControl.hidden = needsSignIn;
 }
 
 async function loadSelectedRtoReports() {
@@ -1544,12 +1549,8 @@ async function loadSelectedRtoReports() {
   document.querySelector("#rtoReportBatchStrip").hidden = true;
   document.querySelector("#rtoReportBatchCsv").hidden = true;
   renderBatch();
+  if (!state.currentUser) return;
   reportList.innerHTML = '<p class="result-empty">Loading your selected RTOs.</p>';
-  if (!state.currentUser) {
-    renderReportList();
-    renderEmptyDetail("Sign in to view selected RTO reports", "Your saved RTOs and their reports appear here after sign-in.");
-    return;
-  }
   try {
     const body = await apiJson(`/api/rto-reports/monitored?cadence=${encodeURIComponent(state.cadence)}`);
     if (requestId !== state.monitoredRequestId || state.scope !== "monitored") return;
@@ -1585,7 +1586,6 @@ async function selectMonitoredReport(id) {
 function selectRtoScope(scope) {
   if (scope === state.scope) return;
   state.scope = scope;
-  monitoredSection.hidden = scope !== "monitored";
   for (const button of document.querySelectorAll("[data-rto-scope]")) {
     const active = button.dataset.rtoScope === scope;
     button.classList.toggle("active", active);
@@ -1615,6 +1615,7 @@ for (const button of document.querySelectorAll("[data-rto-scope]")) {
 monitoredSearch?.addEventListener("input", () => {
   clearTimeout(monitoredSearchTimer);
   monitoredSearchTimer = setTimeout(async () => {
+    if (state.scope !== "monitored" || !state.currentUser) return;
     const query = monitoredSearch.value.trim();
     if (query.length < 2) { monitoredMatches.innerHTML = ""; return; }
     try {

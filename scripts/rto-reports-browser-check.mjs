@@ -95,6 +95,24 @@ async function main() {
     await assertReadinessContentsContained(emptyPage);
     await assertNoPageOverflow(emptyPage);
     await emptyPage.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-empty.png"), fullPage: true });
+    let guestPrivateRequests = 0;
+    await emptyPage.route("**/api/rto-reports/monitored**", (route) => {
+      guestPrivateRequests++;
+      return json(route, { reports: [] });
+    });
+    const guestSignIn = emptyPage.locator("#monitoredRtoSignIn");
+    assert.equal(await guestSignIn.isHidden(), true);
+    await emptyPage.getByRole("button", { name: "My selected RTOs", exact: true }).click();
+    assert.equal(await guestSignIn.isVisible(), true);
+    assert.equal(await guestSignIn.getByRole("link", { name: "Sign in", exact: true }).getAttribute("href"),
+      "/auth/google?returnTo=%2Frto-reports.html%23my-rtos");
+    assert.equal(await emptyPage.locator("#monitoredRtoSection").isHidden(), true);
+    assert.equal(await emptyPage.locator("#rtoReportWorkspace").isHidden(), true);
+    assert.equal(await emptyPage.locator("#rtoReportSearch").isHidden(), true);
+    assert.equal(guestPrivateRequests, 0);
+    await emptyPage.getByRole("button", { name: "Fixed 100", exact: true }).click();
+    assert.equal(await guestSignIn.isHidden(), true);
+    assert.equal(await emptyPage.locator("#rtoReportWorkspace").isVisible(), true);
     await emptyPage.close();
 
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
@@ -286,6 +304,8 @@ async function main() {
     assert.equal(await addPanel.isHidden(), true, "Fixed 100 must not offer add controls");
     await monitoredPage.getByRole("button", { name: "My selected RTOs" }).click();
     assert.equal(await addPanel.isVisible(), true, "My selected RTOs must offer add controls");
+    assert.equal(await monitoredPage.locator("#monitoredRtoSignIn").isHidden(), true);
+    assert.equal(await monitoredPage.locator("#rtoReportWorkspace").isVisible(), true);
     assert.equal(await monitoredPage.getByLabel("Search for an RTO", { exact: true }).isEnabled(), true);
     await monitoredPage.locator("[data-monitored-report='77']").click();
     await monitoredPage.locator("#rtoReportDetail").getByText("Verified daily registrations.", { exact: true }).waitFor();
@@ -300,6 +320,9 @@ async function main() {
     await monitoredPage.getByText("No RTOs selected yet", { exact: false }).waitFor();
     await monitoredPage.getByRole("button", { name: "Fixed 100", exact: true }).click();
     assert.equal(await addPanel.isHidden(), true, "Switching back to Fixed 100 hides the add controls");
+    await monitoredPage.goto(`${BASE_URL}/rto-reports.html#my-rtos`, { waitUntil: "networkidle" });
+    await monitoredPage.reload({ waitUntil: "networkidle" });
+    assert.equal(await addPanel.isVisible(), true, "Returning from sign-in opens the personal view");
     await monitoredPage.close();
 
     await page.getByRole("radio", { name: "ICE", exact: true }).click();
