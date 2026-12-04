@@ -172,7 +172,8 @@ async function main() {
     const metricCards = page.locator(".rto-report-metrics article");
     assert.match(await metricCards.nth(0).innerText(), /EV registrations\s+1,253\s*↑ \+91/i);
     assert.match(await metricCards.nth(1).innerText(), /ICE registrations\s+5,908\s*↑ \+422/i);
-    await expectMetricCard(metricCards.nth(3), "Daily total", "+513", "2026-07-24 · verified previous-day match");
+    await expectMetricCard(metricCards.nth(3), "Daily total", "+513", "Verified vs. previous day");
+    assert.equal(await page.getByText("Individual Daily value verified", { exact: true }).count(), 0);
     const dailySort = page.getByRole("group", { name: "Rank RTOs by" });
     assert.equal(await dailySort.getByRole("button", { name: "EV share" }).getAttribute("aria-pressed"), "true");
     assert.match(await page.locator(".rto-report-list-item").first().innerText(), /17.74% EV · Daily EV \+91 of 513 registrations/);
@@ -223,6 +224,13 @@ async function main() {
     await dailySort.getByRole("button", { name: "EV registrations" }).click();
     assert.match(await evidenceRows.first().innerText(), /Daily EV \+100 of 1,000 registrations/);
     await dailySort.getByRole("button", { name: "EV share" }).click();
+    await evidenceRows.filter({ hasText: "No Daily baseline" }).click();
+    const dailyWarning = page.locator(".rto-report-quality").filter({ hasText: "Daily value unavailable" });
+    assert.equal(await dailyWarning.isVisible(), true);
+    await expectMetricCard(metricCards.nth(3), "Daily total", "Unavailable", "Daily comparison unavailable");
+    await evidenceRows.filter({ hasText: "Pune Central RTO" }).click();
+    await expectMetricCard(metricCards.nth(3), "Daily total", "+489", "Verified vs. previous day");
+    assert.equal(await dailyWarning.count(), 0);
     const trendGrouping = page.getByRole("radiogroup", { name: "Trend grouping" });
     const switchStyle = await trendGrouping.evaluate((group) => ({
       radius: getComputedStyle(group).borderRadius,

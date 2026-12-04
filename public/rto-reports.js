@@ -972,9 +972,9 @@ function renderCurrentEvidenceDetail(entry) {
       ${sourceEvidenceMetricBlock("ICE registrations", entry.iceMonthToDate, { value: daily.ice, status: daily.status })}
       ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "Source: VAHAN month-to-date snapshot" : "Source: VAHAN snapshot · partial coverage",
         `${entry.state} · ${fmt(entry.verifiedScopes)}/6 verified monthly-registration scopes. Fetched: ${fetchedAt}. VAHAN refresh time unconfirmed.`)}
-      ${metricBlock("Daily total", dailyAvailable ? signed(daily.total) : "Unavailable", dailyAvailable ? `${date} · verified previous-day match` : daily.reason ?? "Daily comparison unavailable")}
+      ${metricBlock("Daily total", dailyAvailable ? signed(daily.total) : "Unavailable", dailyAvailable ? (daily.status === "correction" ? "Source correction · verified vs. previous day" : "Verified vs. previous day") : daily.reason ?? "Daily comparison unavailable")}
     </section>
-    <section class="rto-report-quality"><strong>${dailyAvailable ? "Individual Daily value verified" : "Daily value unavailable"}</strong><p>${dailyAvailable ? "EV, ICE, and total Daily changes use this RTO’s six current and previous-day registration scopes." : escapeHtml(daily.reason ?? "The matching source observations could not verify a Daily change.")}</p></section>
+    ${dailyAvailable ? "" : `<section class="rto-report-quality"><strong>Daily value unavailable</strong><p>${escapeHtml(daily.reason ?? "The matching source observations could not verify a Daily change.")}</p></section>`}
     <section class="rto-report-evidence rto-annual-oem" id="rtoTopMakers"></section>
     ${renderCurrentFuelDistribution(entry)}
     <section class="rto-report-evidence">
