@@ -963,14 +963,15 @@ function renderCurrentEvidenceDetail(entry) {
     ? "Refresh failed; showing saved evidence."
     : ["queued", "retrying", "running"].includes(entry.refreshStatus) ? "Refresh in progress; showing saved evidence." : "";
   reportDetail.innerHTML = `
-    <header class="rto-report-detail-head"><div><span class="panel-kicker">Source evidence · ${escapeHtml(date)}</span><h2>${escapeHtml(entry.rto)}</h2><p>${escapeHtml(entry.state)} · ${fmt(entry.verifiedScopes)}/6 verified monthly-registration scopes. These are month-to-date source totals for the selected categories.</p><p>Fetched: ${escapeHtml(fetchedAt)} · Saved observation; source refresh time unconfirmed.</p></div><span class="status-pill ${complete ? "status-ready" : "status-needs-review"}">${complete ? "Six scopes collected" : "Partial evidence"}</span></header>
+    <header class="rto-report-detail-head"><div><span class="panel-kicker">Source evidence · ${escapeHtml(date)}</span><h2>${escapeHtml(entry.rto)}</h2></div><span class="status-pill ${complete ? "status-ready" : "status-needs-review"}">${complete ? "Six scopes collected" : "Partial evidence"}</span></header>
     ${entry.summary ?? entry.payload?.summary ? `<p>${escapeHtml(entry.summary ?? entry.payload.summary)}</p>` : ""}
     ${entry.id ? `<div class="rto-report-detail-actions"><a class="secondary-action" href="${entry.reportApiBase}/csv">CSV</a><a class="secondary-action" href="${entry.reportApiBase}/pdf">PDF</a></div>` : ""}
     ${refreshNote ? `<p class="result-empty" role="status">${escapeHtml(refreshNote)}</p>` : ""}
     <section class="rto-report-metrics" aria-label="Month-to-date source totals">
       ${sourceEvidenceMetricBlock("EV registrations", entry.evMonthToDate, { value: daily.ev, status: daily.status })}
       ${sourceEvidenceMetricBlock("ICE registrations", entry.iceMonthToDate, { value: daily.ice, status: daily.status })}
-      ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "Source: VAHAN month-to-date snapshot" : "Source: VAHAN snapshot · partial coverage")}
+      ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "Source: VAHAN month-to-date snapshot" : "Source: VAHAN snapshot · partial coverage",
+        `${entry.state} · ${fmt(entry.verifiedScopes)}/6 verified monthly-registration scopes. Fetched: ${fetchedAt}. VAHAN refresh time unconfirmed.`)}
       ${metricBlock("Daily total", dailyAvailable ? signed(daily.total) : "Unavailable", dailyAvailable ? `${date} · verified previous-day match` : daily.reason ?? "Daily comparison unavailable")}
     </section>
     <section class="rto-report-quality"><strong>${dailyAvailable ? "Individual Daily value verified" : "Daily value unavailable"}</strong><p>${dailyAvailable ? "EV, ICE, and total Daily changes use this RTO’s six current and previous-day registration scopes." : escapeHtml(daily.reason ?? "The matching source observations could not verify a Daily change.")}</p></section>
@@ -1059,7 +1060,7 @@ function renderDailyOemPanel(host, data, params) {
     ${controls(OEM_CATEGORIES, state.oemCategory, "category", "OEM vehicle category")}</div>
     <div class="rto-annual-oem-result" aria-live="polite" aria-busy="${!data}">
       <h4>${state.oemFuel} · ${state.oemCategory}</h4>
-      ${makers.length ? `<p class="rto-annual-oem-note">OEM counts fetched (IST): ${escapeHtml(oemObservationTime(makers.map(m=>m.observedAt).filter(Boolean).sort().at(-1)))}. See the registration total's fetch time above when comparing changes.</p>` : ""}
+      ${makers.length ? `<p class="rto-annual-oem-note">OEM counts fetched (IST): ${escapeHtml(oemObservationTime(makers.map(m=>m.observedAt).filter(Boolean).sort().at(-1)))}. Compare with the registration fetch time in the report, when available.</p>` : ""}
       ${segment?.refresh?.status === 'failed' ? `<p class="rto-annual-oem-note">Refresh failed at ${escapeHtml(oemObservationTime(segment.refresh.attemptedAt))}; showing saved counts. ${escapeHtml(segment.refresh.reason ?? '')}</p>` : ""}
       ${!data ? `<p>Loading saved daily OEM evidence…</p>` : !makers.length
         ? `<p class="result-empty"><strong>${segment?.explicitZero ? `No OEMs selected in ${escapeHtml(selectionYear)}` : "Daily comparison unavailable"}</strong> · ${escapeHtml(segment?.reason ?? data.error ?? (segment?.explicitZero ? `The source confirmed zero registrations for this scope in ${selectionYear}.` : "No saved OEM baseline for this selection."))}</p>`

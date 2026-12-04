@@ -207,8 +207,14 @@ async function main() {
     await page.getByRole("tab", { name: "Daily" }).click();
     await chooseCalendarDate(page, "2026-07-23");
     await page.getByRole("heading", { name: "Registration trend" }).waitFor({ state: "visible" });
-    assert.match(await page.locator("#rtoReportDetail").innerText(), /Fetched:.*23 Jul 2026.*3:42.*IST/);
-    assert.match(await page.locator("#rtoReportDetail").innerText(), /source refresh time unconfirmed/);
+    const evidenceHead = page.locator("#rtoReportDetail .rto-report-detail-head");
+    assert.equal(await evidenceHead.locator("p").count(), 0, "keep explanatory source text out of the report heading");
+    const evidenceSource = page.locator("#rtoReportDetail .rto-report-total-source");
+    assert.equal(await evidenceSource.locator("p").isHidden(), true);
+    await evidenceSource.getByText("View source details").click();
+    assert.match(await evidenceSource.innerText(), /Fetched:.*23 Jul 2026.*3:42.*IST/);
+    assert.match(await evidenceSource.innerText(), /VAHAN refresh time unconfirmed/);
+    await evidenceSource.getByText("View source details").click();
     assert.match(await page.locator("#rtoReportDetail .status-pill").innerText(), /Six scopes collected/i);
     assert.match(await page.locator("#rtoReportDetail").innerText(), /Refresh failed; showing saved evidence/);
     const evidenceRows = page.locator("#rtoReportList .rto-report-list-item");
@@ -293,11 +299,11 @@ async function main() {
       children: [...toolbar.parentElement.children].map((child) => [child.className, child.hidden, child.getBoundingClientRect().height]),
       context: toolbar.querySelector(".rto-report-period-context").getBoundingClientRect().height,
     }));
-    assert.ok(gap < 42, `empty snapshot status must not leave a large gap (${gap}px): ${JSON.stringify(geometry)}`);
+    assert.ok(gap >= 16 && gap < 42, `leave modest space below the filters (${gap}px): ${JSON.stringify(geometry)}`);
     assert.equal(await page.locator("#rtoReportLastFetched").innerText(), "Last fetched: 24 Jul 2026");
     assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
     assert.equal(await page.locator(".rto-report-list-item").count(), 3);
-    assert.match(await page.locator(".rto-report-detail").innerText(), /6\/6 verified monthly-registration scopes/i);
+    assert.match(await evidenceSource.textContent(), /6\/6 verified monthly-registration scopes/i);
     await page.locator('.rto-annual-oem-result[aria-busy="false"]').waitFor();
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-source-evidence.png"), fullPage: true });
     assert.match(await page.locator(".rto-report-detail").innerText(), /Daily total\s+\+489/i);
