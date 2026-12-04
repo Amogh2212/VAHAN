@@ -110,6 +110,13 @@
                 <span id="rtoReportListMeta">No generated batch</span>
               </div>
             </div>
+            <label id="rtoMonthlySortControl" hidden>Sort monthly reports
+              <select id="rtoMonthlySort">
+                <option value="share">EV share</option>
+                <option value="ev">EV registrations</option>
+                <option value="total">Total registrations</option>
+              </select>
+            </label>
             <div class="rto-report-list" id="rtoReportList">
               <p class="result-empty">No report batch has been generated yet.</p>
             </div>
@@ -126,6 +133,6 @@
       </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/rto-reports.js?v=20261126-registration-periods" defer></script>
+    <script src="/rto-reports.js?v=closed-month-totals" defer></script>
   </body>
 </html>

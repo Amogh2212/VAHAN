@@ -13,9 +13,9 @@ import {
 const FIXTURE_STATE = "__CODEX_RTO_REGISTRATION_REPORT_INTEGRATION__";
 const FIXTURE_RTO_PREFIX = "__REGISTRATION_REPORT_RTO_";
 const COHORT_HASH = "integration-rto-registration-report-cohort-v1";
-const CURRENT_DATE = "2099-05-31";
-const PREVIOUS_DATE = "2099-05-30";
-const TARGET_MONTH = "2099-05";
+const CURRENT_DATE = "2025-08-31";
+const PREVIOUS_DATE = "2025-08-30";
+const TARGET_MONTH = "2025-08";
 const METRIC_KIND = "registration_month_to_date";
 const SOURCE = "vahan-public-dashboard";
 const SOURCE_CONTRACT = "public-registration-mtd-v1";
@@ -146,6 +146,26 @@ try {
   const refreshedDetail = await getRtoReport(firstWeekly.id);
   assert.equal(refreshedDetail.revision, 2);
   assert.equal(refreshedDetail.payload.metrics.subtotal.total, 59);
+
+  const monthly = rollups.find(({ cadence }) => cadence === "monthly");
+  const [firstMonthly] = await listRtoReportsForBatch(monthly.batchId);
+  await query(`insert into rto_closed_month_registrations (target_month, state, rto, ev, ice, evidence, observed_at)
+    values ($1::date, $2, $3, 40, 60, $4::jsonb, '2025-09-01T02:00:00Z')`,
+  [`${TARGET_MONTH}-01`, FIXTURE_STATE, firstMonthly.rto, JSON.stringify(Array.from({ length: 6 }, (_, segment) => ({ segment })))]);
+  const [closed] = await reconcileRtoRegistrationPeriods({ monthlyOnly: CURRENT_DATE });
+  assert.equal(closed.batchId, monthly.batchId);
+  assert.equal(closed.coverageCount, 0, "monthly source evidence must not inflate Daily coverage");
+  const [verifiedMonthly] = await listRtoReportsForBatch(monthly.batchId);
+  assert.equal(verifiedMonthly.evShare, 40);
+  const monthlyDetail = await getRtoReport(firstMonthly.id);
+  assert.deepEqual(monthlyDetail.payload.metrics.period, { ev: 40, ice: 60, total: 100 });
+  assert.equal(monthlyDetail.payload.metrics.subtotal.total, 59);
+  assert.equal(monthlyDetail.payload.coverage.verifiedDays, 1);
+  assert.equal(monthlyDetail.payload.source.fullMonthSource, "official_vahan");
+  const monthlyCsv = (await renderRtoReportBatchCsv(monthly.batchId)).content;
+  assert.match(monthlyCsv, /full_month_source,full_month_observed_at,ev_share_percent/);
+  assert.match(monthlyCsv, /official_vahan,2025-09-01T02:00:00.000Z,40/);
+  assert.equal((await reconcileRtoRegistrationPeriods({ monthlyOnly: CURRENT_DATE }))[0].generated, false);
 
   console.log("RTO registration report Postgres integration checks passed.");
 } finally {
@@ -297,6 +317,7 @@ async function freezeCurrentCohort() {
 }
 
 async function cleanupFixture() {
+  await query("delete from rto_closed_month_registrations where state = $1", [FIXTURE_STATE]);
   await query(`delete from rto_report_batches where source_run_id in (
     select id from rto_daily_collection_runs where metadata ->> 'fixture' = 'rto-registration-reports-integration-check')`);
   await query("delete from rto_report_batches where cohort_hash = $1", [COHORT_HASH]);

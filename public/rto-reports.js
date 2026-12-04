@@ -34,6 +34,7 @@ const periodHelp = document.querySelector("#rtoReportPeriodHelp");
 const periodSource = document.querySelector("#rtoReportPeriodSource");
 const searchInput = document.querySelector("#rtoReportSearch");
 const statusFilter = document.querySelector("#rtoReportStatusFilter");
+const monthlySort = document.querySelector("#rtoMonthlySort");
 const reportList = document.querySelector("#rtoReportList");
 const reportDetail = document.querySelector("#rtoReportDetail");
 
@@ -274,7 +275,7 @@ async function loadReports() {
     renderReportList();
     const stillSelected = state.reports.find((report) => report.id === state.report?.id);
     if (stillSelected) await selectReport(stillSelected.id);
-    else if (state.reports.length) await selectReport(state.reports[0].id);
+    else if (state.reports.length) await selectReport(orderedRtoReports()[0].id);
     else renderEmptyDetail(
       "No reports match these filters",
       "Try a different RTO name or clear the status filter.",
@@ -381,7 +382,33 @@ function openDatePicker() {
   } catch {}
 }
 
+function monthlyRtoSortActive() {
+  return state.scope === "fixed" && state.batch?.cadence === "monthly" && state.batch.isRegistrationPeriod;
+}
+
+function monthlyRtoMetrics(report) {
+  const ev = report.periodEv;
+  const ice = report.periodIce;
+  if (!Number.isSafeInteger(ev) || !Number.isSafeInteger(ice) || ev < 0 || ice < 0 || !Number.isSafeInteger(ev + ice)) {
+    return { ev: null, total: null, share: null };
+  }
+  const total = ev + ice;
+  return { ev, total, share: total > 0 ? ev / total * 100 : null };
+}
+
+function orderedRtoReports() {
+  if (!monthlyRtoSortActive()) return state.reports;
+  const field = monthlySort.value;
+  return [...state.reports].sort((a, b) => {
+    const av = monthlyRtoMetrics(a);
+    const bv = monthlyRtoMetrics(b);
+    return (bv[field] ?? -1) - (av[field] ?? -1)
+      || ((bv.total ?? -1) - (av.total ?? -1)) || a.selectionRank - b.selectionRank;
+  });
+}
+
 function renderReportList() {
+  document.querySelector("#rtoMonthlySortControl").hidden = !monthlyRtoSortActive();
   if (state.scope === "monitored") {
     document.querySelector("#rtoReportListTitle").textContent = "My selected RTOs";
     const q = searchInput.value.trim().toLowerCase();
@@ -449,9 +476,9 @@ function renderReportList() {
     reportList.innerHTML = `<p class="result-empty">No RTO reports match the current filters.</p>`;
     return;
   }
-  reportList.innerHTML = state.reports.map((report) => `
+  reportList.innerHTML = orderedRtoReports().map((report) => `
     <button type="button" class="rto-report-list-item${report.id === state.report?.id ? " active" : ""}" data-report-id="${report.id}">
-      <span class="rto-report-rank">${report.cohortRank ? `#${report.cohortRank}` : "--"}</span>
+      <span class="rto-report-rank">${!monthlyRtoSortActive() && report.cohortRank ? `#${report.cohortRank}` : "--"}</span>
       <span class="rto-report-list-copy">
         <strong>${escapeHtml(report.rto)}</strong>
         <small>${escapeHtml(report.state)} | ${escapeHtml(reportEvLabel(report))}</small>
@@ -658,8 +685,9 @@ function renderReportDetail(report) {
 function renderPeriodRegistrationDetail(report) {
   const { period, coverage, metrics, trend, quality, cadence } = report.payload;
   const complete = coverage.verifiedDays === coverage.expectedDays;
-  const values = complete ? metrics.period : metrics.subtotal;
-  const label = complete ? "Full period" : "Verified subtotal";
+  const official = cadence === "monthly" && report.payload.source?.fullMonthSource === "official_vahan";
+  const values = official || complete ? metrics.period : metrics.subtotal;
+  const label = official ? "Official VAHAN · full month" : complete ? "Full period" : "Verified days only";
   const apiBase = report.monitored ? "/api/rto-reports/monitored" : "/api/rto-reports";
   reportDetail.innerHTML = `
     <header class="rto-report-detail-head">
@@ -675,9 +703,13 @@ function renderPeriodRegistrationDetail(report) {
       ${metricBlock("EV registrations", values.ev, label)}
       ${metricBlock("ICE registrations", values.ice, label)}
       ${metricBlock("Total registrations", values.total, label)}
-      ${metricBlock("Coverage", `${coverage.verifiedDays} / ${coverage.expectedDays}`, "Verified days")}
+      ${metricBlock("Daily coverage", `${coverage.verifiedDays} / ${coverage.expectedDays}`, "Verified days")}
+      ${cadence === "monthly" ? metricBlock("Full-month EV share",
+        Number.isFinite(metrics.period?.total) && metrics.period.total > 0 && metrics.period.ev >= 0
+          ? `${(metrics.period.ev / metrics.period.total * 100).toFixed(2)}%` : "Unavailable", "Active 2W, 3W and 4W") : ""}
     </section>
     ${quality.warnings.map((warning) => `<p class="rto-report-quality">${escapeHtml(warning)}</p>`).join("")}
+    ${cadence === "monthly" ? renderMonthlyEvChange(report.payload.evCategoryChange) : ""}
     <section class="rto-report-evidence">
       <div class="rto-report-section-head"><div><h3>${escapeHtml(cadence === "weekly" ? "Weekly registrations" : "Monthly registrations")}</h3>
       <span>Verified Daily VAHAN counts by calendar date (IST)</span></div></div>
@@ -689,6 +721,19 @@ function renderPeriodRegistrationDetail(report) {
         </tr>`).join("")}</tbody>
       </table></div>
     </section>`;
+}
+
+function renderMonthlyEvChange(change) {
+  return `<section class="rto-report-evidence">
+    <div class="rto-report-section-head"><h3>What drove the EV change?</h3></div>
+    ${change ? `<p>EV registrations by vehicle category versus ${escapeHtml(change.priorMonth)}.</p>
+      <div class="rto-report-table-wrap"><table class="rto-report-table">
+        <thead><tr><th>Vehicle type</th><th>Previous month</th><th>This month</th><th>Change</th></tr></thead>
+        <tbody>${change.categories.map((row) => `<tr><th scope="row">${escapeHtml(row.category)}</th>
+          <td>${fmt(row.prior)}</td><td>${fmt(row.current)}</td><td>${signed(row.delta)}</td></tr>`).join("")}</tbody>
+      </table></div>`
+    : "<p>Available when both months have matching, verified VAHAN figures.</p>"}
+  </section>`;
 }
 
 function renderFactorContextAvailability(context = {}) {
@@ -1102,6 +1147,15 @@ function reportEvLabel(report) {
   if (state.cadence === "daily") {
     return Number.isFinite(report.periodEv) ? `Daily EV ${signed(report.periodEv)}` : "Daily registrations unavailable";
   }
+  if (monthlyRtoSortActive()) {
+    const metrics = monthlyRtoMetrics(report);
+    const coverage = report.source?.coverage;
+    const days = coverage ? ` | ${coverage.verifiedDays}/${coverage.expectedDays} days verified` : "";
+    if (metrics.share === null) {
+      return metrics.total === 0 ? `Unranked · 0 registrations${days}` : `Unranked · full-month total unavailable${days}`;
+    }
+    return `${metrics.share.toFixed(2)}% EV · ${fmt(metrics.ev)} of ${fmt(metrics.total)} registrations${days}`;
+  }
   if (report.source?.coverage) {
     const { verifiedDays, expectedDays } = report.source.coverage;
     return Number.isFinite(report.periodEv)
@@ -1421,6 +1475,7 @@ async function loadHistoricalEvidence(date) {
   }
 }
 statusFilter.addEventListener("change", loadReports);
+monthlySort.addEventListener("change", renderReportList);
 searchInput.addEventListener("input", () => {
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(loadReports, 220);

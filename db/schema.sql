@@ -1870,3 +1870,15 @@ create table if not exists rto_oem_annual_observations (
 );
 create index if not exists rto_oem_annual_lookup_idx
   on rto_oem_annual_observations (state,rto,calendar_year,observation_date desc,observed_at desc);
+
+-- Closed-month evidence is collected independently of the Daily observations.
+create table if not exists rto_closed_month_registrations (
+  target_month date not null check (extract(day from target_month) = 1),
+  state text not null,
+  rto text not null,
+  ev bigint not null check (ev >= 0),
+  ice bigint not null check (ice >= 0),
+  evidence jsonb not null check (jsonb_typeof(evidence) = 'array' and jsonb_array_length(evidence) = 6),
+  observed_at timestamptz not null,
+  primary key (target_month, state, rto)
+);

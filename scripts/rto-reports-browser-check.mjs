@@ -366,7 +366,15 @@ async function checkRegistrationPeriodsAndArchive(browser) {
       return json(route, { batches: [daily, weekly, monthly, weeklyArchive, monthlyArchive] });
     }
     const selected = [weekly, monthly, weeklyArchive, monthlyArchive].find((entry) => pathname.endsWith(`/${entry.id}/reports`));
-    if (selected) return json(route, { batch: selected, reports: [{ ...REPORTS[0], id: 100_000 + selected.id }] });
+    if (selected) {
+      const primary = { ...REPORTS[0], id: 100_000 + selected.id };
+      const reports = selected === monthly ? [
+        { ...REPORTS[1], periodEv: null, periodIce: null },
+        { ...primary, periodEv: 40, periodIce: 60, source: { coverage: { verifiedDays: 1, expectedDays: 31 } } },
+        { ...REPORTS[2], periodEv: 100, periodIce: 900 },
+      ] : [primary];
+      return json(route, { batch: selected, reports });
+    }
     const detail = [weekly, monthly, weeklyArchive, monthlyArchive].find((entry) => pathname.endsWith(`/${100_000 + entry.id}`));
     if (!detail) return fulfillReportApi(route);
     const report = fullReport(REPORTS[0]);
@@ -374,11 +382,16 @@ async function checkRegistrationPeriodsAndArchive(browser) {
       payload: { ...report.payload, cadence: detail.cadence } } });
     const expectedDays = detail.cadence === "weekly" ? 7 : 31;
     const coverage = { verifiedDays: 1, expectedDays, missingDates: [detail.periodEnd] };
+    const official = detail === monthly;
     const payload = { cadence: detail.cadence, period: { label: detail.periodEnd }, coverage,
-      metrics: { period: { ev: null, ice: null, total: null }, subtotal: { ev: 0, ice: 9, total: 9 } },
+      metrics: { period: official ? { ev: 40, ice: 60, total: 100 } : { ev: null, ice: null, total: null }, subtotal: { ev: 0, ice: 9, total: 9 } },
+      source: { fullMonthSource: official ? "official_vahan" : null },
       summary: `Verified subtotal of 9 registrations across 1 of ${expectedDays} days verified.`,
       quality: { warnings: ["The full period total is unavailable."] },
       trend: [{ date: detail.periodEnd, ev: null, ice: null, total: null, reason: "Missing Daily evidence" }] };
+    if (official) payload.evCategoryChange = { priorMonth: "2026-06",
+      categories: [{ category: "2W", prior: 25, current: 30, delta: 5 },
+        { category: "3W", prior: 3, current: 6, delta: 3 }, { category: "4W", prior: 7, current: 4, delta: -3 }] };
     return json(route, { report: { ...report, id: 100_000 + detail.id, cadence: detail.cadence, payload } });
   });
   await page.goto(`${BASE_URL}/rto-reports.html`);
@@ -393,6 +406,19 @@ async function checkRegistrationPeriodsAndArchive(browser) {
   await page.getByRole("tab", { name: "Monthly" }).click();
   await page.getByRole("heading", { name: "Monthly registrations" }).waitFor();
   assert.match(await page.locator("#rtoReportDetail").innerText(), /1 of 31 days verified/);
+  assert.match(await page.locator("#rtoReportDetail").innerText(), /Official VAHAN · full month/);
+  assert.match(await page.locator("#rtoReportDetail").innerText(), /40.00%/);
+  assert.equal(await page.getByRole("heading", { name: "What drove the EV change?" }).isVisible(), true);
+  assert.match(await page.getByRole("row", { name: /2W.*25.*30/ }).innerText(), /\+5/);
+  const sort = page.getByLabel("Sort monthly reports");
+  const listItems = page.locator("#rtoReportList .rto-report-list-item");
+  assert.equal(await sort.inputValue(), "share");
+  assert.match(await listItems.first().innerText(), /40.00% EV · 40 of 100 registrations/);
+  assert.match(await listItems.last().innerText(), /Unranked/);
+  await sort.selectOption("ev");
+  assert.match(await listItems.first().innerText(), /100 of 1,000 registrations/);
+  await sort.selectOption("total");
+  assert.match(await listItems.first().innerText(), /100 of 1,000 registrations/);
   await page.getByRole("tab", { name: "Daily" }).click();
   assert.equal(await source.isHidden(), true);
   await page.close();
