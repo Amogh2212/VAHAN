@@ -271,6 +271,13 @@ async function main() {
     await page.locator("#rtoReportBatchDate").fill("2026-07-23");
     await page.locator("#rtoReportBatchDate").dispatchEvent("change");
     await page.getByText("Month-to-date snapshot", { exact: true }).waitFor();
+    // Current Daily evidence uses a shorter filter row; its switches still
+    // need the full panel width at a tablet-sized viewport or desktop zoom.
+    for (const width of [900, 690, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await assertTabsContained(page);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "MONTH-TO-DATE SNAPSHOT");
     assert.equal(await page.locator(".rto-report-list-item").count(), 3);
     assert.match(await page.locator(".rto-report-detail").innerText(), /6\/6 verified monthly-registration scopes/i);
@@ -673,10 +680,26 @@ async function assertTabsContained(page) {
     };
     const scopeSelected = rail.querySelector('[data-rto-scope][aria-pressed="true"]');
     const scopeIdle = rail.querySelector('[data-rto-scope][aria-pressed="false"]');
-    return { scopeBottom: scope.bottom, scopeRight: scope.right, cadenceLeft: cadence.left, cadenceTop: cadence.top,
+    const panel = rail.getBoundingClientRect();
+    const tracks = [...rail.querySelectorAll(".rto-report-scope-switch, .rto-report-tabs")];
+    const tracksContained = tracks.every((track) => {
+      const rect = track.getBoundingClientRect();
+      return rect.left >= panel.left && rect.right <= panel.right + 1;
+    });
+    const labelsFit = tracks.every((track) => [...track.querySelectorAll("button")].every((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const fragments = [...range.getClientRects()];
+      const bounds = button.getBoundingClientRect();
+      return fragments.length === 1 && fragments[0].left >= bounds.left - 1 && fragments[0].right <= bounds.right + 1;
+    }));
+    return { tracksContained, labelsFit, viewport: innerWidth,
+      scopeBottom: scope.bottom, scopeRight: scope.right, cadenceLeft: cadence.left, cadenceTop: cadence.top,
       narrow: matchMedia("(max-width: 620px)").matches,
       selectedTone: tone(selected), idleTone: tone(idle), scopeSelectedTone: tone(scopeSelected), scopeIdleTone: tone(scopeIdle) };
   });
+  assert.ok(switches.tracksContained, `both switch tracks must fit in the panel at ${switches.viewport}px`);
+  assert.ok(switches.labelsFit, `switch labels must fit on one line at ${switches.viewport}px`);
   assert.ok(switches.narrow ? switches.scopeBottom <= switches.cadenceTop : switches.scopeRight <= switches.cadenceLeft,
     "scope and cadence should stack on phones and sit side by side otherwise");
   assert.notEqual(switches.selectedTone[0], switches.idleTone[0], "the active date cadence should be visibly distinct");

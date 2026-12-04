@@ -357,7 +357,7 @@ body::before {
 
 .rto-report-toolbar {
   display: grid;
-  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(120px, 150px) max-content;
+  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(120px, 150px) max-content minmax(0, 1fr);
   gap: 14px;
   align-items: end;
   padding: 20px 0;
@@ -365,8 +365,9 @@ body::before {
 
 .rto-report-view-switches {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(235px, 310px) minmax(260px, 345px);
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 720px;
   justify-content: space-between;
   gap: 18px;
   min-width: 0;
@@ -378,10 +379,15 @@ body::before {
 
 .rto-report-scope-control,
 .rto-report-cadence-control {
+  flex: 1 1 255px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.rto-report-cadence-control {
+  flex-basis: 280px;
 }
 
 .rto-report-scope-control legend,
@@ -423,7 +429,7 @@ body::before {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 700;
-  white-space: normal;
+  white-space: nowrap;
   box-shadow: none;
 }
 
@@ -447,7 +453,7 @@ body::before {
 }
 
 .rto-reports-current-evidence .rto-report-toolbar {
-  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px);
+  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(0, 1fr);
 }
 
 .rto-reports-current-evidence .rto-report-status-control {
@@ -1454,7 +1460,7 @@ body::before {
 
 @media (max-width: 1120px) {
   .rto-report-toolbar {
-    grid-template-columns: minmax(160px, 200px) minmax(200px, 260px);
+    grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(0, 1fr);
   }
 
   .rto-report-workspace {
@@ -1468,6 +1474,7 @@ body::before {
 
 @media (max-width: 620px) {
   .rto-report-view-switches {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 11px;
     padding: 11px;
@@ -1490,11 +1497,7 @@ body::before {
   }
 
   .rto-report-scope-switch {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .rto-report-scope-switch button {
-    white-space: normal;
+    grid-template-columns: minmax(0, 1fr) minmax(max-content, 1fr);
   }
 
   .rto-report-tabs {
