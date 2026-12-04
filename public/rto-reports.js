@@ -1503,6 +1503,7 @@ searchInput.addEventListener("input", () => {
   state.searchTimer = setTimeout(loadReports, 220);
 });
 
+const monitoredSection = document.querySelector("#monitoredRtoSection");
 const monitoredSearch = document.querySelector("#monitoredRtoSearch");
 const monitoredMatches = document.querySelector("#monitoredRtoMatches");
 const monitoredMessage = document.querySelector("#monitoredRtoMessage");
@@ -1584,6 +1585,7 @@ async function selectMonitoredReport(id) {
 function selectRtoScope(scope) {
   if (scope === state.scope) return;
   state.scope = scope;
+  monitoredSection.hidden = scope !== "monitored";
   for (const button of document.querySelectorAll("[data-rto-scope]")) {
     const active = button.dataset.rtoScope === scope;
     button.classList.toggle("active", active);

@@ -282,7 +282,11 @@ async function main() {
     });
     await monitoredPage.goto(`${BASE_URL}/rto-reports.html`, { waitUntil: "networkidle" });
     assert.equal(await monitoredPage.locator("#monitoredRtoList").count(), 0);
+    const addPanel = monitoredPage.locator("#monitoredRtoSection");
+    assert.equal(await addPanel.isHidden(), true, "Fixed 100 must not offer add controls");
     await monitoredPage.getByRole("button", { name: "My selected RTOs" }).click();
+    assert.equal(await addPanel.isVisible(), true, "My selected RTOs must offer add controls");
+    assert.equal(await monitoredPage.getByLabel("Search for an RTO", { exact: true }).isEnabled(), true);
     await monitoredPage.locator("[data-monitored-report='77']").click();
     await monitoredPage.locator("#rtoReportDetail").getByText("Verified daily registrations.", { exact: true }).waitFor();
     assert.equal(await monitoredPage.getByRole("heading", { name: "Fuel distribution by vehicle class" }).isVisible(), true);
@@ -294,6 +298,8 @@ async function main() {
     await monitoredPage.getByRole("button", { name: "Remove Pune Central RTO from My selected RTOs" }).click();
     assert.equal(removedPin, true);
     await monitoredPage.getByText("No RTOs selected yet", { exact: false }).waitFor();
+    await monitoredPage.getByRole("button", { name: "Fixed 100", exact: true }).click();
+    assert.equal(await addPanel.isHidden(), true, "Switching back to Fixed 100 hides the add controls");
     await monitoredPage.close();
 
     await page.getByRole("radio", { name: "ICE", exact: true }).click();

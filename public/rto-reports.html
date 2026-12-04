@@ -39,24 +39,13 @@
           <p class="rto-report-readiness-message" id="rtoReportReadinessMessage" hidden></p>
         </section>
 
-        <section class="monitored-rto-section" aria-labelledby="monitoredRtosTitle">
-          <div class="monitored-rto-panel">
-            <h2 id="monitoredRtosTitle">Add an RTO</h2>
-            <p>Save up to 10 RTOs to monitor. View them under My selected RTOs below.</p>
-            <label for="monitoredRtoSearch">Search for an RTO</label>
-            <input id="monitoredRtoSearch" type="search" autocomplete="off" placeholder="Search an RTO or state" />
-            <div id="monitoredRtoMatches" role="listbox"></div>
-            <p id="monitoredRtoMessage" role="status" hidden></p>
-          </div>
-        </section>
-
         <section class="rto-report-toolbar" aria-label="Report controls">
           <div class="rto-report-view-switches">
             <fieldset class="rto-report-scope-control">
               <legend>RTO set</legend>
               <div class="rto-report-scope-switch" role="group" aria-label="Choose RTO set">
                 <button type="button" class="active" aria-pressed="true" data-rto-scope="fixed">Fixed 100</button>
-                <button type="button" aria-pressed="false" data-rto-scope="monitored">My selected RTOs</button>
+                <button type="button" aria-pressed="false" data-rto-scope="monitored" aria-controls="monitoredRtoSection">My selected RTOs</button>
               </div>
             </fieldset>
             <div class="rto-report-cadence-control">
@@ -99,6 +88,17 @@
           <a class="secondary-action rto-report-batch-download" id="rtoReportBatchCsv" href="#" hidden>Download all CSV</a>
         </section>
 
+        <section class="monitored-rto-section" id="monitoredRtoSection" aria-labelledby="monitoredRtosTitle" hidden>
+          <div class="monitored-rto-panel">
+            <h2 id="monitoredRtosTitle">Add an RTO</h2>
+            <p>Save up to 10 RTOs to monitor in your personal list.</p>
+            <label for="monitoredRtoSearch">Search for an RTO</label>
+            <input id="monitoredRtoSearch" type="search" autocomplete="off" placeholder="Search an RTO or state" />
+            <div id="monitoredRtoMatches" role="listbox"></div>
+            <p id="monitoredRtoMessage" role="status" hidden></p>
+          </div>
+        </section>
+
         <section class="rto-report-batch-strip" id="rtoReportBatchStrip" hidden>
           <div><span id="rtoReportCoverageLabel">Available</span><strong id="rtoReportGeneratedCount">0 / 100</strong></div>
           <div><span>Ready</span><strong id="rtoReportReadyCount">0</strong></div>
@@ -138,6 +138,6 @@
       </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/rto-reports.js?v=period-ev-share" defer></script>
+    <script src="/rto-reports.js?v=scope-add-rto" defer></script>
   </body>
 </html>
