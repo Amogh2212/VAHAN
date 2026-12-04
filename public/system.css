@@ -101,10 +101,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}thead{display:table-hea
 #trend{display:block;height:auto;max-height:none;overflow:visible;padding:0}
 .hero-title-row{display:block;flex:1;min-width:0}
 .tracked-shell,.report-shell{display:grid;gap:24px}.tracked-topbar{margin:0}
-.rto-report-tabs{height:auto;min-height:44px;background:var(--bg-surface-2);padding:4px;border:0}
-.rto-report-tab{min-height:36px;height:auto;padding:6px 10px;border:0;background:none;color:var(--text-secondary)}
-.rto-report-tab.active{background:white;color:var(--accent-text)}
-.rto-report-tab:hover{background:var(--info-bg);color:var(--accent-text)}
+.rto-report-tabs,.rto-report-scope-switch{height:auto;min-height:44px;background:var(--bg-surface-2);padding:4px;border:0}
+.rto-report-tab,.rto-report-scope-switch button{min-height:36px;height:auto;padding:6px 10px;border:0;background:none;color:var(--text-secondary)}
+.rto-report-tab.active,.rto-report-scope-switch button.active{background:white;color:var(--accent-text)}
+.rto-report-tab:not(.active):hover,.rto-report-scope-switch button:not(.active):hover{background:var(--info-bg);color:var(--accent-text)}
 .trend-ev{stroke:#137c73}.trend-ice{stroke:#535e8d}
 .rto-report-trend .trend-point-group.ev .trend-point{fill:#137c73}
 .rto-report-trend .trend-point-group.ice .trend-point{fill:#535e8d}

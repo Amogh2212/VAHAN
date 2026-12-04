@@ -20,6 +20,8 @@ const state = {
   trendMode: "date",
   scope: "fixed",
   periodSource: "registrations",
+  selectedDate: "",
+  sortMetric: "share",
   monitoredReports: [],
   monitoredReport: null,
   monitoredRequestId: 0,
@@ -27,13 +29,17 @@ const state = {
 
 const OEM_CATEGORIES = Object.freeze(["2W", "3W", "4W"]);
 
-const batchDateInput = document.querySelector("#rtoReportBatchDate");
+const batchDateButton = document.querySelector("#rtoReportBatchDate");
+const calendar = document.querySelector("#rtoReportCalendar");
+const calendarDays = document.querySelector("#rtoReportCalendarDays");
+let calendarMonth = "";
 const periodStatus = document.querySelector("#rtoReportPeriodStatus");
 const periodLabel = document.querySelector("#rtoReportPeriodLabel");
 const periodHelp = document.querySelector("#rtoReportPeriodHelp");
 const periodSource = document.querySelector("#rtoReportPeriodSource");
 const searchInput = document.querySelector("#rtoReportSearch");
 const statusFilter = document.querySelector("#rtoReportStatusFilter");
+const registrationSort = document.querySelector("#rtoRegistrationSortControl");
 const reportList = document.querySelector("#rtoReportList");
 const reportDetail = document.querySelector("#rtoReportDetail");
 
@@ -82,81 +88,42 @@ async function loadInitialState() {
     state.csrfToken = me.csrfToken ?? null;
     state.batches = batchesBody.batches ?? [];
     state.readiness = readiness;
-    renderReadiness(readiness);
-    selectCadence(state.cadence);
+    renderReadiness();
+    if (location.hash === "#my-rtos" && state.scope !== "monitored") selectRtoScope("monitored");
+    else selectCadence(state.cadence);
   } catch (error) {
     renderError(error.message);
   }
 }
 
-function renderReadiness(readiness) {
+function renderReadiness() {
   document.body.classList.remove("rto-reports-source-error");
-  const readinessPanel = document.querySelector(".rto-report-readiness");
-  const title = document.querySelector("#rtoReportReadinessTitle");
-  const metrics = document.querySelector("#rtoReportReadinessMetrics");
-  const status = document.querySelector("#rtoReportReadinessStatus");
-  const message = document.querySelector("#rtoReportReadinessMessage");
-  readinessPanel?.classList.remove("is-unavailable");
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
     tab.disabled = false;
     tab.removeAttribute("aria-disabled");
   }
-  const complete = readiness.completeRtos ?? 0;
-  const expected = readiness.expectedRtos ?? 100;
-  metrics.innerHTML = `<span><strong>${fmt(complete)}</strong> / ${fmt(expected)} complete</span><span><strong>${fmt(readiness.cohortSize ?? 0)}</strong> frozen members</span>`;
-  if (message) {
-    message.hidden = true;
-    message.textContent = "";
+
+  // Keep the heading tied to the latest collection, not the selected report.
+  const readiness = state.readiness;
+  const run = readiness?.run;
+  const lastFetched = document.querySelector("#rtoReportLastFetched");
+  const coverage = document.querySelector("#rtoReportFetchCoverage");
+  const observedAt = Math.max(...(readiness?.currentCycleEvidence ?? [])
+    .map((entry) => Date.parse(entry.observedAt)).filter(Number.isFinite));
+  const completedAt = Date.parse(run?.completedAt);
+  const fetchTime = Number.isFinite(observedAt) ? observedAt
+    : readiness?.completeRtos > 0 ? completedAt : NaN;
+  if (Number.isFinite(fetchTime)) {
+    const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(fetchTime);
+    lastFetched.textContent = `Last fetched: ${date}`;
+  } else {
+    lastFetched.textContent = run?.snapshotDate
+      ? `Latest snapshot: ${longDate(run.snapshotDate)}`
+      : "No fetch recorded yet";
   }
-  status.className = `status-pill ${readiness.eligible
-    ? "status-ready"
-    : readiness.reason === "cohort_incomplete"
-      ? "status-ready-with-warnings"
-      : "status-needs-review"}`;
-  if (state.cadence === "daily" && readiness.dailyRegistrationEligible !== true) {
-    // Every incomplete RTO is part of the partial-coverage cohort. Some may
-    // have zero verified scopes; those remain explicitly unverified rather
-    // than disappearing from the coverage summary.
-    const partialRtos = (readiness.missingRtos ?? []).filter((entry) => Number(entry.validReports) < 6);
-    const verifiedPartialScopes = partialRtos.reduce((total, entry) => total + Number(entry.validReports ?? 0), 0);
-    const examples = partialRtos.slice(0, 3)
-      .map((entry) => `${entry.rto}: ${fmt(entry.validReports)}/6`)
-      .join("; ");
-    title.textContent = partialRtos.length ? "Daily registrations partially collected" : "Daily registrations unavailable";
-    status.className = "status-pill status-needs-review";
-    status.textContent = partialRtos.length ? "Partial evidence" : "Comparison incomplete";
-    metrics.innerHTML = partialRtos.length
-      ? `<span><strong>${fmt(complete)}</strong> / ${fmt(expected)} RTOs complete</span><span><strong>${fmt(partialRtos.length)}</strong> partial RTOs · ${fmt(verifiedPartialScopes)} verified scopes</span>`
-      : `<span><strong>${fmt(complete)}</strong> / ${fmt(expected)} RTOs with six registration scopes</span><span><strong>${fmt(readiness.comparisonEligibleRtos ?? 0)}</strong> / ${fmt(expected)} comparison-eligible</span>`;
-    if (message) {
-      message.hidden = false;
-      message.textContent = partialRtos.length
-        ? `Verified scopes stay available for review. Incomplete RTOs are excluded from the Daily total. Examples: ${examples}${partialRtos.length > 3 ? "; …" : ""}`
-        : readiness.dailyRegistrationReason || "Consecutive compatible monthly-registration observations are incomplete.";
-    }
-    return;
-  }
-  if (readiness.eligible) {
-    title.textContent = `${readiness.run?.snapshotDate ?? "Current cycle"} ready for reporting`;
-    status.textContent = `${fmt(complete)} / ${fmt(expected)}`;
-    return;
-  }
-  if (readiness.reason === "cohort_incomplete") {
-    title.textContent = `${expected - complete} RTO${expected - complete === 1 ? "" : "s"} remaining`;
-    status.textContent = `${fmt(complete)} available`;
-    if (message) {
-      message.hidden = false;
-      message.textContent = `The source cycle is incomplete. Showing the ${fmt(complete)} completed RTOs below; ${fmt(expected - complete)} unavailable RTOs are marked for review and are not treated as zero.`;
-    }
-    return;
-  }
-  if (readiness.reason === "cohort_size_not_100") {
-    title.textContent = `Frozen cohort has ${readiness.cohortSize ?? 0} RTOs`;
-    status.textContent = "Ineligible";
-    return;
-  }
-  title.textContent = "Awaiting the first frozen top-100 cycle";
-  status.textContent = "No cohort";
+
+  coverage.hidden = !run;
+  coverage.textContent = run ? `${fmt(readiness.completeRtos ?? 0)} of ${fmt(readiness.expectedRtos ?? 100)} RTOs complete` : "";
 }
 
 function activeEvidenceReadiness() {
@@ -168,15 +135,14 @@ function activateEvidence(readiness) {
   state.currentEvidenceMode = true;
   state.batch = null;
   state.reports = readiness.currentCycleEvidence ?? [];
-  state.report = state.reports[0] ?? null;
-  batchDateInput.disabled = false;
-  batchDateInput.value = readiness.run?.snapshotDate ?? "";
+  state.report = orderedRtoReports()[0] ?? null;
+  batchDateButton.disabled = false;
+  setPeriodDate(readiness.run?.snapshotDate);
   statusFilter.disabled = true;
   statusFilter.value = "";
-  if (periodLabel) periodLabel.textContent = "Source evidence date";
-  if (periodHelp) periodHelp.textContent = "Saved month-to-date source evidence; this is not a complete Daily registration report.";
+  if (periodLabel) periodLabel.textContent = "Snapshot date";
+  if (periodHelp) periodHelp.textContent = "Saved month-to-date figures, not a full Daily registration report.";
   updatePeriodStatus(null);
-  periodStatus.textContent = "Source evidence";
   renderBatch();
   renderReportList();
   renderCurrentEvidenceDetail(state.report);
@@ -185,8 +151,7 @@ function activateEvidence(readiness) {
 function selectCadence(cadence) {
   state.cadence = cadence;
   state.evidenceReadiness = null;
-  loadMonitoredRtos();
-  if (state.readiness) renderReadiness(state.readiness);
+  if (state.readiness) renderReadiness();
   ++state.requestId;
   ++state.detailRequestId;
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
@@ -215,6 +180,7 @@ function selectCadence(cadence) {
     state.batch = null;
     state.reports = [];
     state.report = null;
+    setPeriodInputDate(null);
     updatePeriodStatus(null);
     renderBatch();
     renderReportList();
@@ -228,7 +194,7 @@ function selectCadence(cadence) {
   }
   const preferred =
     matching.find((batch) => batch.id === state.batch?.id) ??
-    findBatchForDate(batchDateInput.value, matching) ??
+    findBatchForDate(state.selectedDate, matching) ??
     matching[0];
   setPeriodInputDate(preferred);
   selectBatch(preferred.id);
@@ -252,7 +218,7 @@ async function loadReports() {
     const q = searchInput.value.trim().toLowerCase();
     state.reports = (activeEvidenceReadiness()?.currentCycleEvidence ?? []).filter((entry) => !q || `${entry.state} ${entry.rto}`.toLowerCase().includes(q));
     renderReportList();
-    const selected = state.reports.find((entry) => entry.rto === state.report?.rto && entry.state === state.report?.state) ?? state.reports[0];
+    const selected = state.reports.find((entry) => entry.rto === state.report?.rto && entry.state === state.report?.state) ?? orderedRtoReports()[0];
     state.report = selected ?? null;
     renderCurrentEvidenceDetail(state.report);
     return;
@@ -274,7 +240,7 @@ async function loadReports() {
     renderReportList();
     const stillSelected = state.reports.find((report) => report.id === state.report?.id);
     if (stillSelected) await selectReport(stillSelected.id);
-    else if (state.reports.length) await selectReport(state.reports[0].id);
+    else if (state.reports.length) await selectReport(orderedRtoReports()[0].id);
     else renderEmptyDetail(
       "No reports match these filters",
       "Try a different RTO name or clear the status filter.",
@@ -293,6 +259,7 @@ function renderBatch() {
   document.body.classList.toggle("rto-reports-no-batch", !state.batch && !state.currentEvidenceMode && state.scope !== "monitored");
   document.body.classList.toggle("rto-reports-current-evidence", state.currentEvidenceMode);
   document.body.classList.toggle("rto-reports-monitored-scope", state.scope === "monitored");
+  renderMonitoredAccess();
   if (!state.batch) {
     strip.hidden = true;
     download.hidden = true;
@@ -328,27 +295,27 @@ function updatePeriodSourceControl() {
 }
 
 function renderPeriodPicker(batches) {
-  if (!batchDateInput) return;
-  const dates = batches.flatMap((batch) => [batch.periodStart, batch.periodEnd].filter(Boolean));
-  const evidenceReadiness = activeEvidenceReadiness();
-  const currentEvidenceDate = state.cadence === "daily" && evidenceReadiness?.currentCycleEvidence?.length
-    ? evidenceReadiness?.run?.snapshotDate
-    : null;
-  if (currentEvidenceDate) dates.push(currentEvidenceDate);
-  batchDateInput.disabled = batches.length === 0;
-  batchDateInput.min = dates.length ? dates.reduce((min, date) => date < min ? date : min, dates[0]) : "";
-  batchDateInput.max = dates.length ? dates.reduce((max, date) => date > max ? date : max, dates[0]) : "";
-  batchDateInput.setCustomValidity("");
+  batchDateButton.disabled = !batches.length
+    && !(state.cadence === "daily" && state.readiness?.currentCycleEvidence?.length);
+  setDateMessage();
+}
+
+function setPeriodDate(date = "", batch = null) {
+  state.selectedDate = date;
+  batchDateButton.dataset.date = date;
+  document.querySelector("#rtoReportDateValue").textContent = batch && batch.cadence !== "daily"
+    ? periodOption(batch) : date ? longDate(date) : "Choose date";
 }
 
 function setPeriodInputDate(batch) {
-  if (!batchDateInput) return;
-  if (!batch) {
-    batchDateInput.value = "";
-    return;
-  }
-  batchDateInput.value = batch.periodEnd ?? batch.sourceSnapshotDate ?? batch.periodStart ?? "";
-  batchDateInput.setCustomValidity("");
+  setPeriodDate(batch?.periodEnd ?? batch?.sourceSnapshotDate ?? batch?.periodStart ?? "", batch);
+  setDateMessage();
+}
+
+function setDateMessage(message = "") {
+  const element = document.querySelector("#rtoReportDateMessage");
+  element.textContent = message;
+  element.hidden = !message;
 }
 
 function findBatchForDate(date, batches = batchesForCadence()) {
@@ -362,26 +329,119 @@ function findBatchForDate(date, batches = batchesForCadence()) {
 
 function updatePeriodStatus(batch) {
   if (!periodStatus) return;
+  periodStatus.hidden = state.currentEvidenceMode;
   periodStatus.className = `status-pill ${batch ? statusClass(batch.status) : ""}`;
   periodStatus.textContent = batch ? statusLabel(batch.status) : "No report";
   if (batch && batch.cadence !== "daily" && periodHelp) {
     periodHelp.hidden = false;
     periodHelp.textContent = batch.isRegistrationPeriod
-      ? "Registrations from verified Daily evidence. Choose a report date to change periods."
+      ? "Choose a report date to change periods."
       : "Archived active-stock report. Choose a report date to change periods.";
   }
 }
 
+function shiftCalendarMonth(month, step) {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + step);
+  return date.toISOString().slice(0, 7);
+}
+
+function calendarDateBounds() {
+  const dates = batchesForCadence().flatMap((batch) => [batch.periodStart, batch.periodEnd].filter(Boolean));
+  if (state.cadence === "daily" && state.readiness?.run?.snapshotDate) dates.push(state.readiness.run.snapshotDate);
+  dates.sort();
+  return { earliest: state.cadence === "daily" ? "1900-01-01" : dates[0], latest: dates.at(-1) };
+}
+
+function renderCalendar() {
+  const first = new Date(`${calendarMonth}-01T00:00:00Z`);
+  const blank = (first.getUTCDay() + 6) % 7;
+  const end = new Date(`${shiftCalendarMonth(calendarMonth, 1)}-01T00:00:00Z`);
+  end.setUTCDate(0);
+  const { earliest, latest } = calendarDateBounds();
+  const daily = state.cadence === "daily";
+  const batches = batchesForCadence();
+  document.querySelector("#rtoReportCalendarMonth").textContent = new Intl.DateTimeFormat("en-IN", {
+    month: "long", year: "numeric", timeZone: "UTC",
+  }).format(first);
+  calendar.querySelector('[data-calendar-month="-1"]').disabled = calendarMonth <= earliest?.slice(0, 7);
+  calendar.querySelector('[data-calendar-month="1"]').disabled = calendarMonth >= latest?.slice(0, 7);
+  document.querySelector("#rtoReportCalendarHelp").textContent = daily
+    ? "Choose a date to see whether a Daily report or saved evidence is available."
+    : `Choose a day in an available ${state.cadence === "weekly" ? "week" : "month"}.`;
+  calendarDays.replaceChildren(...Array.from({ length: blank }, () => document.createElement("span")));
+  for (let day = 1; day <= end.getUTCDate(); day++) {
+    const date = `${calendarMonth}-${String(day).padStart(2, "0")}`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.calendarDate = date;
+    button.textContent = day;
+    button.setAttribute("aria-label", longDate(date));
+    if (date === state.selectedDate) button.setAttribute("aria-current", "date");
+    button.disabled = date < earliest || date > latest || (!daily && !findBatchForDate(date, batches));
+    calendarDays.append(button);
+  }
+}
+
 function openDatePicker() {
-  if (!batchDateInput || batchDateInput.disabled) return;
-  batchDateInput.focus({ preventScroll: true });
-  if (typeof batchDateInput.showPicker !== "function") return;
-  try {
-    batchDateInput.showPicker();
-  } catch {}
+  if (batchDateButton.disabled || calendar.open) return;
+  const date = state.selectedDate || calendarDateBounds().latest;
+  if (!date) return;
+  calendarMonth = date.slice(0, 7);
+  renderCalendar();
+  calendar.showModal();
+  (calendarDays.querySelector('[aria-current="date"]:not(:disabled)') ?? calendarDays.querySelector("button:not(:disabled)"))?.focus();
+}
+
+function registrationSortActive() {
+  if (state.scope !== "fixed") return false;
+  if (state.cadence === "daily") return state.currentEvidenceMode || state.batch?.cadence === "daily";
+  return state.batch?.cadence === state.cadence && state.batch.isRegistrationPeriod === true;
+}
+
+function registrationShareMetrics(ev, ice) {
+  if (!Number.isSafeInteger(ev) || !Number.isSafeInteger(ice) || ev < 0 || ice < 0 || !Number.isSafeInteger(ev + ice)) {
+    return { ev: null, total: null, share: null };
+  }
+  const total = ev + ice;
+  return { ev, total, share: total > 0 ? ev / total * 100 : null };
+}
+
+function registrationSortMetrics(report) {
+  if (state.currentEvidenceMode) {
+    const daily = report.daily;
+    if (daily?.status !== "available" || daily.total !== daily.ev + daily.ice) return registrationShareMetrics();
+    return registrationShareMetrics(daily.ev, daily.ice);
+  }
+  if (state.cadence === "weekly") {
+    const coverage = report.source?.coverage;
+    if (!coverage || coverage.expectedDays !== 7 || coverage.verifiedDays !== 7) return registrationShareMetrics();
+  }
+  return registrationShareMetrics(report.periodEv, report.periodIce);
+}
+
+function orderedRtoReports() {
+  if (!registrationSortActive()) return state.reports;
+  const field = state.sortMetric;
+  return [...state.reports].sort((a, b) => {
+    const av = registrationSortMetrics(a);
+    const bv = registrationSortMetrics(b);
+    return (bv[field] ?? -1) - (av[field] ?? -1)
+      || ((bv.total ?? -1) - (av.total ?? -1))
+      || (a.selectionRank ?? 0) - (b.selectionRank ?? 0)
+      || a.state.localeCompare(b.state) || a.rto.localeCompare(b.rto);
+  });
+}
+
+function registrationSortRank(report, index, fallback = "--") {
+  if (registrationSortActive() && state.sortMetric === "share" && registrationSortMetrics(report).share !== null) {
+    return `<span class="rto-report-rank" title="EV-share position in the shown list">#${index + 1}</span>`;
+  }
+  return `<span class="rto-report-rank">${escapeHtml(fallback)}</span>`;
 }
 
 function renderReportList() {
+  registrationSort.hidden = !registrationSortActive();
   if (state.scope === "monitored") {
     document.querySelector("#rtoReportListTitle").textContent = "My selected RTOs";
     const q = searchInput.value.trim().toLowerCase();
@@ -423,10 +483,10 @@ function renderReportList() {
   if (state.currentEvidenceMode) {
     document.querySelector("#rtoReportListTitle").textContent = "Current RTO evidence";
     document.querySelector("#rtoReportListMeta").textContent = `${fmt(state.reports.length)} shown | month-to-date source evidence`;
-    reportList.innerHTML = state.reports.map((entry) => `
+    reportList.innerHTML = orderedRtoReports().map((entry, index) => `
       <button type="button" class="rto-report-list-item${entry.rto === state.report?.rto && entry.state === state.report?.state ? " active" : ""}" data-current-rto="${escapeHtml(entry.rto)}" data-current-state="${escapeHtml(entry.state)}">
-        <span class="rto-report-rank">${fmt(entry.verifiedScopes)}/6</span>
-        <span class="rto-report-list-copy"><strong>${escapeHtml(entry.rto)}</strong><small>${escapeHtml(entry.state)} | MTD ${fmt(entry.totalMonthToDate)}</small></span>
+        ${registrationSortRank(entry, index, `${fmt(entry.verifiedScopes)}/6`)}
+        <span class="rto-report-list-copy"><strong>${escapeHtml(entry.rto)}</strong><small>${escapeHtml(entry.state)} | ${escapeHtml(reportEvLabel(entry))} | MTD ${fmt(entry.totalMonthToDate)}</small></span>
         <span class="rto-report-list-status ${entry.verifiedScopes === 6 ? "status-ready" : "status-needs-review"}">${entry.verifiedScopes === 6 ? "Verified" : "Partial"}</span>
       </button>
     `).join("") || `<p class="result-empty">No RTO evidence matches this search.</p>`;
@@ -449,9 +509,9 @@ function renderReportList() {
     reportList.innerHTML = `<p class="result-empty">No RTO reports match the current filters.</p>`;
     return;
   }
-  reportList.innerHTML = state.reports.map((report) => `
+  reportList.innerHTML = orderedRtoReports().map((report, index) => `
     <button type="button" class="rto-report-list-item${report.id === state.report?.id ? " active" : ""}" data-report-id="${report.id}">
-      <span class="rto-report-rank">${report.cohortRank ? `#${report.cohortRank}` : "--"}</span>
+      ${registrationSortRank(report, index, !registrationSortActive() && report.cohortRank ? `#${report.cohortRank}` : "--")}
       <span class="rto-report-list-copy">
         <strong>${escapeHtml(report.rto)}</strong>
         <small>${escapeHtml(report.state)} | ${escapeHtml(reportEvLabel(report))}</small>
@@ -658,8 +718,20 @@ function renderReportDetail(report) {
 function renderPeriodRegistrationDetail(report) {
   const { period, coverage, metrics, trend, quality, cadence } = report.payload;
   const complete = coverage.verifiedDays === coverage.expectedDays;
-  const values = complete ? metrics.period : metrics.subtotal;
-  const label = complete ? "Full period" : "Verified subtotal";
+  const official = cadence === "monthly" && report.payload.source?.fullMonthSource === "official_vahan";
+  const values = official || complete ? metrics.period : metrics.subtotal;
+  const label = official || complete ? "" : "Verified days only";
+  const totalSource = official ? "Source: VAHAN monthly total" : "Source: Verified VAHAN daily records";
+  const observedAt = report.payload.source?.fullMonthObservedAt;
+  const checked = Number.isFinite(Date.parse(observedAt))
+    ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(observedAt))
+    : null;
+  const sourceDetails = official
+    ? `Full-month VAHAN Public Dashboard total for active two-, three- and four-wheelers. ${checked ? `Checked ${checked} (IST). ` : ""}Daily coverage is shown separately below.`
+    : complete
+      ? "Sum of the verified daily records for the full period."
+      : "Subtotal from verified days only. Missing days are not counted as zero.";
+  const periodShare = official || complete ? registrationShareMetrics(metrics.period?.ev, metrics.period?.ice).share : null;
   const apiBase = report.monitored ? "/api/rto-reports/monitored" : "/api/rto-reports";
   reportDetail.innerHTML = `
     <header class="rto-report-detail-head">
@@ -672,15 +744,17 @@ function renderPeriodRegistrationDetail(report) {
       </div>
     </header>
     <section class="rto-report-metrics" aria-label="Headline metrics">
+      ${metricBlock(official || complete ? "Total registrations" : "Registration subtotal", values.total, totalSource, sourceDetails)}
       ${metricBlock("EV registrations", values.ev, label)}
       ${metricBlock("ICE registrations", values.ice, label)}
-      ${metricBlock("Total registrations", values.total, label)}
-      ${metricBlock("Coverage", `${coverage.verifiedDays} / ${coverage.expectedDays}`, "Verified days")}
+      ${metricBlock(cadence === "monthly" ? "Full-month EV share" : "Full-week EV share",
+        periodShare === null ? "Unavailable" : `${periodShare.toFixed(2)}%`, "Active 2W, 3W and 4W")}
     </section>
     ${quality.warnings.map((warning) => `<p class="rto-report-quality">${escapeHtml(warning)}</p>`).join("")}
+    ${cadence === "monthly" ? renderMonthlyEvChange(report.payload.evCategoryChange) : ""}
     <section class="rto-report-evidence">
       <div class="rto-report-section-head"><div><h3>${escapeHtml(cadence === "weekly" ? "Weekly registrations" : "Monthly registrations")}</h3>
-      <span>Verified Daily VAHAN counts by calendar date (IST)</span></div></div>
+      <span>${fmt(coverage.verifiedDays)} of ${fmt(coverage.expectedDays)} days verified · Calendar dates in IST</span></div></div>
       <div class="rto-report-table-wrap"><table class="rto-report-table">
         <thead><tr><th>Date</th><th>EV</th><th>ICE</th><th>Total</th><th>Evidence</th></tr></thead>
         <tbody>${trend.map((point) => `<tr><th scope="row">${escapeHtml(longDate(point.date))}</th>
@@ -689,6 +763,19 @@ function renderPeriodRegistrationDetail(report) {
         </tr>`).join("")}</tbody>
       </table></div>
     </section>`;
+}
+
+function renderMonthlyEvChange(change) {
+  return `<section class="rto-report-evidence">
+    <div class="rto-report-section-head"><h3>What drove the EV change?</h3></div>
+    ${change ? `<p>EV registrations by vehicle category versus ${escapeHtml(change.priorMonth)}.</p>
+      <div class="rto-report-table-wrap"><table class="rto-report-table">
+        <thead><tr><th>Vehicle type</th><th>Previous month</th><th>This month</th><th>Change</th></tr></thead>
+        <tbody>${change.categories.map((row) => `<tr><th scope="row">${escapeHtml(row.category)}</th>
+          <td>${fmt(row.prior)}</td><td>${fmt(row.current)}</td><td>${signed(row.delta)}</td></tr>`).join("")}</tbody>
+      </table></div>`
+    : "<p>Available when both months have matching, verified VAHAN figures.</p>"}
+  </section>`;
 }
 
 function renderFactorContextAvailability(context = {}) {
@@ -830,9 +917,10 @@ function safeHttpUrl(value) {
   }
 }
 
-function metricBlock(label, value, comparison) {
+function metricBlock(label, value, comparison, sourceDetails) {
   const display = typeof value === "string" ? value : fmt(value);
-  return `<article><span>${escapeHtml(label)}</span><strong>${escapeHtml(display)}</strong><small>${escapeHtml(comparison ?? "")}</small></article>`;
+  return `<article><span>${escapeHtml(label)}</span><strong>${escapeHtml(display)}</strong><small>${escapeHtml(comparison ?? "")}</small>
+    ${sourceDetails ? `<details class="rto-report-total-source"><summary>View source details</summary><p>${escapeHtml(sourceDetails)}</p></details>` : ""}</article>`;
 }
 
 function sourceEvidenceMetricBlock(label, total, daily, comparison = "Current cycle") {
@@ -875,17 +963,18 @@ function renderCurrentEvidenceDetail(entry) {
     ? "Refresh failed; showing saved evidence."
     : ["queued", "retrying", "running"].includes(entry.refreshStatus) ? "Refresh in progress; showing saved evidence." : "";
   reportDetail.innerHTML = `
-    <header class="rto-report-detail-head"><div><span class="panel-kicker">Source evidence · ${escapeHtml(date)}</span><h2>${escapeHtml(entry.rto)}</h2><p>${escapeHtml(entry.state)} · ${fmt(entry.verifiedScopes)}/6 verified monthly-registration scopes. These are month-to-date source totals for the selected categories.</p><p>Fetched: ${escapeHtml(fetchedAt)} · Saved observation; source refresh time unconfirmed.</p></div><span class="status-pill ${complete ? "status-ready" : "status-needs-review"}">${complete ? "Six scopes collected" : "Partial evidence"}</span></header>
+    <header class="rto-report-detail-head"><div><span class="panel-kicker">Source evidence · ${escapeHtml(date)}</span><h2>${escapeHtml(entry.rto)}</h2></div><span class="status-pill ${complete ? "status-ready" : "status-needs-review"}">${complete ? "Six scopes collected" : "Partial evidence"}</span></header>
     ${entry.summary ?? entry.payload?.summary ? `<p>${escapeHtml(entry.summary ?? entry.payload.summary)}</p>` : ""}
     ${entry.id ? `<div class="rto-report-detail-actions"><a class="secondary-action" href="${entry.reportApiBase}/csv">CSV</a><a class="secondary-action" href="${entry.reportApiBase}/pdf">PDF</a></div>` : ""}
     ${refreshNote ? `<p class="result-empty" role="status">${escapeHtml(refreshNote)}</p>` : ""}
     <section class="rto-report-metrics" aria-label="Month-to-date source totals">
       ${sourceEvidenceMetricBlock("EV registrations", entry.evMonthToDate, { value: daily.ev, status: daily.status })}
       ${sourceEvidenceMetricBlock("ICE registrations", entry.iceMonthToDate, { value: daily.ice, status: daily.status })}
-      ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "EV + ICE combined" : "Partial source coverage")}
-      ${metricBlock("Daily total", dailyAvailable ? signed(daily.total) : "Unavailable", dailyAvailable ? `${date} · verified previous-day match` : daily.reason ?? "Daily comparison unavailable")}
+      ${metricBlock("Total registrations", entry.totalMonthToDate, complete ? "Source: VAHAN month-to-date snapshot" : "Source: VAHAN snapshot · partial coverage",
+        `${entry.state} · ${fmt(entry.verifiedScopes)}/6 verified monthly-registration scopes. Fetched: ${fetchedAt}. VAHAN refresh time unconfirmed.`)}
+      ${metricBlock("Daily total", dailyAvailable ? signed(daily.total) : "Unavailable", dailyAvailable ? (daily.status === "correction" ? "Source correction · verified vs. previous day" : "Verified vs. previous day") : daily.reason ?? "Daily comparison unavailable")}
     </section>
-    <section class="rto-report-quality"><strong>${dailyAvailable ? "Individual Daily value verified" : "Daily value unavailable"}</strong><p>${dailyAvailable ? "EV, ICE, and total Daily changes use this RTO’s six current and previous-day registration scopes." : escapeHtml(daily.reason ?? "The matching source observations could not verify a Daily change.")}</p></section>
+    ${dailyAvailable ? "" : `<section class="rto-report-quality"><strong>Daily value unavailable</strong><p>${escapeHtml(daily.reason ?? "The matching source observations could not verify a Daily change.")}</p></section>`}
     <section class="rto-report-evidence rto-annual-oem" id="rtoTopMakers"></section>
     ${renderCurrentFuelDistribution(entry)}
     <section class="rto-report-evidence">
@@ -971,7 +1060,7 @@ function renderDailyOemPanel(host, data, params) {
     ${controls(OEM_CATEGORIES, state.oemCategory, "category", "OEM vehicle category")}</div>
     <div class="rto-annual-oem-result" aria-live="polite" aria-busy="${!data}">
       <h4>${state.oemFuel} · ${state.oemCategory}</h4>
-      ${makers.length ? `<p class="rto-annual-oem-note">OEM counts fetched (IST): ${escapeHtml(oemObservationTime(makers.map(m=>m.observedAt).filter(Boolean).sort().at(-1)))}. See the registration total's fetch time above when comparing changes.</p>` : ""}
+      ${makers.length ? `<p class="rto-annual-oem-note">OEM counts fetched (IST): ${escapeHtml(oemObservationTime(makers.map(m=>m.observedAt).filter(Boolean).sort().at(-1)))}. Compare with the registration fetch time in the report, when available.</p>` : ""}
       ${segment?.refresh?.status === 'failed' ? `<p class="rto-annual-oem-note">Refresh failed at ${escapeHtml(oemObservationTime(segment.refresh.attemptedAt))}; showing saved counts. ${escapeHtml(segment.refresh.reason ?? '')}</p>` : ""}
       ${!data ? `<p>Loading saved daily OEM evidence…</p>` : !makers.length
         ? `<p class="result-empty"><strong>${segment?.explicitZero ? `No OEMs selected in ${escapeHtml(selectionYear)}` : "Daily comparison unavailable"}</strong> · ${escapeHtml(segment?.reason ?? data.error ?? (segment?.explicitZero ? `The source confirmed zero registrations for this scope in ${selectionYear}.` : "No saved OEM baseline for this selection."))}</p>`
@@ -1099,14 +1188,23 @@ function renderCurrentFuelDistribution(entry) {
 }
 
 function reportEvLabel(report) {
-  if (state.cadence === "daily") {
-    return Number.isFinite(report.periodEv) ? `Daily EV ${signed(report.periodEv)}` : "Daily registrations unavailable";
-  }
-  if (report.source?.coverage) {
-    const { verifiedDays, expectedDays } = report.source.coverage;
-    return Number.isFinite(report.periodEv)
-      ? `EV registrations ${fmt(report.periodEv)} | ${verifiedDays}/${expectedDays} days`
-      : `${verifiedDays}/${expectedDays} verified days`;
+  if (registrationSortActive()) {
+    const metrics = registrationSortMetrics(report);
+    const coverage = report.source?.coverage;
+    const cadence = state.cadence;
+    const days = coverage ? ` | ${coverage.verifiedDays}/${coverage.expectedDays} days verified` : "";
+    const period = cadence === "daily" ? "daily" : cadence === "weekly" ? "full-week" : "full-month";
+    if (metrics.share === null) {
+      if (metrics.total === 0) return `Unranked · 0 registrations${days}`;
+      const ev = state.currentEvidenceMode ? report.daily?.ev : report.periodEv;
+      const ice = state.currentEvidenceMode ? report.daily?.ice : report.periodIce;
+      if (ev < 0 || ice < 0) return `Unranked · source correction${days}`;
+      return `Unranked · ${period} total unavailable${days}`;
+    }
+    if (cadence === "daily") {
+      return `${metrics.share.toFixed(2)}% EV · Daily EV ${signed(metrics.ev)} of ${fmt(metrics.total)} registrations`;
+    }
+    return `${metrics.share.toFixed(2)}% EV · ${fmt(metrics.ev)} of ${fmt(metrics.total)} registrations${days}`;
   }
   return `EV stock ${fmt(report.mtdEv)}`;
 }
@@ -1271,13 +1369,9 @@ function renderEmptyDetail(
 function renderError(message) {
   console.error("RTO report source request failed.", message);
   document.body.classList.add("rto-reports-no-batch", "rto-reports-source-error");
-  const readiness = document.querySelector(".rto-report-readiness");
-  readiness?.classList.add("is-unavailable");
-  document.querySelector("#rtoReportReadinessTitle").textContent = "Report source unavailable";
-  document.querySelector("#rtoReportReadinessMetrics").innerHTML = "<span>No report data loaded</span>";
-  const readinessStatus = document.querySelector("#rtoReportReadinessStatus");
-  readinessStatus.textContent = "Unavailable";
-  readinessStatus.className = "status-pill tracked-run-failed";
+  registrationSort.hidden = true;
+  document.querySelector("#rtoReportLastFetched").textContent = "Fetch status unavailable";
+  document.querySelector("#rtoReportFetchCoverage").hidden = true;
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
     tab.disabled = true;
     tab.setAttribute("aria-disabled", "true");
@@ -1368,33 +1462,51 @@ periodSource.addEventListener("change", () => {
   state.periodSource = periodSource.value;
   selectCadence(state.cadence);
 });
-batchDateInput?.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0) return;
-  event.preventDefault();
-  openDatePicker();
+batchDateButton.addEventListener("click", openDatePicker);
+calendar.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button || button.disabled) return;
+  if (button.id === "rtoReportCalendarClose") return calendar.close();
+  if (button.dataset.calendarMonth) {
+    calendarMonth = shiftCalendarMonth(calendarMonth, Number(button.dataset.calendarMonth));
+    renderCalendar();
+    if (button.disabled) (calendarDays.querySelector("button:not(:disabled)") ?? calendar.querySelector("#rtoReportCalendarClose")).focus();
+  }
+  if (button.dataset.calendarDate) {
+    calendar.close();
+    choosePeriodDate(button.dataset.calendarDate);
+  }
 });
-batchDateInput?.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" && event.key !== " ") return;
+calendarDays.addEventListener("keydown", (event) => {
+  const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  if (!(event.key in steps) || !event.target.dataset.calendarDate) return;
   event.preventDefault();
-  openDatePicker();
+  const days = [...calendarDays.querySelectorAll("button")];
+  const step = steps[event.key];
+  for (let index = days.indexOf(event.target) + step; index >= 0 && index < days.length; index += step) {
+    if (!days[index].disabled) {
+      days[index].focus();
+      break;
+    }
+  }
 });
-batchDateInput?.addEventListener("change", () => {
+
+function choosePeriodDate(date) {
+  setDateMessage();
   const currentEvidenceDate = state.cadence === "daily" && state.readiness?.currentCycleEvidence?.length
     ? state.readiness?.run?.snapshotDate
     : null;
-  if (batchDateInput.value === currentEvidenceDate) {
+  if (date === currentEvidenceDate) {
     selectCadence("daily");
     return;
   }
-  const batch = findBatchForDate(batchDateInput.value);
+  const batch = findBatchForDate(date);
   if (!batch) {
-    if (state.cadence === "daily" && batchDateInput.value) {
-      loadHistoricalEvidence(batchDateInput.value);
+    if (state.cadence === "daily" && date) {
+      loadHistoricalEvidence(date);
       return;
     }
-    batchDateInput.setCustomValidity(`No ${state.cadence} RTO report exists for this date.`);
-    batchDateInput.reportValidity();
-    setPeriodInputDate(state.batch);
+    setDateMessage(`No ${state.cadence} RTO report exists for this date.`);
     return;
   }
   state.currentEvidenceMode = false;
@@ -1402,30 +1514,43 @@ batchDateInput?.addEventListener("change", () => {
   statusFilter.disabled = false;
   if (periodLabel) periodLabel.textContent = "Report period";
   if (periodHelp) periodHelp.textContent = "Select a generated report period.";
-  if (state.readiness) renderReadiness(state.readiness);
+  if (state.readiness) renderReadiness();
   selectBatch(batch.id);
-});
+}
 
 async function loadHistoricalEvidence(date) {
   const requestId = ++state.requestId;
   try {
     const readiness = await apiJson(`/api/rto-reports/evidence?date=${encodeURIComponent(date)}`);
     if (requestId !== state.requestId || state.cadence !== "daily") return;
-    renderReadiness(readiness);
+    renderReadiness();
     activateEvidence(readiness);
   } catch (error) {
     if (requestId !== state.requestId) return;
-    batchDateInput.setCustomValidity(error.message);
-    batchDateInput.reportValidity();
-    batchDateInput.value = activeEvidenceReadiness()?.run?.snapshotDate ?? "";
+    setDateMessage(error.message);
   }
 }
 statusFilter.addEventListener("change", loadReports);
+registrationSort.addEventListener("click", (event) => {
+  const metric = event.target.closest("button[data-rto-rank]")?.dataset.rtoRank;
+  if (!metric || !registrationSortActive()) return;
+  state.sortMetric = metric;
+  for (const button of registrationSort.querySelectorAll("button[data-rto-rank]")) {
+    const active = button.dataset.rtoRank === metric;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  renderReportList();
+});
 searchInput.addEventListener("input", () => {
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(loadReports, 220);
 });
 
+const monitoredSection = document.querySelector("#monitoredRtoSection");
+const monitoredSignIn = document.querySelector("#monitoredRtoSignIn");
+const reportWorkspace = document.querySelector("#rtoReportWorkspace");
+const reportSearchControl = searchInput.closest("label");
 const monitoredSearch = document.querySelector("#monitoredRtoSearch");
 const monitoredMatches = document.querySelector("#monitoredRtoMatches");
 const monitoredMessage = document.querySelector("#monitoredRtoMessage");
@@ -1436,14 +1561,15 @@ function showMonitoredMessage(message) {
   monitoredMessage.hidden = !message;
 }
 
-async function loadMonitoredRtos() {
-  monitoredSearch.disabled = !state.currentUser;
-  if (!state.currentUser) {
-    monitoredMessage.hidden = false;
-    monitoredMessage.innerHTML = 'Sign in to save RTOs. <a href="/auth/google?returnTo=/rto-reports.html">Sign in</a>';
-  } else if (monitoredMessage.querySelector("a")) {
-    showMonitoredMessage("");
-  }
+function renderMonitoredAccess() {
+  const personal = state.scope === "monitored";
+  const canManage = personal && Boolean(state.currentUser);
+  const needsSignIn = personal && !canManage;
+  monitoredSection.hidden = !canManage;
+  monitoredSearch.disabled = !canManage;
+  monitoredSignIn.hidden = !needsSignIn;
+  reportWorkspace.hidden = needsSignIn;
+  reportSearchControl.hidden = needsSignIn;
 }
 
 async function loadSelectedRtoReports() {
@@ -1458,20 +1584,18 @@ async function loadSelectedRtoReports() {
   state.monitoredReport = null;
   state.monitoredReports = [];
   statusFilter.disabled = true;
-  batchDateInput.disabled = true;
-  batchDateInput.value = "";
+  batchDateButton.disabled = true;
+  setPeriodDate();
+  setDateMessage();
+  registrationSort.hidden = true;
   if (periodLabel) periodLabel.textContent = "Report period";
   if (periodHelp) periodHelp.textContent = "Latest saved report for each selected RTO.";
   periodStatus.textContent = "Latest available";
   document.querySelector("#rtoReportBatchStrip").hidden = true;
   document.querySelector("#rtoReportBatchCsv").hidden = true;
   renderBatch();
+  if (!state.currentUser) return;
   reportList.innerHTML = '<p class="result-empty">Loading your selected RTOs.</p>';
-  if (!state.currentUser) {
-    renderReportList();
-    renderEmptyDetail("Sign in to view selected RTO reports", "Your saved RTOs and their reports appear here after sign-in.");
-    return;
-  }
   try {
     const body = await apiJson(`/api/rto-reports/monitored?cadence=${encodeURIComponent(state.cadence)}`);
     if (requestId !== state.monitoredRequestId || state.scope !== "monitored") return;
@@ -1536,6 +1660,7 @@ for (const button of document.querySelectorAll("[data-rto-scope]")) {
 monitoredSearch?.addEventListener("input", () => {
   clearTimeout(monitoredSearchTimer);
   monitoredSearchTimer = setTimeout(async () => {
+    if (state.scope !== "monitored" || !state.currentUser) return;
     const query = monitoredSearch.value.trim();
     if (query.length < 2) { monitoredMatches.innerHTML = ""; return; }
     try {

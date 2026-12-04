@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Daily, weekly, and monthly registration reports for the fixed 100-RTO cohort and your selected RTOs." />
     <title>VAHAN RTO Reports</title>
-    <link rel="stylesheet" href="/styles.css?v=20260930-rto-add-v1" />
+    <link rel="stylesheet" href="/styles.css?v=rto-report-controls" />
 
-  <link rel="stylesheet" href="/atlas.css?v=20260927-rto-report-scope-v1" />
+  <link rel="stylesheet" href="/atlas.css?v=rto-detail-spacing" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
 </head>
   <body class="atlas-page tracked-page rto-reports-page rto-reports-no-batch" data-atlas-route="rto-reports">
@@ -17,51 +17,43 @@
 
       <main class="shell tracked-shell rto-report-shell" id="mainContent" tabindex="-1">
         <section class="tracked-topbar">
-          <div class="hero-title-row">
-
+          <div class="rto-report-title-row">
             <div>
               <p class="eyebrow" id="rtoReportScopeLabel">Fixed 100-RTO cohort</p>
               <h1>RTO reports</h1>
               <p class="compare-empty" id="rtoReportSubtitle">Daily, weekly, and monthly reports for each frozen cohort member.</p>
             </div>
-          </div>
-        </section>
-
-        <section class="rto-report-readiness" aria-labelledby="rtoReportReadinessTitle">
-          <div>
-            <span class="panel-kicker">Collection gate</span>
-            <strong id="rtoReportReadinessTitle">Checking top-100 readiness</strong>
-          </div>
-          <div class="rto-report-readiness-metrics" id="rtoReportReadinessMetrics">
-            <span>Checking source coverage</span>
-          </div>
-          <span class="status-pill" id="rtoReportReadinessStatus">Checking</span>
-          <p class="rto-report-readiness-message" id="rtoReportReadinessMessage" hidden></p>
-        </section>
-
-        <section class="monitored-rto-section" aria-labelledby="monitoredRtosTitle">
-          <div class="monitored-rto-panel">
-            <h2 id="monitoredRtosTitle">Add an RTO</h2>
-            <p>Save up to 10 RTOs to monitor. View them under My selected RTOs below.</p>
-            <label for="monitoredRtoSearch">Search for an RTO</label>
-            <input id="monitoredRtoSearch" type="search" autocomplete="off" placeholder="Search an RTO or state" />
-            <div id="monitoredRtoMatches" role="listbox"></div>
-            <p id="monitoredRtoMessage" role="status" hidden></p>
+            <div class="rto-report-fetch-summary" id="rtoReportFetchSummary" aria-live="polite">
+              <span id="rtoReportLastFetched">Checking last fetch…</span>
+              <span id="rtoReportFetchCoverage" hidden></span>
+            </div>
           </div>
         </section>
 
         <section class="rto-report-toolbar" aria-label="Report controls">
-          <fieldset class="rto-report-scope-control">
-            <legend>RTO set</legend>
-            <div class="rto-report-scope-switch" role="group" aria-label="Choose RTO set">
-              <button type="button" class="active" aria-pressed="true" data-rto-scope="fixed">Fixed 100</button>
-              <button type="button" aria-pressed="false" data-rto-scope="monitored">My selected RTOs</button>
+          <div class="rto-report-view-switches">
+            <div class="rto-report-scope-control">
+              <span class="rto-report-switch-label" aria-hidden="true">RTO set</span>
+              <div class="rto-report-scope-switch" role="group" aria-label="Choose RTO set">
+                <button type="button" class="active" aria-pressed="true" data-rto-scope="fixed">Fixed 100</button>
+                <button type="button" aria-pressed="false" data-rto-scope="monitored" aria-controls="monitoredRtoSignIn monitoredRtoSection rtoReportWorkspace">My selected RTOs</button>
+              </div>
             </div>
-          </fieldset>
-          <div class="rto-report-tabs" role="tablist" aria-label="Report cadence">
-            <button type="button" class="rto-report-tab active" role="tab" aria-selected="true" data-cadence="daily">Daily</button>
-            <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="weekly">Weekly</button>
-            <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="monthly">Monthly</button>
+            <div class="rto-report-rank-control" id="rtoRegistrationSortControl" hidden>
+              <span class="rto-report-switch-label" aria-hidden="true">Rank by</span>
+              <div class="rto-report-scope-switch" role="group" aria-label="Rank RTOs by">
+                <button type="button" class="active" aria-pressed="true" data-rto-rank="share">EV share</button>
+                <button type="button" aria-pressed="false" data-rto-rank="ev">EV registrations</button>
+              </div>
+            </div>
+            <div class="rto-report-cadence-control">
+              <span class="rto-report-switch-label" aria-hidden="true">View by</span>
+              <div class="rto-report-tabs" role="tablist" aria-label="Report cadence">
+                <button type="button" class="rto-report-tab active" role="tab" aria-selected="true" data-cadence="daily">Daily</button>
+                <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="weekly">Weekly</button>
+                <button type="button" class="rto-report-tab" role="tab" aria-selected="false" data-cadence="monthly">Monthly</button>
+              </div>
+            </div>
           </div>
           <div class="rto-report-control rto-report-period-control">
             <label class="rto-report-control" hidden>
@@ -72,15 +64,16 @@
               </select>
             </label>
             <span id="rtoReportPeriodLabel">Period</span>
-            <div class="rto-report-period-picker">
-              <input id="rtoReportBatchDate" type="date" aria-label="Report period date" />
-              <span class="status-pill" id="rtoReportPeriodStatus">No report</span>
-            </div>
-            <small id="rtoReportPeriodHelp" hidden></small>
+            <button class="rto-report-date-trigger" id="rtoReportBatchDate" type="button" aria-haspopup="dialog"
+              aria-controls="rtoReportCalendar" aria-labelledby="rtoReportPeriodLabel rtoReportDateValue" disabled>
+              <span id="rtoReportDateValue">Choose date</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            </button>
+            <small id="rtoReportDateMessage" role="status" hidden></small>
           </div>
           <label class="rto-report-control rto-report-search-control">
-            <span>RTO</span>
-            <input id="rtoReportSearch" type="search" placeholder="Search RTO or state" autocomplete="off" />
+            <span>Search RTO</span>
+            <input id="rtoReportSearch" type="search" placeholder="RTO name or state" autocomplete="off" />
           </label>
           <label class="rto-report-control rto-report-status-control">
             <span>Status</span>
@@ -92,6 +85,29 @@
             </select>
           </label>
           <a class="secondary-action rto-report-batch-download" id="rtoReportBatchCsv" href="#" hidden>Download all CSV</a>
+          <div class="rto-report-period-context">
+            <span class="status-pill" id="rtoReportPeriodStatus">No report</span>
+            <small id="rtoReportPeriodHelp" hidden></small>
+          </div>
+        </section>
+
+        <section class="monitored-rto-section" id="monitoredRtoSignIn" aria-labelledby="monitoredRtoSignInTitle" hidden>
+          <div class="monitored-rto-panel">
+            <h2 id="monitoredRtoSignInTitle">Sign in to manage your RTOs</h2>
+            <p>Sign in to add RTOs and see your saved list.</p>
+            <div><a class="secondary-action" href="/auth/google?returnTo=%2Frto-reports.html%23my-rtos">Sign in</a></div>
+          </div>
+        </section>
+
+        <section class="monitored-rto-section" id="monitoredRtoSection" aria-labelledby="monitoredRtosTitle" hidden>
+          <div class="monitored-rto-panel">
+            <h2 id="monitoredRtosTitle">Add an RTO</h2>
+            <p>Save up to 10 RTOs to monitor in your personal list.</p>
+            <label for="monitoredRtoSearch">Search for an RTO</label>
+            <input id="monitoredRtoSearch" type="search" autocomplete="off" placeholder="Search an RTO or state" />
+            <div id="monitoredRtoMatches" role="listbox"></div>
+            <p id="monitoredRtoMessage" role="status" hidden></p>
+          </div>
         </section>
 
         <section class="rto-report-batch-strip" id="rtoReportBatchStrip" hidden>
@@ -102,7 +118,7 @@
           <div><span>Revision</span><strong id="rtoReportRevision">1</strong></div>
         </section>
 
-        <section class="rto-report-workspace">
+        <section class="rto-report-workspace" id="rtoReportWorkspace">
           <aside class="rto-report-list-panel" aria-labelledby="rtoReportListTitle">
             <div class="rto-report-section-head">
               <div>
@@ -123,9 +139,26 @@
             </div>
           </article>
         </section>
+
+        <dialog class="rto-report-calendar" id="rtoReportCalendar" aria-labelledby="rtoReportCalendarTitle">
+          <header class="rto-report-calendar-head">
+            <h2 id="rtoReportCalendarTitle">Choose report date</h2>
+            <button type="button" id="rtoReportCalendarClose" aria-label="Close calendar">×</button>
+          </header>
+          <div class="rto-report-calendar-nav">
+            <button type="button" data-calendar-month="-1" aria-label="Previous month">‹</button>
+            <span id="rtoReportCalendarMonth" aria-live="polite"></span>
+            <button type="button" data-calendar-month="1" aria-label="Next month">›</button>
+          </div>
+          <div class="rto-report-calendar-grid" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          </div>
+          <div class="rto-report-calendar-grid" id="rtoReportCalendarDays" role="group" aria-label="Dates"></div>
+          <p id="rtoReportCalendarHelp"></p>
+        </dialog>
       </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/rto-reports.js?v=20261126-registration-periods" defer></script>
+    <script src="/rto-reports.js?v=rto-daily-verification" defer></script>
   </body>
 </html>

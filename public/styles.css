@@ -301,97 +301,106 @@ body::before {
   width: min(1500px, 100%);
 }
 
-.rto-report-readiness {
+.rto-report-shell .rto-report-title-row {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto auto;
-  gap: 12px 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 18px 20px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
+  gap: 8px 24px;
 }
 
-.rto-report-readiness-message {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0;
-  max-width: 100ch;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.rto-report-readiness > :first-child,
-.rto-report-readiness-metrics {
-  min-width: 0;
-}
-
-.rto-report-readiness strong,
-.rto-report-readiness span {
-  display: block;
-}
-
-.rto-report-readiness-metrics {
+.rto-report-fetch-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 28px;
+  gap: 6px 16px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
 }
 
-.rto-report-readiness-metrics strong {
+.rto-report-fetch-summary :last-child {
   color: var(--text-primary);
-  font-size: 18px;
+  font-weight: 650;
 }
 
-.rto-report-readiness > .status-pill {
-  display: inline-grid;
-  place-items: center;
-  align-self: center;
-  justify-self: end;
-  line-height: 1;
-  white-space: nowrap;
+.rto-reports-monitored-scope .rto-report-fetch-summary {
+  display: none;
 }
 
 .rto-report-toolbar {
   display: grid;
-  grid-template-columns: minmax(210px, auto) auto minmax(270px, 330px) minmax(200px, 1fr) minmax(150px, 190px) auto;
-  gap: 12px;
+  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(120px, 150px) max-content minmax(0, 1fr);
+  gap: 14px;
   align-items: end;
   padding: 20px 0;
 }
 
-.rto-report-scope-control {
+.rto-report-view-switches {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 18px;
   min-width: 0;
+  padding: 13px 15px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.rto-report-scope-control,
+.rto-report-rank-control,
+.rto-report-cadence-control {
+  flex: 1 1 255px;
+  min-width: 0;
+  max-width: 310px;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.rto-report-scope-control legend {
+.rto-report-rank-control {
+  flex-basis: 240px;
+  max-width: 270px;
+}
+
+.rto-report-cadence-control {
+  flex-basis: 280px;
+  max-width: 345px;
+}
+
+.rto-report-scope-control legend,
+.rto-report-switch-label {
+  display: block;
   margin-bottom: 5px;
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rto-report-scope-switch,
+.rto-report-tabs {
+  display: grid;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-base, var(--bg-surface));
 }
 
 .rto-report-scope-switch {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 3px;
-  min-height: 42px;
-  padding: 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--bg-surface);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.rto-report-scope-switch button {
-  min-height: 0;
-  padding: 0 11px;
+.rto-report-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.rto-report-scope-switch button,
+.rto-report-tab {
+  min-width: 0;
+  min-height: 40px;
+  height: auto;
+  padding: 6px 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -402,59 +411,31 @@ body::before {
   box-shadow: none;
 }
 
-.rto-report-scope-switch button.active,
-.rto-report-scope-switch button:hover {
+.rto-report-scope-switch button:hover,
+.rto-report-tab:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  transform: none;
+}
+
+.rto-report-scope-switch button[aria-pressed="true"],
+.rto-report-tab[aria-selected="true"] {
   background: var(--accent, #4f46b8);
   color: #fff;
 }
 
-.rto-report-scope-switch button:focus-visible {
+.rto-report-scope-switch button:focus-visible,
+.rto-report-tab:focus-visible {
   outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .rto-reports-current-evidence .rto-report-toolbar {
-  grid-template-columns: auto minmax(270px, 340px) minmax(300px, 1fr);
+  grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(0, 1fr);
 }
 
 .rto-reports-current-evidence .rto-report-status-control {
   display: none;
-}
-
-.rto-reports-current-evidence .rto-report-period-picker input[type="date"] {
-  color: var(--text-secondary);
-  opacity: 1;
-}
-
-.rto-report-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 88px);
-  height: 42px;
-  padding: 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--bg-surface);
-}
-
-.rto-report-tab {
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 800;
-  box-shadow: none;
-}
-
-.rto-report-tab:hover,
-.rto-report-tab.active {
-  background: var(--bg-surface);
-  color: white;
-  transform: none;
 }
 
 .rto-report-control {
@@ -482,23 +463,48 @@ body::before {
   color: var(--text-primary);
 }
 
-.rto-report-period-picker {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) auto;
-  gap: 8px;
+.rto-report-period-context {
+  grid-column: 1 / -1;
+  display: flex;
   align-items: center;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
 }
 
-.rto-report-period-picker input[type="date"] {
-  color-scheme: dark;
+.rto-report-period-context:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
-.rto-report-period-picker .status-pill {
-  min-height: 42px;
-  padding-inline: 10px;
-  justify-content: center;
-  white-space: nowrap;
+.rto-report-search-control {
+  width: 100%;
+  max-width: 260px;
+}
+
+.rto-report-search-control input {
+  padding-inline-start: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 11px center;
+}
+
+.rto-report-metrics article:has(.rto-report-total-source) {
+  border-color: var(--accent);
+}
+
+.rto-report-total-source {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.rto-report-total-source summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.rto-report-total-source p {
+  margin: 5px 0 0;
 }
 
 .rto-report-batch-download {
@@ -543,7 +549,6 @@ body::before {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
   min-height: 720px;
-  margin-top: 22px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
@@ -1363,10 +1368,10 @@ body::before {
 }
 
 .rto-reports-no-batch .rto-report-toolbar {
-  grid-template-columns: auto;
-  justify-content: start;
+  grid-template-columns: minmax(0, 1fr);
 }
 
+.rto-reports-no-batch .rto-report-period-context,
 .rto-reports-no-batch .rto-report-period-control,
 .rto-reports-no-batch .rto-report-search-control,
 .rto-reports-no-batch .rto-report-status-control,
@@ -1393,8 +1398,7 @@ body::before {
 }
 
 .rto-reports-no-batch.rto-reports-monitored-scope .rto-report-toolbar {
-  grid-template-columns: auto auto minmax(220px, 1fr);
-  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .rto-reports-no-batch.rto-reports-monitored-scope .rto-report-search-control,
@@ -1411,13 +1415,10 @@ body::before {
   border-bottom: 0;
 }
 
+.rto-reports-monitored-scope .rto-report-period-context,
 .rto-reports-monitored-scope .rto-report-period-control,
 .rto-reports-monitored-scope .rto-report-status-control,
 .rto-reports-monitored-scope .rto-report-batch-download {
-  display: none;
-}
-
-.rto-reports-monitored-scope .rto-report-readiness {
   display: none;
 }
 
@@ -1427,15 +1428,7 @@ body::before {
 
 @media (max-width: 1120px) {
   .rto-report-toolbar {
-    grid-template-columns: auto auto 1fr;
-  }
-
-  .rto-report-search-control {
-    grid-column: span 2;
-  }
-
-  .rto-report-period-picker {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(160px, 200px) minmax(200px, 260px) minmax(0, 1fr);
   }
 
   .rto-report-workspace {
@@ -1447,15 +1440,37 @@ body::before {
   }
 }
 
-@media (max-width: 780px) {
-  .rto-report-readiness {
-    grid-template-columns: 1fr auto;
-    gap: 12px;
+@media (max-width: 620px) {
+  .rto-report-view-switches {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+    padding: 11px;
   }
 
-  .rto-report-readiness-metrics {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .rto-report-scope-control,
+  .rto-report-rank-control,
+  .rto-report-cadence-control {
+    max-width: none;
+  }
+}
+
+@media (min-width: 621px) and (max-width: 930px) {
+  .rto-report-view-switches:has(.rto-report-rank-control:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+
+  .rto-report-view-switches:has(.rto-report-rank-control:not([hidden])) > div {
+    max-width: none;
+  }
+}
+
+@media (max-width: 780px) {
+  .rto-report-shell .rto-report-title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .rto-report-toolbar {
@@ -1463,11 +1478,7 @@ body::before {
   }
 
   .rto-report-scope-switch {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .rto-report-scope-switch button {
-    white-space: normal;
+    grid-template-columns: minmax(0, 1fr) minmax(max-content, 1fr);
   }
 
   .rto-report-tabs {
@@ -1476,7 +1487,7 @@ body::before {
   }
 
   .rto-report-search-control {
-    grid-column: auto;
+    max-width: none;
   }
 
   .rto-report-batch-strip {
@@ -1526,12 +1537,6 @@ body::before {
 }
 
 @media (max-width: 480px) {
-  .rto-report-readiness-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
   .rto-report-metrics {
     grid-template-columns: 1fr;
   }
@@ -5613,12 +5618,6 @@ button:disabled,
 
 .rto-trends-page .tracked-sparkline svg {
   max-height: 140px;
-}
-
-@media (min-width: 781px) and (max-width: 1120px) {
-  .rto-reports-current-evidence .rto-report-toolbar {
-    grid-template-columns: auto minmax(250px, 320px) minmax(220px, 1fr);
-  }
 }
 
 @media (max-width: 780px) {

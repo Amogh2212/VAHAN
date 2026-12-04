@@ -91,10 +91,28 @@ async function main() {
     assert.equal(await emptyPage.getByRole("heading", { name: "No reports generated yet" }).isVisible(), true);
     assert.match(await emptyPage.locator(".rto-report-empty p").innerText(), /six EV\/ICE and 2W\/3W\/4W monthly-registration observations/);
     await assertTabsContained(emptyPage);
-    await assertReadinessPillAligned(emptyPage);
-    await assertReadinessContentsContained(emptyPage);
+    await assertFetchHeadingContained(emptyPage);
     await assertNoPageOverflow(emptyPage);
     await emptyPage.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-empty.png"), fullPage: true });
+    let guestPrivateRequests = 0;
+    await emptyPage.route("**/api/rto-reports/monitored**", (route) => {
+      guestPrivateRequests++;
+      return json(route, { reports: [] });
+    });
+    const guestSignIn = emptyPage.locator("#monitoredRtoSignIn");
+    assert.equal(await guestSignIn.isHidden(), true);
+    await emptyPage.getByRole("button", { name: "My selected RTOs", exact: true }).click();
+    assert.equal(await guestSignIn.isVisible(), true);
+    assert.equal(await emptyPage.locator("#rtoReportFetchSummary").isHidden(), true);
+    assert.equal(await guestSignIn.getByRole("link", { name: "Sign in", exact: true }).getAttribute("href"),
+      "/auth/google?returnTo=%2Frto-reports.html%23my-rtos");
+    assert.equal(await emptyPage.locator("#monitoredRtoSection").isHidden(), true);
+    assert.equal(await emptyPage.locator("#rtoReportWorkspace").isHidden(), true);
+    assert.equal(await emptyPage.locator("#rtoReportSearch").isHidden(), true);
+    assert.equal(guestPrivateRequests, 0);
+    await emptyPage.getByRole("button", { name: "Fixed 100", exact: true }).click();
+    assert.equal(await guestSignIn.isHidden(), true);
+    assert.equal(await emptyPage.locator("#rtoReportWorkspace").isVisible(), true);
     await emptyPage.close();
 
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
@@ -108,7 +126,9 @@ async function main() {
 
     await page.goto(`${BASE_URL}/rto-reports.html`, { waitUntil: "networkidle" });
     assert.equal(await page.getByRole("heading", { name: "RTO reports", exact: true }).isVisible(), true);
-    assert.equal(await page.locator("#rtoReportReadinessStatus").innerText(), "100 / 100");
+    assert.equal(await page.getByText("Collection gate", { exact: true }).count(), 0);
+    assert.equal(await page.locator("#rtoReportLastFetched").innerText(), "Last fetched: 24 Jul 2026");
+    assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
     assert.equal(await page.locator(".rto-report-list-item").count(), 100);
     assert.equal(await page.getByRole("heading", { name: "Pune Central RTO" }).isVisible(), true);
     assert.equal(await page.getByRole("heading", { name: "Top 5 makers", exact: true }).isVisible(), true);
@@ -147,50 +167,70 @@ async function main() {
       await page.getByRole("link", { name: "Maharashtra EV policy notice" }).getAttribute("href"),
       "https://transport.maharashtra.gov.in/notices/ev-policy-example",
     );
-    assert.equal(await page.locator("#rtoReportBatchDate").inputValue(), "2026-07-24");
+    assert.equal(await page.locator("#rtoReportBatchDate").getAttribute("data-date"), "2026-07-24");
     assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "READY WITH WARNINGS");
     const metricCards = page.locator(".rto-report-metrics article");
     assert.match(await metricCards.nth(0).innerText(), /EV registrations\s+1,253\s*↑ \+91/i);
     assert.match(await metricCards.nth(1).innerText(), /ICE registrations\s+5,908\s*↑ \+422/i);
-    await expectMetricCard(metricCards.nth(3), "Daily total", "+513", "2026-07-24 · verified previous-day match");
-    assert.match(await page.locator(".rto-report-list-item").first().innerText(), /Daily EV \+91/);
+    await expectMetricCard(metricCards.nth(3), "Daily total", "+513", "Verified vs. previous day");
+    assert.equal(await page.getByText("Individual Daily value verified", { exact: true }).count(), 0);
+    const dailySort = page.getByRole("group", { name: "Rank RTOs by" });
+    assert.equal(await dailySort.getByRole("button", { name: "EV share" }).getAttribute("aria-pressed"), "true");
+    assert.match(await page.locator(".rto-report-list-item").first().innerText(), /17.74% EV · Daily EV \+91 of 513 registrations/);
+    assert.match(await page.locator(".rto-report-list-item").last().innerText(), /Unranked/);
     assert.match(await page.locator(".rto-report-detail").innerText(), /EV registrations\s+1,253/i);
     assert.equal(await page.getByRole("heading", { name: "OEM distribution unavailable" }).count(), 0, "fixed daily OEM panel replaces conflicting monthly-maker section");
-    await page.evaluate(() => {
-      window.__rtoDatePickerOpened = 0;
-      HTMLInputElement.prototype.__rtoOriginalShowPicker = HTMLInputElement.prototype.showPicker;
-      HTMLInputElement.prototype.showPicker = function showPickerSpy() {
-        if (this.id === "rtoReportBatchDate") window.__rtoDatePickerOpened += 1;
-      };
-    });
-    await page.locator("#rtoReportBatchDate").click();
-    assert.equal(await page.evaluate(() => window.__rtoDatePickerOpened), 1);
-    await page.evaluate(() => {
-      HTMLInputElement.prototype.showPicker = HTMLInputElement.prototype.__rtoOriginalShowPicker;
-      delete HTMLInputElement.prototype.__rtoOriginalShowPicker;
-      delete window.__rtoDatePickerOpened;
-    });
+    const customCalendar = page.getByRole("dialog", { name: "Choose report date" });
+    const dateButton = page.locator("#rtoReportBatchDate");
+    await dateButton.press("Enter");
+    assert.equal(await customCalendar.isVisible(), true);
+    await customCalendar.getByRole("button", { name: "24 Jul 2026", exact: true }).press("ArrowLeft");
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.calendarDate), "2026-07-23");
+    await customCalendar.getByRole("button", { name: "Previous month" }).click();
+    assert.equal(await customCalendar.locator("#rtoReportCalendarMonth").innerText(), "June 2026");
+    await customCalendar.getByRole("button", { name: "Next month" }).click();
+    assert.equal(await customCalendar.locator("#rtoReportCalendarMonth").innerText(), "July 2026");
+    await page.keyboard.press("Escape");
+    assert.equal(await customCalendar.isHidden(), true);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "rtoReportBatchDate");
     assert.equal(await page.getByRole("button", { name: "2W OEMs" }).count(), 0, "unverified monthly OEM evidence must not render a maker table");
     assert.equal(await page.locator(".rto-current-fuel-row").count(), 3);
     assert.equal(await page.locator("#rtoReportBatchCsv").getAttribute("href"), "/api/rto-reports/batches/901.csv");
     await assertTabsContained(page);
-    await assertReadinessPillAligned(page);
-    await assertReadinessContentsContained(page);
+    await assertFetchHeadingContained(page);
     await assertNoPageOverflow(page);
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-desktop.png"), fullPage: true });
 
     await page.getByRole("tab", { name: "Weekly" }).click();
-    await page.waitForFunction(() => document.querySelector("#rtoReportBatchDate")?.value === "2026-07-26");
+    await page.waitForFunction(() => document.querySelector("#rtoReportBatchDate")?.dataset.date === "2026-07-26");
     assert.match(await page.locator("#rtoReportListMeta").innerText(), /20 Jul - 26 Jul/);
 
     await page.getByRole("tab", { name: "Daily" }).click();
-    await page.locator("#rtoReportBatchDate").fill("2026-07-23");
-    await page.locator("#rtoReportBatchDate").dispatchEvent("change");
+    await chooseCalendarDate(page, "2026-07-23");
     await page.getByRole("heading", { name: "Registration trend" }).waitFor({ state: "visible" });
-    assert.match(await page.locator("#rtoReportDetail").innerText(), /Fetched:.*23 Jul 2026.*3:42.*IST/);
-    assert.match(await page.locator("#rtoReportDetail").innerText(), /source refresh time unconfirmed/);
+    const evidenceHead = page.locator("#rtoReportDetail .rto-report-detail-head");
+    assert.equal(await evidenceHead.locator("p").count(), 0, "keep explanatory source text out of the report heading");
+    const evidenceSource = page.locator("#rtoReportDetail .rto-report-total-source");
+    assert.equal(await evidenceSource.locator("p").isHidden(), true);
+    await evidenceSource.getByText("View source details").click();
+    assert.match(await evidenceSource.innerText(), /Fetched:.*23 Jul 2026.*3:42.*IST/);
+    assert.match(await evidenceSource.innerText(), /VAHAN refresh time unconfirmed/);
+    await evidenceSource.getByText("View source details").click();
     assert.match(await page.locator("#rtoReportDetail .status-pill").innerText(), /Six scopes collected/i);
     assert.match(await page.locator("#rtoReportDetail").innerText(), /Refresh failed; showing saved evidence/);
+    const evidenceRows = page.locator("#rtoReportList .rto-report-list-item");
+    assert.match(await evidenceRows.first().innerText(), /18.61% EV · Daily EV \+91 of 489 registrations/);
+    assert.match(await evidenceRows.last().innerText(), /Unranked/);
+    await dailySort.getByRole("button", { name: "EV registrations" }).click();
+    assert.match(await evidenceRows.first().innerText(), /Daily EV \+100 of 1,000 registrations/);
+    await dailySort.getByRole("button", { name: "EV share" }).click();
+    await evidenceRows.filter({ hasText: "No Daily baseline" }).click();
+    const dailyWarning = page.locator(".rto-report-quality").filter({ hasText: "Daily value unavailable" });
+    assert.equal(await dailyWarning.isVisible(), true);
+    await expectMetricCard(metricCards.nth(3), "Daily total", "Unavailable", "Daily comparison unavailable");
+    await evidenceRows.filter({ hasText: "Pune Central RTO" }).click();
+    await expectMetricCard(metricCards.nth(3), "Daily total", "+489", "Verified vs. previous day");
+    assert.equal(await dailyWarning.count(), 0);
     const trendGrouping = page.getByRole("radiogroup", { name: "Trend grouping" });
     const switchStyle = await trendGrouping.evaluate((group) => ({
       radius: getComputedStyle(group).borderRadius,
@@ -214,10 +254,9 @@ async function main() {
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-category-switch.png"), fullPage: true });
     await trendGrouping.getByRole("radio", { name: "Vehicle category" }).press("ArrowLeft");
     assert.equal(await trendGrouping.getByRole("radio", { name: "Date" }).getAttribute("aria-checked"), "true");
-    await page.locator("#rtoReportBatchDate").fill("2026-07-24");
-    await page.locator("#rtoReportBatchDate").dispatchEvent("change");
+    await chooseCalendarDate(page, "2026-07-24");
     await page.waitForFunction(() => document.querySelector("#rtoReportBatchCsv")?.getAttribute("href") === "/api/rto-reports/batches/901.csv");
-    const search = page.getByPlaceholder("Search RTO or state");
+    const search = page.getByPlaceholder("RTO name or state");
     await search.fill("Mumbai");
     await page.waitForFunction(() => document.querySelectorAll(".rto-report-list-item").length === 1);
     await page.getByRole("heading", { name: "Mumbai Central RTO" }).waitFor({ state: "visible" });
@@ -233,7 +272,7 @@ async function main() {
     await page.locator("#rtoReportStatusFilter").selectOption("");
     await page.waitForFunction(() => document.querySelectorAll(".rto-report-list-item").length === 100);
     await page.waitForLoadState("networkidle");
-    await assertReadinessContentsContained(page);
+    await assertFetchHeadingContained(page);
     await assertNoPageOverflow(page);
     const metricColumns = await page.locator('.rto-report-metrics[aria-label="Month-to-date source totals"]').evaluate((element) =>
       getComputedStyle(element).gridTemplateColumns.split(" ").length);
@@ -241,18 +280,44 @@ async function main() {
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-mobile.png"), fullPage: true });
 
 
-    await page.locator("#rtoReportBatchDate").fill("2026-07-23");
-    await page.locator("#rtoReportBatchDate").dispatchEvent("change");
-    await page.getByText("Source evidence", { exact: true }).waitFor();
-    assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "SOURCE EVIDENCE");
-    assert.equal(await page.locator(".rto-report-list-item").count(), 1);
-    assert.match(await page.locator(".rto-report-detail").innerText(), /6\/6 verified monthly-registration scopes/i);
+    await chooseCalendarDate(page, "2026-07-23");
+    await page.locator("body.rto-reports-current-evidence").waitFor();
+    await page.locator("#rtoReportPeriodStatus").waitFor({ state: "hidden" });
+    // Current Daily evidence uses a shorter filter row; its switches still
+    // need the full panel width at a tablet-sized viewport or desktop zoom.
+    for (const width of [900, 690, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await assertTabsContained(page);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.getByText("Month-to-date snapshot", { exact: true }).count(), 0);
+    await dateButton.click();
+    assert.equal(await customCalendar.isVisible(), true);
+    const calendarBox = await customCalendar.boundingBox();
+    assert.ok(calendarBox.x >= 0 && calendarBox.x + calendarBox.width <= 391,
+      "the custom calendar must fit the mobile viewport");
+    await customCalendar.getByRole("button", { name: "Close calendar" }).click();
+    const filters = await page.locator("#rtoReportSearch").boundingBox();
+    const workspace = await page.locator("#rtoReportWorkspace").boundingBox();
+    const gap = workspace.y - filters.y - filters.height;
+    const geometry = await page.locator(".rto-report-toolbar").evaluate((toolbar) => ({
+      rowGap: getComputedStyle(toolbar.parentElement).rowGap,
+      pad: getComputedStyle(toolbar).paddingBottom,
+      bottom: toolbar.getBoundingClientRect().bottom,
+      children: [...toolbar.parentElement.children].map((child) => [child.className, child.hidden, child.getBoundingClientRect().height]),
+      context: toolbar.querySelector(".rto-report-period-context").getBoundingClientRect().height,
+    }));
+    assert.ok(gap >= 16 && gap < 42, `leave modest space below the filters (${gap}px): ${JSON.stringify(geometry)}`);
+    assert.equal(await page.locator("#rtoReportLastFetched").innerText(), "Last fetched: 24 Jul 2026");
+    assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
+    assert.equal(await page.locator(".rto-report-list-item").count(), 3);
+    assert.match(await evidenceSource.textContent(), /6\/6 verified monthly-registration scopes/i);
     await page.locator('.rto-annual-oem-result[aria-busy="false"]').waitFor();
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-source-evidence.png"), fullPage: true });
     assert.match(await page.locator(".rto-report-detail").innerText(), /Daily total\s+\+489/i);
     assert.match(await page.locator(".rto-report-metrics").innerText(), /EV registrations\s+[\d,]+↑ \+91/i);
     assert.match(await page.locator(".rto-current-daily-change.is-up").first().innerText(), /↑ \+91/);
-    await assertReadinessContentsContained(page);
+    await assertFetchHeadingContained(page);
     await assertNoPageOverflow(page);
     const monitoredPage = await browser.newPage({ viewport: { width: 900, height: 800 } });
     await monitoredPage.route("**/api/rto-reports/**", fulfillEmptyReportApi);
@@ -273,7 +338,17 @@ async function main() {
     });
     await monitoredPage.goto(`${BASE_URL}/rto-reports.html`, { waitUntil: "networkidle" });
     assert.equal(await monitoredPage.locator("#monitoredRtoList").count(), 0);
+    const addPanel = monitoredPage.locator("#monitoredRtoSection");
+    assert.equal(await addPanel.isHidden(), true, "Fixed 100 must not offer add controls");
     await monitoredPage.getByRole("button", { name: "My selected RTOs" }).click();
+    assert.equal(await addPanel.isVisible(), true, "My selected RTOs must offer add controls");
+    await monitoredPage.getByRole("tab", { name: "Weekly", exact: true }).click();
+    assert.equal(await monitoredPage.getByRole("tab", { name: "Weekly", exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(await monitoredPage.getByRole("button", { name: "My selected RTOs", exact: true }).getAttribute("aria-pressed"), "true");
+    await monitoredPage.getByRole("tab", { name: "Daily", exact: true }).click();
+    assert.equal(await monitoredPage.locator("#monitoredRtoSignIn").isHidden(), true);
+    assert.equal(await monitoredPage.locator("#rtoReportWorkspace").isVisible(), true);
+    assert.equal(await monitoredPage.getByLabel("Search for an RTO", { exact: true }).isEnabled(), true);
     await monitoredPage.locator("[data-monitored-report='77']").click();
     await monitoredPage.locator("#rtoReportDetail").getByText("Verified daily registrations.", { exact: true }).waitFor();
     assert.equal(await monitoredPage.getByRole("heading", { name: "Fuel distribution by vehicle class" }).isVisible(), true);
@@ -285,6 +360,11 @@ async function main() {
     await monitoredPage.getByRole("button", { name: "Remove Pune Central RTO from My selected RTOs" }).click();
     assert.equal(removedPin, true);
     await monitoredPage.getByText("No RTOs selected yet", { exact: false }).waitFor();
+    await monitoredPage.getByRole("button", { name: "Fixed 100", exact: true }).click();
+    assert.equal(await addPanel.isHidden(), true, "Switching back to Fixed 100 hides the add controls");
+    await monitoredPage.goto(`${BASE_URL}/rto-reports.html#my-rtos`, { waitUntil: "networkidle" });
+    await monitoredPage.reload({ waitUntil: "networkidle" });
+    assert.equal(await addPanel.isVisible(), true, "Returning from sign-in opens the personal view");
     await monitoredPage.close();
 
     await page.getByRole("radio", { name: "ICE", exact: true }).click();
@@ -301,6 +381,10 @@ async function main() {
     const fallbackPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await fallbackPage.route("**/api/rto-reports/**", async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === "/api/rto-reports/readiness") {
+        return json(route, { expectedRtos: 100, completeRtos: 68, dailyRegistrationEligible: false,
+          run: { snapshotDate: "2026-07-24", completedAt: "2026-07-24T08:00:00Z", succeededRtos: 70 } });
+      }
       if (url.pathname === "/api/rto-reports/oem-daily") {
         await json(route, { state: url.searchParams.get("state"), rto: url.searchParams.get("rto"), date: url.searchParams.get("date"), selectionYear: 2025, baselineId: null, segments: [] });
         return;
@@ -308,6 +392,8 @@ async function main() {
       await fulfillReportApi(route);
     });
     await fallbackPage.goto(`${BASE_URL}/rto-reports.html`, { waitUntil: "networkidle" });
+    assert.equal(await fallbackPage.locator("#rtoReportFetchCoverage").innerText(), "68 of 100 RTOs complete");
+    await assertFetchHeadingContained(fallbackPage);
     assert.match(await fallbackPage.locator(".rto-daily-oem").innerText(), /Daily OEM comparison unavailable for this report date/);
     assert.match(await fallbackPage.locator(".rto-daily-oem").innerText(), /Calendar year 2026 · Supporting annual evidence/);
     assert.equal(await fallbackPage.locator(".rto-oem-daily-value").count(), 0, "annual figures must never be rendered as daily changes");
@@ -366,33 +452,92 @@ async function checkRegistrationPeriodsAndArchive(browser) {
       return json(route, { batches: [daily, weekly, monthly, weeklyArchive, monthlyArchive] });
     }
     const selected = [weekly, monthly, weeklyArchive, monthlyArchive].find((entry) => pathname.endsWith(`/${entry.id}/reports`));
-    if (selected) return json(route, { batch: selected, reports: [{ ...REPORTS[0], id: 100_000 + selected.id }] });
+    if (selected) {
+      const primary = { ...REPORTS[0], id: 100_000 + selected.id };
+      const reports = selected === monthly ? [
+        { ...REPORTS[1], periodEv: null, periodIce: null },
+        { ...primary, periodEv: 40, periodIce: 60, source: { coverage: { verifiedDays: 1, expectedDays: 31 } } },
+        { ...REPORTS[2], periodEv: 100, periodIce: 900 },
+      ] : selected === weekly ? [
+        { ...REPORTS[1], periodEv: 900, periodIce: 10, source: { coverage: { verifiedDays: 6, expectedDays: 7 } } },
+        { ...primary, periodEv: 60, periodIce: 40, source: { coverage: { verifiedDays: 7, expectedDays: 7 } } },
+        { ...REPORTS[2], periodEv: 100, periodIce: 900, source: { coverage: { verifiedDays: 7, expectedDays: 7 } } },
+      ] : [primary];
+      return json(route, { batch: selected, reports });
+    }
     const detail = [weekly, monthly, weeklyArchive, monthlyArchive].find((entry) => pathname.endsWith(`/${100_000 + entry.id}`));
     if (!detail) return fulfillReportApi(route);
     const report = fullReport(REPORTS[0]);
     if (!detail.isRegistrationPeriod) return json(route, { report: { ...report, cadence: detail.cadence,
       payload: { ...report.payload, cadence: detail.cadence } } });
     const expectedDays = detail.cadence === "weekly" ? 7 : 31;
-    const coverage = { verifiedDays: 1, expectedDays, missingDates: [detail.periodEnd] };
+    const coverage = detail === weekly
+      ? { verifiedDays: 7, expectedDays, missingDates: [] }
+      : { verifiedDays: 1, expectedDays, missingDates: [detail.periodEnd] };
+    const official = detail === monthly;
     const payload = { cadence: detail.cadence, period: { label: detail.periodEnd }, coverage,
-      metrics: { period: { ev: null, ice: null, total: null }, subtotal: { ev: 0, ice: 9, total: 9 } },
+      metrics: { period: official ? { ev: 40, ice: 60, total: 100 } : { ev: 60, ice: 40, total: 100 }, subtotal: { ev: 0, ice: 9, total: 9 } },
+      source: { fullMonthSource: official ? "official_vahan" : null },
       summary: `Verified subtotal of 9 registrations across 1 of ${expectedDays} days verified.`,
       quality: { warnings: ["The full period total is unavailable."] },
       trend: [{ date: detail.periodEnd, ev: null, ice: null, total: null, reason: "Missing Daily evidence" }] };
+    if (official) payload.evCategoryChange = { priorMonth: "2026-06",
+      categories: [{ category: "2W", prior: 25, current: 30, delta: 5 },
+        { category: "3W", prior: 3, current: 6, delta: 3 }, { category: "4W", prior: 7, current: 4, delta: -3 }] };
     return json(route, { report: { ...report, id: 100_000 + detail.id, cadence: detail.cadence, payload } });
   });
   await page.goto(`${BASE_URL}/rto-reports.html`);
   await page.getByRole("tab", { name: "Weekly" }).click();
   await page.getByRole("heading", { name: "Weekly registrations" }).waitFor();
-  assert.match(await page.locator("#rtoReportDetail").innerText(), /1 of 7 days verified/);
+  const sort = page.getByRole("group", { name: "Rank RTOs by" });
+  const listItems = page.locator("#rtoReportList .rto-report-list-item");
+  assert.equal(await sort.getByRole("button", { name: "EV share" }).getAttribute("aria-pressed"), "true");
+  assert.match(await listItems.first().innerText(), /60.00% EV · 60 of 100 registrations.*7\/7/);
+  assert.match(await listItems.last().innerText(), /Unranked.*6\/7/);
+  assert.match(await page.locator("#rtoReportDetail").innerText(), /Full-week EV share\s+60.00%/i);
+  await sort.getByRole("button", { name: "EV registrations" }).click();
+  assert.match(await listItems.first().innerText(), /100 of 1,000 registrations/);
+  await sort.getByRole("button", { name: "EV share" }).click();
   const source = page.getByLabel("Report type");
   await source.selectOption("archive");
   await page.getByRole("heading", { name: "Observed active stock" }).waitFor();
+  assert.equal(await sort.isHidden(), true, "stock figures are not ranked with registration EV shares");
   await source.selectOption("registrations");
   await page.getByRole("heading", { name: "Weekly registrations" }).waitFor();
   await page.getByRole("tab", { name: "Monthly" }).click();
   await page.getByRole("heading", { name: "Monthly registrations" }).waitFor();
   assert.match(await page.locator("#rtoReportDetail").innerText(), /1 of 31 days verified/);
+  const total = page.locator(".rto-report-metrics article").first();
+  assert.match(await total.innerText(), /Total registrations\s+100\s+Source: VAHAN monthly total/i);
+  await total.getByText("View source details").click();
+  assert.match(await total.innerText(), /Daily coverage is shown separately/);
+  const periodDate = page.locator("#rtoReportBatchDate");
+  const searchField = page.locator("#rtoReportSearch");
+  const dateBox = await periodDate.boundingBox();
+  const searchBox = await searchField.boundingBox();
+  assert.ok(Math.abs(dateBox.y - searchBox.y) <= 2, "date and search stay on the same desktop row");
+  assert.ok(searchBox.x - dateBox.x - dateBox.width <= 20, "date and search are adjacent");
+  assert.ok(searchBox.width <= 261, "desktop search is compact");
+  await total.getByText("View source details").click();
+  if (process.env.RTO_REPORT_CAPTURE_PREVIEW === "1") {
+    await page.screenshot({ path: path.join(OUTPUT_DIR, "vahan-compact-monthly-preview.png") });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileDate = await periodDate.boundingBox();
+  const mobileSearch = await searchField.boundingBox();
+  assert.ok(mobileSearch.y >= mobileDate.y + mobileDate.height, "search stacks below date on a phone");
+  await assertNoPageOverflow(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  assert.match(await page.locator("#rtoReportDetail").innerText(), /40.00%/);
+  assert.equal(await page.getByRole("heading", { name: "What drove the EV change?" }).isVisible(), true);
+  assert.match(await page.getByRole("row", { name: /2W.*25.*30/ }).innerText(), /\+5/);
+  assert.equal(await sort.getByRole("button", { name: "EV share" }).getAttribute("aria-pressed"), "true");
+  assert.match(await listItems.first().innerText(), /40.00% EV · 40 of 100 registrations/);
+  assert.match(await listItems.last().innerText(), /Unranked/);
+  await sort.getByRole("button", { name: "EV registrations" }).click();
+  assert.match(await listItems.first().innerText(), /100 of 1,000 registrations/);
+  assert.equal(await sort.getByRole("button").count(), 2);
+  assert.equal(await sort.getByRole("button", { name: "Total registrations" }).count(), 0);
   await page.getByRole("tab", { name: "Daily" }).click();
   assert.equal(await source.isHidden(), true);
   await page.close();
@@ -448,7 +593,7 @@ async function fulfillReportApi(route) {
       comparisonEligibleRtos: 100,
       dailyRegistrationReason: null,
       missingRtos: [],
-      run: { id: 77, snapshotDate: "2026-07-24", reportCohortSize: 100 },
+      run: { id: 77, snapshotDate: "2026-07-24", completedAt: "2026-07-23T22:00:00Z", reportCohortSize: 100 },
     });
     return;
   }
@@ -468,6 +613,12 @@ async function fulfillReportApi(route) {
       dailyRegistrationReason: "Collection is incomplete.",
       missingRtos: [],
       currentCycleEvidence: [{
+        state: "Delhi", rto: "No Daily baseline", verifiedScopes: 6, totalMonthToDate: 99000,
+        daily: { ev: null, ice: null, total: null, status: "unavailable" },
+      }, {
+        state: "Delhi", rto: "Larger Daily count", verifiedScopes: 6, totalMonthToDate: 88000,
+        daily: { ev: 100, ice: 900, total: 1000, status: "available" },
+      }, {
         state: "Maharashtra",
         rto: "Pune Central RTO",
         verifiedScopes: 6,
@@ -543,6 +694,14 @@ async function json(route, body) {
   });
 }
 
+async function chooseCalendarDate(page, date) {
+  await page.locator("#rtoReportBatchDate").click();
+  const calendar = page.getByRole("dialog", { name: "Choose report date" });
+  await calendar.locator(`[data-calendar-date="${date}"]`).click();
+  assert.equal(await calendar.isHidden(), true);
+  await page.waitForFunction((expected) => document.querySelector("#rtoReportBatchDate")?.dataset.date === expected, date);
+}
+
 async function assertNoPageOverflow(page) {
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -555,6 +714,62 @@ async function assertNoPageOverflow(page) {
 }
 
 async function assertTabsContained(page) {
+  await page.mouse.move(0, 0);
+  await page.locator(".rto-report-view-switches").evaluate((rail) =>
+    Promise.all(rail.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {}))));
+  const switches = await page.locator(".rto-report-view-switches").evaluate((rail) => {
+    const scope = rail.querySelector(".rto-report-scope-control").getBoundingClientRect();
+    const cadence = rail.querySelector(".rto-report-cadence-control").getBoundingClientRect();
+    const selected = rail.querySelector('[role="tab"][aria-selected="true"]');
+    const idle = rail.querySelector('[role="tab"][aria-selected="false"]');
+    const tone = (button) => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.color, style.borderRadius, button.getBoundingClientRect().height];
+    };
+    const scopeSelected = rail.querySelector('[data-rto-scope][aria-pressed="true"]');
+    const scopeIdle = rail.querySelector('[data-rto-scope][aria-pressed="false"]');
+    const panel = rail.getBoundingClientRect();
+    const toolbar = rail.closest(".rto-report-toolbar").getBoundingClientRect();
+    const fullWidth = Math.abs(panel.left - toolbar.left) <= 1 && Math.abs(panel.right - toolbar.right) <= 1;
+    const panelStyle = getComputedStyle(rail);
+    const scale = panel.width / rail.offsetWidth;
+    const leftInset = scale * (parseFloat(panelStyle.paddingLeft) + parseFloat(panelStyle.borderLeftWidth));
+    const rightInset = scale * (parseFloat(panelStyle.paddingRight) + parseFloat(panelStyle.borderRightWidth));
+    const alignedToEnds = Math.abs(scope.left - panel.left - leftInset) <= 1
+      && Math.abs(panel.right - cadence.right - rightInset) <= 1;
+    const rank = rail.querySelector(".rto-report-rank-control");
+    const rankRect = rank.hidden ? null : rank.getBoundingClientRect();
+    const stacked = panelStyle.display === "grid";
+    const rankBetween = !rankRect || (stacked ? scope.bottom <= rankRect.top && rankRect.bottom <= cadence.top
+      : scope.right <= rankRect.left && rankRect.right <= cadence.left);
+    const tracks = [...rail.querySelectorAll(".rto-report-scope-switch, .rto-report-tabs")]
+      .filter((node) => node.getBoundingClientRect().width > 0);
+    const tracksContained = tracks.every((track) => {
+      const rect = track.getBoundingClientRect();
+      return rect.left >= panel.left && rect.right <= panel.right + 1;
+    });
+    const labelsFit = tracks.every((track) => [...track.querySelectorAll("button")].every((button) => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const fragments = [...range.getClientRects()];
+      const bounds = button.getBoundingClientRect();
+      return fragments.length === 1 && fragments[0].left >= bounds.left - 1 && fragments[0].right <= bounds.right + 1;
+    }));
+    return { fullWidth, alignedToEnds, tracksContained, labelsFit, rankBetween, viewport: innerWidth,
+      scopeBottom: scope.bottom, scopeRight: scope.right, cadenceLeft: cadence.left, cadenceTop: cadence.top,
+      narrow: stacked,
+      selectedTone: tone(selected), idleTone: tone(idle), scopeSelectedTone: tone(scopeSelected), scopeIdleTone: tone(scopeIdle) };
+  });
+  assert.ok(switches.fullWidth, `switch panel must span the report toolbar at ${switches.viewport}px`);
+  assert.ok(switches.alignedToEnds, `switch groups must align to the panel edges at ${switches.viewport}px`);
+  assert.ok(switches.tracksContained, `both switch tracks must fit in the panel at ${switches.viewport}px`);
+  assert.ok(switches.rankBetween, "the ranking controls must stay between RTO set and View by");
+  assert.ok(switches.labelsFit, `switch labels must fit on one line at ${switches.viewport}px`);
+  assert.ok(switches.narrow ? switches.scopeBottom <= switches.cadenceTop : switches.scopeRight <= switches.cadenceLeft,
+    "scope and cadence should stack on phones and sit side by side otherwise");
+  assert.notEqual(switches.selectedTone[0], switches.idleTone[0], "the active date cadence should be visibly distinct");
+  assert.deepEqual(switches.scopeSelectedTone, switches.selectedTone, "selected controls should match across the two switch groups");
+  assert.deepEqual(switches.scopeIdleTone, switches.idleTone, "unselected controls should match across the two switch groups");
   const geometry = await page.locator(".rto-report-tabs").evaluate((container) => {
     const track = container.getBoundingClientRect();
     const tabs = [...container.querySelectorAll(".rto-report-tab")].map((tab) => {
@@ -574,44 +789,20 @@ async function assertTabsContained(page) {
   }
 }
 
-async function assertReadinessPillAligned(page) {
-  const style = await page.locator("#rtoReportReadinessStatus").evaluate((pill) => {
-    const computed = getComputedStyle(pill);
+async function assertFetchHeadingContained(page) {
+  const layout = await page.locator(".rto-report-title-row").evaluate((row) => {
+    const heading = row.querySelector("h1").getBoundingClientRect();
+    const summary = row.querySelector("#rtoReportFetchSummary");
+    const rect = summary.getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    const style = getComputedStyle(summary);
     return {
-      display: computed.display,
-      alignItems: computed.alignItems,
-      justifyItems: computed.justifyItems,
-      alignSelf: computed.alignSelf,
-      justifySelf: computed.justifySelf,
-      lineHeight: computed.lineHeight,
+      contained: rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
+      positioned: innerWidth <= 780 ? rect.top >= heading.bottom : rect.left >= heading.right,
+      borderless: style.borderTopWidth === "0px" && style.backgroundColor === "rgba(0, 0, 0, 0)", diagnostic: { heading: heading.toJSON(), rect: rect.toJSON(), row: getComputedStyle(row).display, width: innerWidth, grid: getComputedStyle(row).gridTemplateColumns },
     };
   });
-  assert.ok(["grid", "inline-grid"].includes(style.display));
-  assert.equal(style.alignItems, "center");
-  assert.equal(style.justifyItems, "center");
-  assert.equal(style.alignSelf, "center");
-  assert.equal(style.justifySelf, "end");
-  assert.notEqual(style.lineHeight, "normal");
-}
-
-async function assertReadinessContentsContained(page) {
-  const geometry = await page.locator(".rto-report-readiness").evaluate((panel) => {
-    const panelRect = panel.getBoundingClientRect();
-    const children = [...panel.children]
-      .filter((child) => !child.hidden)
-      .map((child) => {
-        const rect = child.getBoundingClientRect();
-        return { left: rect.left, right: rect.right };
-      });
-    return {
-      panel: { left: panelRect.left, right: panelRect.right },
-      children,
-    };
-  });
-  for (const child of geometry.children) {
-    assert.ok(child.left >= geometry.panel.left - 1, "readiness content must not extend past the left edge");
-    assert.ok(child.right <= geometry.panel.right + 1, "readiness content must not extend past the right edge");
-  }
+  assert.equal(layout.contained && layout.positioned && layout.borderless, true, JSON.stringify(layout));
 }
 
 function batch(id, cadence, periodStart, periodEnd) {
@@ -642,8 +833,8 @@ function reportSummary(rank) {
       ? ["Maharashtra", "Mumbai Central RTO"]
       : [`State ${String(Math.ceil(rank / 4)).padStart(2, "0")}`, `Regional RTO ${String(rank).padStart(3, "0")}`];
   const status = rank % 37 === 0 ? "needs_review" : rank % 13 === 0 ? "ready_with_warnings" : "ready";
-  const periodEv = 90 + rank;
-  const periodIce = 420 + rank * 2;
+  const periodEv = rank === 99 ? 0 : rank === 100 ? -2 : 90 + rank;
+  const periodIce = rank === 1 ? 422 : rank === 99 ? 0 : 420 + rank * 10;
   const mtdEv = 1_250 + rank * 3;
   const mtdIce = 5_900 + rank * 8;
   return {
