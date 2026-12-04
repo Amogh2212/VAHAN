@@ -162,3 +162,37 @@ begin
 end $$;
 drop trigger if exists protect_selected_oem_tracking_maker on rto_oem_tracking_makers;
 create trigger protect_selected_oem_tracking_maker before update or delete on rto_oem_tracking_makers for each row execute function protect_selected_oem_tracking();
+
+-- Each rotation prepares a new immutable version. It never edits the annual
+-- fallback or changes the selection used by an already collected day.
+create table if not exists rto_oem_tracking_monthly_versions (
+  annual_baseline_id bigint not null references rto_oem_tracking_baselines(id),
+  tracking_month date not null check (extract(day from tracking_month)=1),
+  baseline_id bigint not null unique references rto_oem_tracking_baselines(id),
+  effective_date date,
+  primary key (annual_baseline_id,tracking_month),
+  check (effective_date is null or (effective_date >= tracking_month and effective_date < tracking_month + interval '1 month'))
+);
+
+-- Accept the separately verifiable monthly proof as well as the legacy proof.
+do $$
+declare old_check text;
+begin
+  select conname into old_check from pg_constraint
+    where conrelid = 'rto_oem_tracking_scopes'::regclass and contype='c'
+      and pg_get_constraintdef(oid) like '%public-oem-tracking-baseline-v1%'
+      and conname <> 'rto_oem_tracking_scope_proof_check';
+  if old_check is not null then
+    execute format('alter table rto_oem_tracking_scopes drop constraint %I', old_check);
+  end if;
+  if not exists(select 1 from pg_constraint where conrelid='rto_oem_tracking_scopes'::regclass
+    and conname='rto_oem_tracking_scope_proof_check') then
+    alter table rto_oem_tracking_scopes add constraint rto_oem_tracking_scope_proof_check check (
+      (status='verified' and coalesce(evidence->>'contract','') in ('public-oem-tracking-baseline-v1','public-oem-tracking-monthly-v1')
+        and evidence_hash is not null and observed_at is not null and error_reason is null)
+      or status='pending' or (status='unavailable' and length(error_reason)>0)
+    );
+  end if;
+end $$;
+
+alter table rto_oem_tracking_scopes add column if not exists monthly_fetch_failures integer not null default 0;
