@@ -153,7 +153,10 @@ async function main() {
     assert.match(await metricCards.nth(0).innerText(), /EV registrations\s+1,253\s*↑ \+91/i);
     assert.match(await metricCards.nth(1).innerText(), /ICE registrations\s+5,908\s*↑ \+422/i);
     await expectMetricCard(metricCards.nth(3), "Daily total", "+513", "2026-07-24 · verified previous-day match");
-    assert.match(await page.locator(".rto-report-list-item").first().innerText(), /Daily EV \+91/);
+    const dailySort = page.getByLabel("Sort RTO reports");
+    assert.equal(await dailySort.inputValue(), "share");
+    assert.match(await page.locator(".rto-report-list-item").first().innerText(), /17.74% EV · Daily EV \+91 of 513 registrations/);
+    assert.match(await page.locator(".rto-report-list-item").last().innerText(), /Unranked/);
     assert.match(await page.locator(".rto-report-detail").innerText(), /EV registrations\s+1,253/i);
     assert.equal(await page.getByRole("heading", { name: "OEM distribution unavailable" }).count(), 0, "fixed daily OEM panel replaces conflicting monthly-maker section");
     await page.evaluate(() => {
@@ -191,6 +194,12 @@ async function main() {
     assert.match(await page.locator("#rtoReportDetail").innerText(), /source refresh time unconfirmed/);
     assert.match(await page.locator("#rtoReportDetail .status-pill").innerText(), /Six scopes collected/i);
     assert.match(await page.locator("#rtoReportDetail").innerText(), /Refresh failed; showing saved evidence/);
+    const evidenceRows = page.locator("#rtoReportList .rto-report-list-item");
+    assert.match(await evidenceRows.first().innerText(), /18.61% EV · Daily EV \+91 of 489 registrations/);
+    assert.match(await evidenceRows.last().innerText(), /Unranked/);
+    await dailySort.selectOption("ev");
+    assert.match(await evidenceRows.first().innerText(), /Daily EV \+100 of 1,000 registrations/);
+    await dailySort.selectOption("share");
     const trendGrouping = page.getByRole("radiogroup", { name: "Trend grouping" });
     const switchStyle = await trendGrouping.evaluate((group) => ({
       radius: getComputedStyle(group).borderRadius,
@@ -245,7 +254,7 @@ async function main() {
     await page.locator("#rtoReportBatchDate").dispatchEvent("change");
     await page.getByText("Source evidence", { exact: true }).waitFor();
     assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "SOURCE EVIDENCE");
-    assert.equal(await page.locator(".rto-report-list-item").count(), 1);
+    assert.equal(await page.locator(".rto-report-list-item").count(), 3);
     assert.match(await page.locator(".rto-report-detail").innerText(), /6\/6 verified monthly-registration scopes/i);
     await page.locator('.rto-annual-oem-result[aria-busy="false"]').waitFor();
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-source-evidence.png"), fullPage: true });
@@ -372,6 +381,10 @@ async function checkRegistrationPeriodsAndArchive(browser) {
         { ...REPORTS[1], periodEv: null, periodIce: null },
         { ...primary, periodEv: 40, periodIce: 60, source: { coverage: { verifiedDays: 1, expectedDays: 31 } } },
         { ...REPORTS[2], periodEv: 100, periodIce: 900 },
+      ] : selected === weekly ? [
+        { ...REPORTS[1], periodEv: 900, periodIce: 10, source: { coverage: { verifiedDays: 6, expectedDays: 7 } } },
+        { ...primary, periodEv: 60, periodIce: 40, source: { coverage: { verifiedDays: 7, expectedDays: 7 } } },
+        { ...REPORTS[2], periodEv: 100, periodIce: 900, source: { coverage: { verifiedDays: 7, expectedDays: 7 } } },
       ] : [primary];
       return json(route, { batch: selected, reports });
     }
@@ -381,10 +394,12 @@ async function checkRegistrationPeriodsAndArchive(browser) {
     if (!detail.isRegistrationPeriod) return json(route, { report: { ...report, cadence: detail.cadence,
       payload: { ...report.payload, cadence: detail.cadence } } });
     const expectedDays = detail.cadence === "weekly" ? 7 : 31;
-    const coverage = { verifiedDays: 1, expectedDays, missingDates: [detail.periodEnd] };
+    const coverage = detail === weekly
+      ? { verifiedDays: 7, expectedDays, missingDates: [] }
+      : { verifiedDays: 1, expectedDays, missingDates: [detail.periodEnd] };
     const official = detail === monthly;
     const payload = { cadence: detail.cadence, period: { label: detail.periodEnd }, coverage,
-      metrics: { period: official ? { ev: 40, ice: 60, total: 100 } : { ev: null, ice: null, total: null }, subtotal: { ev: 0, ice: 9, total: 9 } },
+      metrics: { period: official ? { ev: 40, ice: 60, total: 100 } : { ev: 60, ice: 40, total: 100 }, subtotal: { ev: 0, ice: 9, total: 9 } },
       source: { fullMonthSource: official ? "official_vahan" : null },
       summary: `Verified subtotal of 9 registrations across 1 of ${expectedDays} days verified.`,
       quality: { warnings: ["The full period total is unavailable."] },
@@ -397,10 +412,19 @@ async function checkRegistrationPeriodsAndArchive(browser) {
   await page.goto(`${BASE_URL}/rto-reports.html`);
   await page.getByRole("tab", { name: "Weekly" }).click();
   await page.getByRole("heading", { name: "Weekly registrations" }).waitFor();
-  assert.match(await page.locator("#rtoReportDetail").innerText(), /1 of 7 days verified/);
+  const sort = page.getByLabel("Sort RTO reports");
+  const listItems = page.locator("#rtoReportList .rto-report-list-item");
+  assert.equal(await sort.inputValue(), "share");
+  assert.match(await listItems.first().innerText(), /60.00% EV · 60 of 100 registrations.*7\/7/);
+  assert.match(await listItems.last().innerText(), /Unranked.*6\/7/);
+  assert.match(await page.locator("#rtoReportDetail").innerText(), /Full-week EV share\s+60.00%/i);
+  await sort.selectOption("ev");
+  assert.match(await listItems.first().innerText(), /100 of 1,000 registrations/);
+  await sort.selectOption("share");
   const source = page.getByLabel("Report type");
   await source.selectOption("archive");
   await page.getByRole("heading", { name: "Observed active stock" }).waitFor();
+  assert.equal(await sort.isHidden(), true, "stock figures are not ranked with registration EV shares");
   await source.selectOption("registrations");
   await page.getByRole("heading", { name: "Weekly registrations" }).waitFor();
   await page.getByRole("tab", { name: "Monthly" }).click();
@@ -410,8 +434,6 @@ async function checkRegistrationPeriodsAndArchive(browser) {
   assert.match(await page.locator("#rtoReportDetail").innerText(), /40.00%/);
   assert.equal(await page.getByRole("heading", { name: "What drove the EV change?" }).isVisible(), true);
   assert.match(await page.getByRole("row", { name: /2W.*25.*30/ }).innerText(), /\+5/);
-  const sort = page.getByLabel("Sort monthly reports");
-  const listItems = page.locator("#rtoReportList .rto-report-list-item");
   assert.equal(await sort.inputValue(), "share");
   assert.match(await listItems.first().innerText(), /40.00% EV · 40 of 100 registrations/);
   assert.match(await listItems.last().innerText(), /Unranked/);
@@ -494,6 +516,12 @@ async function fulfillReportApi(route) {
       dailyRegistrationReason: "Collection is incomplete.",
       missingRtos: [],
       currentCycleEvidence: [{
+        state: "Delhi", rto: "No Daily baseline", verifiedScopes: 6, totalMonthToDate: 99000,
+        daily: { ev: null, ice: null, total: null, status: "unavailable" },
+      }, {
+        state: "Delhi", rto: "Larger Daily count", verifiedScopes: 6, totalMonthToDate: 88000,
+        daily: { ev: 100, ice: 900, total: 1000, status: "available" },
+      }, {
         state: "Maharashtra",
         rto: "Pune Central RTO",
         verifiedScopes: 6,
@@ -668,8 +696,8 @@ function reportSummary(rank) {
       ? ["Maharashtra", "Mumbai Central RTO"]
       : [`State ${String(Math.ceil(rank / 4)).padStart(2, "0")}`, `Regional RTO ${String(rank).padStart(3, "0")}`];
   const status = rank % 37 === 0 ? "needs_review" : rank % 13 === 0 ? "ready_with_warnings" : "ready";
-  const periodEv = 90 + rank;
-  const periodIce = 420 + rank * 2;
+  const periodEv = rank === 99 ? 0 : rank === 100 ? -2 : 90 + rank;
+  const periodIce = rank === 1 ? 422 : rank === 99 ? 0 : 420 + rank * 10;
   const mtdEv = 1_250 + rank * 3;
   const mtdIce = 5_900 + rank * 8;
   return {

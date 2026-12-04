@@ -2,7 +2,7 @@
 
 The fixed 100-RTO Monthly registration tab can show the official full-month total separately from verified Daily rows. It uses the same active-registration EV and ICE filters for 2W, 3W and 4W as Daily. It doesn't include other vehicle categories. A missing scope is not zero. The full-month figure comes from a fetch after the month closes in India, not from retrospectively assigning a snapshot to the last day. VAHAN does not provide an upstream refresh timestamp.
 
-Open Monthly > registrations to see the default EV-share sort or choose EV count or total. Unverified totals sort last. A verified zero total has no meaningful EV percentage. The export labels the source and collection time independently of daily coverage. The Monthly detail also shows what each vehicle category contributed to the EV change when both months have directly verified figures and matching filters.
+The fixed 100 list defaults to EV-share sorting on Daily, Weekly and Monthly registration reports. Switch to EV count or total if needed. Daily uses the verified single-day counts, never the month-to-date figures. Weekly requires all seven verified days. Incomplete figures and net negative fuel corrections stay unranked; a verified zero total has no meaningful EV percentage. The sort is not applied to archived stock reports. The export labels the source and collection time independently of daily coverage. The Monthly detail also shows what each vehicle category contributed to the EV change when both months have directly verified figures and matching filters.
 
 Run a read-only source check (no database required):
 

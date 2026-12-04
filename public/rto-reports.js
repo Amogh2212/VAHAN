@@ -34,7 +34,7 @@ const periodHelp = document.querySelector("#rtoReportPeriodHelp");
 const periodSource = document.querySelector("#rtoReportPeriodSource");
 const searchInput = document.querySelector("#rtoReportSearch");
 const statusFilter = document.querySelector("#rtoReportStatusFilter");
-const monthlySort = document.querySelector("#rtoMonthlySort");
+const registrationSort = document.querySelector("#rtoRegistrationSort");
 const reportList = document.querySelector("#rtoReportList");
 const reportDetail = document.querySelector("#rtoReportDetail");
 
@@ -169,7 +169,7 @@ function activateEvidence(readiness) {
   state.currentEvidenceMode = true;
   state.batch = null;
   state.reports = readiness.currentCycleEvidence ?? [];
-  state.report = state.reports[0] ?? null;
+  state.report = orderedRtoReports()[0] ?? null;
   batchDateInput.disabled = false;
   batchDateInput.value = readiness.run?.snapshotDate ?? "";
   statusFilter.disabled = true;
@@ -253,7 +253,7 @@ async function loadReports() {
     const q = searchInput.value.trim().toLowerCase();
     state.reports = (activeEvidenceReadiness()?.currentCycleEvidence ?? []).filter((entry) => !q || `${entry.state} ${entry.rto}`.toLowerCase().includes(q));
     renderReportList();
-    const selected = state.reports.find((entry) => entry.rto === state.report?.rto && entry.state === state.report?.state) ?? state.reports[0];
+    const selected = state.reports.find((entry) => entry.rto === state.report?.rto && entry.state === state.report?.state) ?? orderedRtoReports()[0];
     state.report = selected ?? null;
     renderCurrentEvidenceDetail(state.report);
     return;
@@ -382,13 +382,13 @@ function openDatePicker() {
   } catch {}
 }
 
-function monthlyRtoSortActive() {
-  return state.scope === "fixed" && state.batch?.cadence === "monthly" && state.batch.isRegistrationPeriod;
+function registrationSortActive() {
+  if (state.scope !== "fixed") return false;
+  if (state.cadence === "daily") return state.currentEvidenceMode || state.batch?.cadence === "daily";
+  return state.batch?.cadence === state.cadence && state.batch.isRegistrationPeriod === true;
 }
 
-function monthlyRtoMetrics(report) {
-  const ev = report.periodEv;
-  const ice = report.periodIce;
+function registrationShareMetrics(ev, ice) {
   if (!Number.isSafeInteger(ev) || !Number.isSafeInteger(ice) || ev < 0 || ice < 0 || !Number.isSafeInteger(ev + ice)) {
     return { ev: null, total: null, share: null };
   }
@@ -396,19 +396,41 @@ function monthlyRtoMetrics(report) {
   return { ev, total, share: total > 0 ? ev / total * 100 : null };
 }
 
+function registrationSortMetrics(report) {
+  if (state.currentEvidenceMode) {
+    const daily = report.daily;
+    if (daily?.status !== "available" || daily.total !== daily.ev + daily.ice) return registrationShareMetrics();
+    return registrationShareMetrics(daily.ev, daily.ice);
+  }
+  if (state.cadence === "weekly") {
+    const coverage = report.source?.coverage;
+    if (!coverage || coverage.expectedDays !== 7 || coverage.verifiedDays !== 7) return registrationShareMetrics();
+  }
+  return registrationShareMetrics(report.periodEv, report.periodIce);
+}
+
 function orderedRtoReports() {
-  if (!monthlyRtoSortActive()) return state.reports;
-  const field = monthlySort.value;
+  if (!registrationSortActive()) return state.reports;
+  const field = registrationSort.value;
   return [...state.reports].sort((a, b) => {
-    const av = monthlyRtoMetrics(a);
-    const bv = monthlyRtoMetrics(b);
+    const av = registrationSortMetrics(a);
+    const bv = registrationSortMetrics(b);
     return (bv[field] ?? -1) - (av[field] ?? -1)
-      || ((bv.total ?? -1) - (av.total ?? -1)) || a.selectionRank - b.selectionRank;
+      || ((bv.total ?? -1) - (av.total ?? -1))
+      || (a.selectionRank ?? 0) - (b.selectionRank ?? 0)
+      || a.state.localeCompare(b.state) || a.rto.localeCompare(b.rto);
   });
 }
 
+function registrationSortRank(report, index, fallback = "--") {
+  if (registrationSortActive() && registrationSort.value === "share" && registrationSortMetrics(report).share !== null) {
+    return `<span class="rto-report-rank" title="EV-share position in the shown list">#${index + 1}</span>`;
+  }
+  return `<span class="rto-report-rank">${escapeHtml(fallback)}</span>`;
+}
+
 function renderReportList() {
-  document.querySelector("#rtoMonthlySortControl").hidden = !monthlyRtoSortActive();
+  document.querySelector("#rtoRegistrationSortControl").hidden = !registrationSortActive();
   if (state.scope === "monitored") {
     document.querySelector("#rtoReportListTitle").textContent = "My selected RTOs";
     const q = searchInput.value.trim().toLowerCase();
@@ -450,10 +472,10 @@ function renderReportList() {
   if (state.currentEvidenceMode) {
     document.querySelector("#rtoReportListTitle").textContent = "Current RTO evidence";
     document.querySelector("#rtoReportListMeta").textContent = `${fmt(state.reports.length)} shown | month-to-date source evidence`;
-    reportList.innerHTML = state.reports.map((entry) => `
+    reportList.innerHTML = orderedRtoReports().map((entry, index) => `
       <button type="button" class="rto-report-list-item${entry.rto === state.report?.rto && entry.state === state.report?.state ? " active" : ""}" data-current-rto="${escapeHtml(entry.rto)}" data-current-state="${escapeHtml(entry.state)}">
-        <span class="rto-report-rank">${fmt(entry.verifiedScopes)}/6</span>
-        <span class="rto-report-list-copy"><strong>${escapeHtml(entry.rto)}</strong><small>${escapeHtml(entry.state)} | MTD ${fmt(entry.totalMonthToDate)}</small></span>
+        ${registrationSortRank(entry, index, `${fmt(entry.verifiedScopes)}/6`)}
+        <span class="rto-report-list-copy"><strong>${escapeHtml(entry.rto)}</strong><small>${escapeHtml(entry.state)} | ${escapeHtml(reportEvLabel(entry))} | MTD ${fmt(entry.totalMonthToDate)}</small></span>
         <span class="rto-report-list-status ${entry.verifiedScopes === 6 ? "status-ready" : "status-needs-review"}">${entry.verifiedScopes === 6 ? "Verified" : "Partial"}</span>
       </button>
     `).join("") || `<p class="result-empty">No RTO evidence matches this search.</p>`;
@@ -476,9 +498,9 @@ function renderReportList() {
     reportList.innerHTML = `<p class="result-empty">No RTO reports match the current filters.</p>`;
     return;
   }
-  reportList.innerHTML = orderedRtoReports().map((report) => `
+  reportList.innerHTML = orderedRtoReports().map((report, index) => `
     <button type="button" class="rto-report-list-item${report.id === state.report?.id ? " active" : ""}" data-report-id="${report.id}">
-      <span class="rto-report-rank">${!monthlyRtoSortActive() && report.cohortRank ? `#${report.cohortRank}` : "--"}</span>
+      ${registrationSortRank(report, index, !registrationSortActive() && report.cohortRank ? `#${report.cohortRank}` : "--")}
       <span class="rto-report-list-copy">
         <strong>${escapeHtml(report.rto)}</strong>
         <small>${escapeHtml(report.state)} | ${escapeHtml(reportEvLabel(report))}</small>
@@ -688,6 +710,7 @@ function renderPeriodRegistrationDetail(report) {
   const official = cadence === "monthly" && report.payload.source?.fullMonthSource === "official_vahan";
   const values = official || complete ? metrics.period : metrics.subtotal;
   const label = official ? "Official VAHAN · full month" : complete ? "Full period" : "Verified days only";
+  const periodShare = official || complete ? registrationShareMetrics(metrics.period?.ev, metrics.period?.ice).share : null;
   const apiBase = report.monitored ? "/api/rto-reports/monitored" : "/api/rto-reports";
   reportDetail.innerHTML = `
     <header class="rto-report-detail-head">
@@ -704,9 +727,8 @@ function renderPeriodRegistrationDetail(report) {
       ${metricBlock("ICE registrations", values.ice, label)}
       ${metricBlock("Total registrations", values.total, label)}
       ${metricBlock("Daily coverage", `${coverage.verifiedDays} / ${coverage.expectedDays}`, "Verified days")}
-      ${cadence === "monthly" ? metricBlock("Full-month EV share",
-        Number.isFinite(metrics.period?.total) && metrics.period.total > 0 && metrics.period.ev >= 0
-          ? `${(metrics.period.ev / metrics.period.total * 100).toFixed(2)}%` : "Unavailable", "Active 2W, 3W and 4W") : ""}
+      ${metricBlock(cadence === "monthly" ? "Full-month EV share" : "Full-week EV share",
+        periodShare === null ? "Unavailable" : `${periodShare.toFixed(2)}%`, "Active 2W, 3W and 4W")}
     </section>
     ${quality.warnings.map((warning) => `<p class="rto-report-quality">${escapeHtml(warning)}</p>`).join("")}
     ${cadence === "monthly" ? renderMonthlyEvChange(report.payload.evCategoryChange) : ""}
@@ -1144,23 +1166,23 @@ function renderCurrentFuelDistribution(entry) {
 }
 
 function reportEvLabel(report) {
-  if (state.cadence === "daily") {
-    return Number.isFinite(report.periodEv) ? `Daily EV ${signed(report.periodEv)}` : "Daily registrations unavailable";
-  }
-  if (monthlyRtoSortActive()) {
-    const metrics = monthlyRtoMetrics(report);
+  if (registrationSortActive()) {
+    const metrics = registrationSortMetrics(report);
     const coverage = report.source?.coverage;
+    const cadence = state.cadence;
     const days = coverage ? ` | ${coverage.verifiedDays}/${coverage.expectedDays} days verified` : "";
+    const period = cadence === "daily" ? "daily" : cadence === "weekly" ? "full-week" : "full-month";
     if (metrics.share === null) {
-      return metrics.total === 0 ? `Unranked · 0 registrations${days}` : `Unranked · full-month total unavailable${days}`;
+      if (metrics.total === 0) return `Unranked · 0 registrations${days}`;
+      const ev = state.currentEvidenceMode ? report.daily?.ev : report.periodEv;
+      const ice = state.currentEvidenceMode ? report.daily?.ice : report.periodIce;
+      if (ev < 0 || ice < 0) return `Unranked · source correction${days}`;
+      return `Unranked · ${period} total unavailable${days}`;
+    }
+    if (cadence === "daily") {
+      return `${metrics.share.toFixed(2)}% EV · Daily EV ${signed(metrics.ev)} of ${fmt(metrics.total)} registrations`;
     }
     return `${metrics.share.toFixed(2)}% EV · ${fmt(metrics.ev)} of ${fmt(metrics.total)} registrations${days}`;
-  }
-  if (report.source?.coverage) {
-    const { verifiedDays, expectedDays } = report.source.coverage;
-    return Number.isFinite(report.periodEv)
-      ? `EV registrations ${fmt(report.periodEv)} | ${verifiedDays}/${expectedDays} days`
-      : `${verifiedDays}/${expectedDays} verified days`;
   }
   return `EV stock ${fmt(report.mtdEv)}`;
 }
@@ -1475,7 +1497,7 @@ async function loadHistoricalEvidence(date) {
   }
 }
 statusFilter.addEventListener("change", loadReports);
-monthlySort.addEventListener("change", renderReportList);
+registrationSort.addEventListener("change", renderReportList);
 searchInput.addEventListener("input", () => {
   clearTimeout(state.searchTimer);
   state.searchTimer = setTimeout(loadReports, 220);
