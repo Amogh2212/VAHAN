@@ -83,7 +83,7 @@ async function loadInitialState() {
     state.csrfToken = me.csrfToken ?? null;
     state.batches = batchesBody.batches ?? [];
     state.readiness = readiness;
-    renderReadiness(readiness);
+    renderReadiness();
     if (location.hash === "#my-rtos" && state.scope !== "monitored") selectRtoScope("monitored");
     else selectCadence(state.cadence);
   } catch (error) {
@@ -91,74 +91,34 @@ async function loadInitialState() {
   }
 }
 
-function renderReadiness(readiness) {
+function renderReadiness() {
   document.body.classList.remove("rto-reports-source-error");
-  const readinessPanel = document.querySelector(".rto-report-readiness");
-  const title = document.querySelector("#rtoReportReadinessTitle");
-  const metrics = document.querySelector("#rtoReportReadinessMetrics");
-  const status = document.querySelector("#rtoReportReadinessStatus");
-  const message = document.querySelector("#rtoReportReadinessMessage");
-  readinessPanel?.classList.remove("is-unavailable");
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
     tab.disabled = false;
     tab.removeAttribute("aria-disabled");
   }
-  const complete = readiness.completeRtos ?? 0;
-  const expected = readiness.expectedRtos ?? 100;
-  metrics.innerHTML = `<span><strong>${fmt(complete)}</strong> / ${fmt(expected)} complete</span><span><strong>${fmt(readiness.cohortSize ?? 0)}</strong> frozen members</span>`;
-  if (message) {
-    message.hidden = true;
-    message.textContent = "";
+
+  // Keep the heading tied to the latest collection, not the selected report.
+  const readiness = state.readiness;
+  const run = readiness?.run;
+  const lastFetched = document.querySelector("#rtoReportLastFetched");
+  const coverage = document.querySelector("#rtoReportFetchCoverage");
+  const observedAt = Math.max(...(readiness?.currentCycleEvidence ?? [])
+    .map((entry) => Date.parse(entry.observedAt)).filter(Number.isFinite));
+  const completedAt = Date.parse(run?.completedAt);
+  const fetchTime = Number.isFinite(observedAt) ? observedAt
+    : readiness?.completeRtos > 0 ? completedAt : NaN;
+  if (Number.isFinite(fetchTime)) {
+    const date = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(fetchTime);
+    lastFetched.textContent = `Last fetched: ${date}`;
+  } else {
+    lastFetched.textContent = run?.snapshotDate
+      ? `Latest snapshot: ${longDate(run.snapshotDate)}`
+      : "No fetch recorded yet";
   }
-  status.className = `status-pill ${readiness.eligible
-    ? "status-ready"
-    : readiness.reason === "cohort_incomplete"
-      ? "status-ready-with-warnings"
-      : "status-needs-review"}`;
-  if (state.cadence === "daily" && readiness.dailyRegistrationEligible !== true) {
-    // Every incomplete RTO is part of the partial-coverage cohort. Some may
-    // have zero verified scopes; those remain explicitly unverified rather
-    // than disappearing from the coverage summary.
-    const partialRtos = (readiness.missingRtos ?? []).filter((entry) => Number(entry.validReports) < 6);
-    const verifiedPartialScopes = partialRtos.reduce((total, entry) => total + Number(entry.validReports ?? 0), 0);
-    const examples = partialRtos.slice(0, 3)
-      .map((entry) => `${entry.rto}: ${fmt(entry.validReports)}/6`)
-      .join("; ");
-    title.textContent = partialRtos.length ? "Daily registrations partially collected" : "Daily registrations unavailable";
-    status.className = "status-pill status-needs-review";
-    status.textContent = partialRtos.length ? "Partial evidence" : "Comparison incomplete";
-    metrics.innerHTML = partialRtos.length
-      ? `<span><strong>${fmt(complete)}</strong> / ${fmt(expected)} RTOs complete</span><span><strong>${fmt(partialRtos.length)}</strong> partial RTOs · ${fmt(verifiedPartialScopes)} verified scopes</span>`
-      : `<span><strong>${fmt(complete)}</strong> / ${fmt(expected)} RTOs with six registration scopes</span><span><strong>${fmt(readiness.comparisonEligibleRtos ?? 0)}</strong> / ${fmt(expected)} comparison-eligible</span>`;
-    if (message) {
-      message.hidden = false;
-      message.textContent = partialRtos.length
-        ? `Verified scopes stay available for review. Incomplete RTOs are excluded from the Daily total. Examples: ${examples}${partialRtos.length > 3 ? "; …" : ""}`
-        : readiness.dailyRegistrationReason || "Consecutive compatible monthly-registration observations are incomplete.";
-    }
-    return;
-  }
-  if (readiness.eligible) {
-    title.textContent = `${readiness.run?.snapshotDate ?? "Current cycle"} ready for reporting`;
-    status.textContent = `${fmt(complete)} / ${fmt(expected)}`;
-    return;
-  }
-  if (readiness.reason === "cohort_incomplete") {
-    title.textContent = `${expected - complete} RTO${expected - complete === 1 ? "" : "s"} remaining`;
-    status.textContent = `${fmt(complete)} available`;
-    if (message) {
-      message.hidden = false;
-      message.textContent = `The source cycle is incomplete. Showing the ${fmt(complete)} completed RTOs below; ${fmt(expected - complete)} unavailable RTOs are marked for review and are not treated as zero.`;
-    }
-    return;
-  }
-  if (readiness.reason === "cohort_size_not_100") {
-    title.textContent = `Frozen cohort has ${readiness.cohortSize ?? 0} RTOs`;
-    status.textContent = "Ineligible";
-    return;
-  }
-  title.textContent = "Awaiting the first frozen top-100 cycle";
-  status.textContent = "No cohort";
+
+  coverage.hidden = !run;
+  coverage.textContent = run ? `${fmt(readiness.completeRtos ?? 0)} of ${fmt(readiness.expectedRtos ?? 100)} RTOs complete` : "";
 }
 
 function activeEvidenceReadiness() {
@@ -187,7 +147,7 @@ function activateEvidence(readiness) {
 function selectCadence(cadence) {
   state.cadence = cadence;
   state.evidenceReadiness = null;
-  if (state.readiness) renderReadiness(state.readiness);
+  if (state.readiness) renderReadiness();
   ++state.requestId;
   ++state.detailRequestId;
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
@@ -1358,13 +1318,8 @@ function renderEmptyDetail(
 function renderError(message) {
   console.error("RTO report source request failed.", message);
   document.body.classList.add("rto-reports-no-batch", "rto-reports-source-error");
-  const readiness = document.querySelector(".rto-report-readiness");
-  readiness?.classList.add("is-unavailable");
-  document.querySelector("#rtoReportReadinessTitle").textContent = "Report source unavailable";
-  document.querySelector("#rtoReportReadinessMetrics").innerHTML = "<span>No report data loaded</span>";
-  const readinessStatus = document.querySelector("#rtoReportReadinessStatus");
-  readinessStatus.textContent = "Unavailable";
-  readinessStatus.className = "status-pill tracked-run-failed";
+  document.querySelector("#rtoReportLastFetched").textContent = "Fetch status unavailable";
+  document.querySelector("#rtoReportFetchCoverage").hidden = true;
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
     tab.disabled = true;
     tab.setAttribute("aria-disabled", "true");
@@ -1489,7 +1444,7 @@ batchDateInput?.addEventListener("change", () => {
   statusFilter.disabled = false;
   if (periodLabel) periodLabel.textContent = "Report period";
   if (periodHelp) periodHelp.textContent = "Select a generated report period.";
-  if (state.readiness) renderReadiness(state.readiness);
+  if (state.readiness) renderReadiness();
   selectBatch(batch.id);
 });
 
@@ -1498,7 +1453,7 @@ async function loadHistoricalEvidence(date) {
   try {
     const readiness = await apiJson(`/api/rto-reports/evidence?date=${encodeURIComponent(date)}`);
     if (requestId !== state.requestId || state.cadence !== "daily") return;
-    renderReadiness(readiness);
+    renderReadiness();
     activateEvidence(readiness);
   } catch (error) {
     if (requestId !== state.requestId) return;

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Daily, weekly, and monthly registration reports for the fixed 100-RTO cohort and your selected RTOs." />
     <title>VAHAN RTO Reports</title>
-    <link rel="stylesheet" href="/styles.css?v=rto-switch-containment" />
+    <link rel="stylesheet" href="/styles.css?v=rto-fetch-heading" />
 
   <link rel="stylesheet" href="/atlas.css?v=rto-switch-match" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
@@ -17,26 +17,17 @@
 
       <main class="shell tracked-shell rto-report-shell" id="mainContent" tabindex="-1">
         <section class="tracked-topbar">
-          <div class="hero-title-row">
-
+          <div class="rto-report-title-row">
             <div>
               <p class="eyebrow" id="rtoReportScopeLabel">Fixed 100-RTO cohort</p>
               <h1>RTO reports</h1>
               <p class="compare-empty" id="rtoReportSubtitle">Daily, weekly, and monthly reports for each frozen cohort member.</p>
             </div>
+            <div class="rto-report-fetch-summary" id="rtoReportFetchSummary" aria-live="polite">
+              <span id="rtoReportLastFetched">Checking last fetch…</span>
+              <span id="rtoReportFetchCoverage" hidden></span>
+            </div>
           </div>
-        </section>
-
-        <section class="rto-report-readiness" aria-labelledby="rtoReportReadinessTitle">
-          <div>
-            <span class="panel-kicker">Collection gate</span>
-            <strong id="rtoReportReadinessTitle">Checking top-100 readiness</strong>
-          </div>
-          <div class="rto-report-readiness-metrics" id="rtoReportReadinessMetrics">
-            <span>Checking source coverage</span>
-          </div>
-          <span class="status-pill" id="rtoReportReadinessStatus">Checking</span>
-          <p class="rto-report-readiness-message" id="rtoReportReadinessMessage" hidden></p>
         </section>
 
         <section class="rto-report-toolbar" aria-label="Report controls">
@@ -146,6 +137,6 @@
       </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/rto-reports.js?v=compact-rto-filters" defer></script>
+    <script src="/rto-reports.js?v=rto-fetch-heading" defer></script>
   </body>
 </html>

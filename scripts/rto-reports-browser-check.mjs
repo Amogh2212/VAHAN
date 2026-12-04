@@ -91,8 +91,7 @@ async function main() {
     assert.equal(await emptyPage.getByRole("heading", { name: "No reports generated yet" }).isVisible(), true);
     assert.match(await emptyPage.locator(".rto-report-empty p").innerText(), /six EV\/ICE and 2W\/3W\/4W monthly-registration observations/);
     await assertTabsContained(emptyPage);
-    await assertReadinessPillAligned(emptyPage);
-    await assertReadinessContentsContained(emptyPage);
+    await assertFetchHeadingContained(emptyPage);
     await assertNoPageOverflow(emptyPage);
     await emptyPage.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-empty.png"), fullPage: true });
     let guestPrivateRequests = 0;
@@ -104,6 +103,7 @@ async function main() {
     assert.equal(await guestSignIn.isHidden(), true);
     await emptyPage.getByRole("button", { name: "My selected RTOs", exact: true }).click();
     assert.equal(await guestSignIn.isVisible(), true);
+    assert.equal(await emptyPage.locator("#rtoReportFetchSummary").isHidden(), true);
     assert.equal(await guestSignIn.getByRole("link", { name: "Sign in", exact: true }).getAttribute("href"),
       "/auth/google?returnTo=%2Frto-reports.html%23my-rtos");
     assert.equal(await emptyPage.locator("#monitoredRtoSection").isHidden(), true);
@@ -126,7 +126,9 @@ async function main() {
 
     await page.goto(`${BASE_URL}/rto-reports.html`, { waitUntil: "networkidle" });
     assert.equal(await page.getByRole("heading", { name: "RTO reports", exact: true }).isVisible(), true);
-    assert.equal(await page.locator("#rtoReportReadinessStatus").innerText(), "100 / 100");
+    assert.equal(await page.getByText("Collection gate", { exact: true }).count(), 0);
+    assert.equal(await page.locator("#rtoReportLastFetched").innerText(), "Last fetched: 24 Jul 2026");
+    assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
     assert.equal(await page.locator(".rto-report-list-item").count(), 100);
     assert.equal(await page.getByRole("heading", { name: "Pune Central RTO" }).isVisible(), true);
     assert.equal(await page.getByRole("heading", { name: "Top 5 makers", exact: true }).isVisible(), true);
@@ -195,8 +197,7 @@ async function main() {
     assert.equal(await page.locator(".rto-current-fuel-row").count(), 3);
     assert.equal(await page.locator("#rtoReportBatchCsv").getAttribute("href"), "/api/rto-reports/batches/901.csv");
     await assertTabsContained(page);
-    await assertReadinessPillAligned(page);
-    await assertReadinessContentsContained(page);
+    await assertFetchHeadingContained(page);
     await assertNoPageOverflow(page);
     await page.screenshot({ path: path.join(OUTPUT_DIR, "rto-reports-desktop.png"), fullPage: true });
 
@@ -260,7 +261,7 @@ async function main() {
     await page.locator("#rtoReportStatusFilter").selectOption("");
     await page.waitForFunction(() => document.querySelectorAll(".rto-report-list-item").length === 100);
     await page.waitForLoadState("networkidle");
-    await assertReadinessContentsContained(page);
+    await assertFetchHeadingContained(page);
     await assertNoPageOverflow(page);
     const metricColumns = await page.locator('.rto-report-metrics[aria-label="Month-to-date source totals"]').evaluate((element) =>
       getComputedStyle(element).gridTemplateColumns.split(" ").length);
@@ -279,6 +280,8 @@ async function main() {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator("#rtoReportPeriodStatus").innerText(), "MONTH-TO-DATE SNAPSHOT");
+    assert.equal(await page.locator("#rtoReportLastFetched").innerText(), "Last fetched: 24 Jul 2026");
+    assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
     assert.equal(await page.locator(".rto-report-list-item").count(), 3);
     assert.match(await page.locator(".rto-report-detail").innerText(), /6\/6 verified monthly-registration scopes/i);
     await page.locator('.rto-annual-oem-result[aria-busy="false"]').waitFor();
@@ -286,7 +289,7 @@ async function main() {
     assert.match(await page.locator(".rto-report-detail").innerText(), /Daily total\s+\+489/i);
     assert.match(await page.locator(".rto-report-metrics").innerText(), /EV registrations\s+[\d,]+↑ \+91/i);
     assert.match(await page.locator(".rto-current-daily-change.is-up").first().innerText(), /↑ \+91/);
-    await assertReadinessContentsContained(page);
+    await assertFetchHeadingContained(page);
     await assertNoPageOverflow(page);
     const monitoredPage = await browser.newPage({ viewport: { width: 900, height: 800 } });
     await monitoredPage.route("**/api/rto-reports/**", fulfillEmptyReportApi);
@@ -350,6 +353,10 @@ async function main() {
     const fallbackPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await fallbackPage.route("**/api/rto-reports/**", async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === "/api/rto-reports/readiness") {
+        return json(route, { expectedRtos: 100, completeRtos: 68, dailyRegistrationEligible: false,
+          run: { snapshotDate: "2026-07-24", completedAt: "2026-07-24T08:00:00Z", succeededRtos: 70 } });
+      }
       if (url.pathname === "/api/rto-reports/oem-daily") {
         await json(route, { state: url.searchParams.get("state"), rto: url.searchParams.get("rto"), date: url.searchParams.get("date"), selectionYear: 2025, baselineId: null, segments: [] });
         return;
@@ -357,6 +364,8 @@ async function main() {
       await fulfillReportApi(route);
     });
     await fallbackPage.goto(`${BASE_URL}/rto-reports.html`, { waitUntil: "networkidle" });
+    assert.equal(await fallbackPage.locator("#rtoReportFetchCoverage").innerText(), "68 of 100 RTOs complete");
+    await assertFetchHeadingContained(fallbackPage);
     assert.match(await fallbackPage.locator(".rto-daily-oem").innerText(), /Daily OEM comparison unavailable for this report date/);
     assert.match(await fallbackPage.locator(".rto-daily-oem").innerText(), /Calendar year 2026 · Supporting annual evidence/);
     assert.equal(await fallbackPage.locator(".rto-oem-daily-value").count(), 0, "annual figures must never be rendered as daily changes");
@@ -556,7 +565,7 @@ async function fulfillReportApi(route) {
       comparisonEligibleRtos: 100,
       dailyRegistrationReason: null,
       missingRtos: [],
-      run: { id: 77, snapshotDate: "2026-07-24", reportCohortSize: 100 },
+      run: { id: 77, snapshotDate: "2026-07-24", completedAt: "2026-07-23T22:00:00Z", reportCohortSize: 100 },
     });
     return;
   }
@@ -724,44 +733,20 @@ async function assertTabsContained(page) {
   }
 }
 
-async function assertReadinessPillAligned(page) {
-  const style = await page.locator("#rtoReportReadinessStatus").evaluate((pill) => {
-    const computed = getComputedStyle(pill);
+async function assertFetchHeadingContained(page) {
+  const layout = await page.locator(".rto-report-title-row").evaluate((row) => {
+    const heading = row.querySelector("h1").getBoundingClientRect();
+    const summary = row.querySelector("#rtoReportFetchSummary");
+    const rect = summary.getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    const style = getComputedStyle(summary);
     return {
-      display: computed.display,
-      alignItems: computed.alignItems,
-      justifyItems: computed.justifyItems,
-      alignSelf: computed.alignSelf,
-      justifySelf: computed.justifySelf,
-      lineHeight: computed.lineHeight,
+      contained: rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1,
+      positioned: innerWidth <= 780 ? rect.top >= heading.bottom : rect.left >= heading.right,
+      borderless: style.borderTopWidth === "0px" && style.backgroundColor === "rgba(0, 0, 0, 0)", diagnostic: { heading: heading.toJSON(), rect: rect.toJSON(), row: getComputedStyle(row).display, width: innerWidth, grid: getComputedStyle(row).gridTemplateColumns },
     };
   });
-  assert.ok(["grid", "inline-grid"].includes(style.display));
-  assert.equal(style.alignItems, "center");
-  assert.equal(style.justifyItems, "center");
-  assert.equal(style.alignSelf, "center");
-  assert.equal(style.justifySelf, "end");
-  assert.notEqual(style.lineHeight, "normal");
-}
-
-async function assertReadinessContentsContained(page) {
-  const geometry = await page.locator(".rto-report-readiness").evaluate((panel) => {
-    const panelRect = panel.getBoundingClientRect();
-    const children = [...panel.children]
-      .filter((child) => !child.hidden)
-      .map((child) => {
-        const rect = child.getBoundingClientRect();
-        return { left: rect.left, right: rect.right };
-      });
-    return {
-      panel: { left: panelRect.left, right: panelRect.right },
-      children,
-    };
-  });
-  for (const child of geometry.children) {
-    assert.ok(child.left >= geometry.panel.left - 1, "readiness content must not extend past the left edge");
-    assert.ok(child.right <= geometry.panel.right + 1, "readiness content must not extend past the right edge");
-  }
+  assert.equal(layout.contained && layout.positioned && layout.borderless, true, JSON.stringify(layout));
 }
 
 function batch(id, cadence, periodStart, periodEnd) {

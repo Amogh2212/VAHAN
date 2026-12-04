@@ -301,58 +301,28 @@ body::before {
   width: min(1500px, 100%);
 }
 
-.rto-report-readiness {
+.rto-report-shell .rto-report-title-row {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) auto auto;
-  gap: 12px 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 18px 20px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
+  gap: 8px 24px;
 }
 
-.rto-report-readiness-message {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0;
-  max-width: 100ch;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.rto-report-readiness > :first-child,
-.rto-report-readiness-metrics {
-  min-width: 0;
-}
-
-.rto-report-readiness strong,
-.rto-report-readiness span {
-  display: block;
-}
-
-.rto-report-readiness-metrics {
+.rto-report-fetch-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 28px;
+  gap: 6px 16px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
 }
 
-.rto-report-readiness-metrics strong {
+.rto-report-fetch-summary :last-child {
   color: var(--text-primary);
-  font-size: 18px;
+  font-weight: 650;
 }
 
-.rto-report-readiness > .status-pill {
-  display: inline-grid;
-  place-items: center;
-  align-self: center;
-  justify-self: end;
-  line-height: 1;
-  white-space: nowrap;
+.rto-reports-monitored-scope .rto-report-fetch-summary {
+  display: none;
 }
 
 .rto-report-toolbar {
@@ -1450,10 +1420,6 @@ body::before {
   display: none;
 }
 
-.rto-reports-monitored-scope .rto-report-readiness {
-  display: none;
-}
-
 .rto-reports-monitored-scope .rto-report-detail {
   display: block;
 }
@@ -1482,14 +1448,9 @@ body::before {
 }
 
 @media (max-width: 780px) {
-  .rto-report-readiness {
-    grid-template-columns: 1fr auto;
-    gap: 12px;
-  }
-
-  .rto-report-readiness-metrics {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .rto-report-shell .rto-report-title-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .rto-report-toolbar {
@@ -1556,12 +1517,6 @@ body::before {
 }
 
 @media (max-width: 480px) {
-  .rto-report-readiness-metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
   .rto-report-metrics {
     grid-template-columns: 1fr;
   }
