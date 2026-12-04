@@ -20,23 +20,49 @@ assert.equal(validateMonthlyOemSelection(selection.evidence,{ ...scope,vehicleCa
 assert.equal(validateMonthlyOemSelection({ ...selection.evidence,month:"2026-12" },scope),false);
 assert.equal(monthlyOemSelectionEvidence({ month:"2026-11",scope,total:106,subsetTotal:90,makerCounts }).ranking.status,"unavailable");
 
-function sourceFixture({ total = 100, missing = false, second = total } = {}) {
+function sourceFixture({ total = 100, missing = false, second = total, extra = {}, requests = [] } = {}) {
   let head = 0;
   return async (url) => {
     const { pathname,searchParams } = new URL(url);
+    requests.push({pathname,makers:searchParams.getAll("vehicleMakers[]")});
     if (pathname.endsWith("top5Makerchart")) return Response.json({ labels:Object.keys(counts),datasets:[{ data:Object.values(counts) }] });
     assert.ok(pathname.endsWith("durationWiseRegistrationTable"));
     const list = searchParams.getAll("vehicleMakers[]");
-    const value = list.length ? list.reduce((sum, maker) => sum+counts[maker],0) : head++ ? second : total;
+    const value = list.length ? list.reduce((sum, maker) => sum+(counts[maker] ?? extra[maker] ?? 0),0) : head++ ? second : total;
     return Response.json(missing ? [] : [{ yearAsString:"2026 November",registeredVehicleCount:value }]);
   };
 }
-const sourceOptions = { scope,date,previousMakers:[{ id:"A",name:"A" }], resolveMaker:async (name) => ({ id:name,name }),
+const sourceOptions = { scope,date,extraMakerIds:[],previousMakers:[{ id:"A",name:"A" }], resolveMaker:async (name) => ({ id:name,name }),
   resolveScope:async () => ({ stateCode:"MH",rtoCode:"12",vehicleClasses:[],vehicleCategories:["TW"],fuels:["EV"] }) };
 assert.equal((await fetchPreviousMonthOemRanking({ ...sourceOptions,fetchImpl:sourceFixture() })).ranking.status,"verified");
 assert.equal((await fetchPreviousMonthOemRanking({ ...sourceOptions,fetchImpl:sourceFixture({ total:106 }) })).ranking.status,"unavailable");
 assert.equal((await fetchPreviousMonthOemRanking({ ...sourceOptions,fetchImpl:sourceFixture({ missing:true }) })).evidence,undefined);
 assert.match((await fetchPreviousMonthOemRanking({ ...sourceOptions,fetchImpl:sourceFixture({ second:101 }) })).ranking.reason,/changed/);
+
+const fastRequests = [];
+const fast = await fetchPreviousMonthOemRanking({ ...sourceOptions, extraMakerIds:["F"], fetchImpl:sourceFixture({ requests:fastRequests }) });
+assert.equal(fast.extraMakersChecked,0);
+assert.ok(fastRequests.every(req=>!req.makers.includes("F")), "Do not expand a certified shortlist");
+const rescueRequests = [];
+const rescued = await fetchPreviousMonthOemRanking({ ...sourceOptions,extraMakerIds:["F","A","F"],
+  fetchImpl:sourceFixture({total:106,extra:{F:5},requests:rescueRequests}) });
+assert.equal(rescued.extraMakersChecked,1);
+assert.equal(rescued.ranking.status,"verified");
+assert.equal(rescued.ranking.remainder,11);
+assert.equal(validateMonthlyOemSelection(rescued.evidence,scope),true);
+assert.equal(rescueRequests.filter(r=>r.makers.join(",")==="A").length,1,"Reuse the fast pass's counts");
+assert.equal(rescueRequests.filter(r=>r.makers.join(",")==="F").length,1,"Deduplicate the expansion");
+const unproven = await fetchPreviousMonthOemRanking({ ...sourceOptions,extraMakerIds:["F"],
+  fetchImpl:sourceFixture({total:108,extra:{F:1}}) });
+assert.equal(unproven.extraMakersChecked,1);
+assert.equal(unproven.evidence,undefined,"When coverage remains inadequate, keep the fallback");
+const failedSourceRequests = [];
+const missing = await fetchPreviousMonthOemRanking({...sourceOptions,extraMakerIds:["F"],
+  fetchImpl:sourceFixture({missing:true,requests:failedSourceRequests})});
+assert.equal(missing.evidence,undefined);
+assert.equal(failedSourceRequests.length,1,"Missing headline does not trigger expansion");
+await assert.rejects(fetchPreviousMonthOemRanking({ ...sourceOptions,extraMakerIds:Array.from({length:45},(_,i)=>String(i)),
+  fetchImpl:sourceFixture() }),/oversized/);
 
 const cohort = Array.from({length:100},(_,i) => ({rank:i+1,state:scope.state,rto:i? `RTO ${i+1}`:scope.rto}));
 const annual = {id:"1",selection_year:2025,cohort};
