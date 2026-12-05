@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fetchPreviousMonthOemRanking, monthlyOemSelectionEvidence, previousOemMonth, validateMonthlyOemSelection } from "../lib/rto-oem-monthly-pilot.mjs";
+import { fetchPreviousMonthOemRanking, fetchPreviousMonthNationalOemRanking, nationalOemCandidateIds, monthlyOemSelectionEvidence, previousOemMonth, validateMonthlyOemSelection } from "../lib/rto-oem-monthly-pilot.mjs";
 import { parseTrackingArguments, runOemTrackingCollection } from "./collect-rto-oem-tracking.mjs";
 
 const scope = { state:"Maharashtra",rto:"Pune",fuelGroup:"EV",vehicleCategory:"2W" };
@@ -64,6 +64,36 @@ assert.equal(failedSourceRequests.length,1,"Missing headline does not trigger ex
 await assert.rejects(fetchPreviousMonthOemRanking({ ...sourceOptions,extraMakerIds:Array.from({length:45},(_,i)=>String(i)),
   fetchImpl:sourceFixture() }),/oversized/);
 
+const india = {state:"All India",rto:"All RTOs",fuelGroup:"EV",vehicleCategory:"2W"};
+const indiaRanking = { ranking:{...selection.ranking,scope:india} };
+assert.deepEqual(nationalOemCandidateIds(indiaRanking,"2026-11"),["A","B","C","D","E"]);
+assert.deepEqual(nationalOemCandidateIds(indiaRanking,"2026-10"),[]);
+assert.deepEqual(nationalOemCandidateIds({...selection},"2026-11"),[]);
+const priorityRequests = [];
+const prioritized = await fetchPreviousMonthOemRanking({...sourceOptions,priorityMakerIds:["F","A"],previousMakers:[{id:"A",name:"A"}],
+  fetchImpl:sourceFixture({ requests:priorityRequests })});
+assert.deepEqual(priorityRequests.filter(r=>r.makers.length===1).map(r=>r.makers[0]),["F","A","B","C","D","E"]);
+assert.equal(prioritized.ranking.status,"verified");
+assert.ok(!prioritized.ranking.makers.some(m=>m.id==="F"),"A national maker cannot take a local slot without local counts");
+
+const nationalSource = sourceFixture();
+const option = (id, items) => `<select id="${id}">${items.map(([value,label])=>`<option value="${value}">${label}</option>`).join("")}</select>`;
+const {RTO_DAILY_CATEGORY_FILTERS,RTO_DAILY_FUEL_FILTERS} = await import("../lib/rto-daily-snapshots.mjs");
+const select = (id, values) => option(id,values.map(x=>[x,x]));
+const national = await fetchPreviousMonthNationalOemRanking({date,extraMakerIds:[],fetchImpl:async url=>{
+  const {pathname,searchParams} = new URL(url);
+  if (pathname.endsWith("/vahan")) return new Response(
+    option("stateCode",[["","--- Select State ---"]])+option("rtoCode",[["0","--- Select RTO ---"]])
+    +select("vehicleSubCategory",RTO_DAILY_CATEGORY_FILTERS["2W"].vehicleCategories)
+    +select("vehicleClass",RTO_DAILY_CATEGORY_FILTERS["2W"].vehicleClasses??[])
+    +select("vehicleFuel",RTO_DAILY_FUEL_FILTERS.EV));
+  if(pathname.endsWith("/vehicle-makers")) return Response.json([searchParams.get("search")]);
+  assert.equal(searchParams.get("rtoCode"),"0");
+  assert.ok(!searchParams.get("stateCode"),"Do not use a state or RTO filter on the national request");
+  return nationalSource(url);
+}});
+assert.deepEqual(nationalOemCandidateIds(national,"2026-11"),["A","B","C","D","E"]);
+
 const cohort = Array.from({length:100},(_,i) => ({rank:i+1,state:scope.state,rto:i? `RTO ${i+1}`:scope.rto}));
 const annual = {id:"1",selection_year:2025,cohort};
 const rows = [scope,{...scope,vehicleCategory:"3W"}].map(s=>({...s,status:"pending"}));
@@ -72,7 +102,9 @@ const seen = [];
 const priorList = [{id:"Old A",name:"Old A"}];
 const deps = {
   now:()=>Date.parse(`${date}T01:00:00Z`), log:()=>{}, acquireLock:async()=>()=>{},
-  fetchMonthly:async ({scope,previousMakers,beforeRequest})=>{
+  fetchNational:async()=>indiaRanking,
+  fetchMonthly:async ({scope,previousMakers,priorityMakerIds,beforeRequest})=>{
+    assert.deepEqual(priorityMakerIds,scope.vehicleCategory==="2W"?["A","B","C","D","E"]:[]);
     seen.push(scope);
     assert.deepEqual(previousMakers,priorList);
     await beforeRequest();

@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { validateRtoDailyLoadTestCohort } from "../lib/rto-daily-cohort.mjs";
 import { RTO_DAILY_CATEGORY_FILTERS, RTO_DAILY_FUEL_FILTERS, snapshotDateKey } from "../lib/rto-daily-snapshots.mjs";
-import { fetchPreviousMonthOemRanking, previousOemMonth } from "../lib/rto-oem-monthly-pilot.mjs";
+import { fetchPreviousMonthOemRanking, fetchPreviousMonthNationalOemRanking, nationalOemCandidateIds, previousOemMonth } from "../lib/rto-oem-monthly-pilot.mjs";
 import { sourceAccountsForShortRanking } from "../lib/rto-oem-tracking.mjs";
 
 const HELP = `collect-rto-oem-tracking.mjs --mode baseline|daily|monthly [--production]
@@ -147,7 +147,8 @@ export async function runOemMonthlyRefresh(options, deps) {
   const deadline = now() + options.timeBudgetMinutes * 60_000;
   const fetchRanking = deps.fetchMonthly ?? fetchPreviousMonthOemRanking;
   let release, baseline, lastRequest, requestCount = 0, attempted = 0, fallbackCount = 0;
-  const audit = (detail) => ({ contract: "oem-monthly-refresh-v1", date, sourceMonth, baselineId: baseline?.id ?? null,
+  let nationalPriority = { month:sourceMonth,status:"not_checked",makerIds:[] };
+  const audit = (detail) => ({ contract: "oem-monthly-refresh-v1", date, sourceMonth, nationalPriority, baselineId: baseline?.id ?? null,
     startedAt, finishedAt: dateIso(now), requestCount, attempted, fallbackCount, ...detail });
   function checkBudget() {
     try { release?.assertHeld?.(); } catch { throw new CollectionStopped("Shared VAHAN scrape lock was lost."); }
@@ -178,6 +179,23 @@ export async function runOemMonthlyRefresh(options, deps) {
       store.getOemBaselineScopes({ baselineId:fallbackId })]);
     const previousByScope = new Map(previous.map((scope) => [scopeKey(scope),scope]));
     const pending = new Set(staged.filter((scope) => statusOf(scope) === "pending").map(scopeKey));
+    if (deps.fetchNational && members.some(({state,rto})=>pending.has(scopeKey({state,rto,fuelGroup:"EV",vehicleCategory:"2W"})))) {
+      const start = now();
+      try {
+        const source = await deps.fetchNational({ date,beforeRequest:async()=>{
+          checkBudget();
+          if (now()-start>=120000) throw new Error("National candidate check reached its two-minute budget.");
+          await beforeRequest();
+        } });
+        const makerIds = nationalOemCandidateIds(source,sourceMonth);
+        nationalPriority = {month:sourceMonth,status:makerIds.length?"verified":"unavailable",makerIds,
+          ...(makerIds.length?{}:{reason:safeReason(source.ranking?.reason ?? "No certified national top five.")})};
+      } catch (error) {
+        if (error instanceof CollectionStopped || ["OEM_COLLECTION_STOPPED","VAHAN_SCRAPE_LOCK_LOST"].includes(error?.code)) throw error;
+        nationalPriority = {month:sourceMonth,status:"unavailable",makerIds:[],reason:safeReason(error.message)};
+      }
+      log(`National EV/2W candidates for ${sourceMonth}: ${nationalPriority.status}`);
+    }
     let consecutiveErrors = 0;
     for (const { state,rto } of members) for (const fuelGroup of ["EV","ICE"]) for (const vehicleCategory of ["2W","3W","4W"]) {
       const scope = { state,rto,fuelGroup,vehicleCategory };
@@ -186,7 +204,8 @@ export async function runOemMonthlyRefresh(options, deps) {
       const previousMakers = previousByScope.get(scopeKey(scope))?.makers ?? [];
       let result;
       try {
-        result = await fetchRanking({ scope,date,previousMakers,beforeRequest });
+        result = await fetchRanking({ scope,date,previousMakers,beforeRequest,
+          priorityMakerIds:fuelGroup==="EV"&&vehicleCategory==="2W"?nationalPriority.makerIds:[] });
         consecutiveErrors = 0;
       } catch (error) {
         if (error instanceof CollectionStopped || ["OEM_COLLECTION_STOPPED","VAHAN_SCRAPE_LOCK_LOST"].includes(error?.code)) throw error;
@@ -446,6 +465,7 @@ async function main() {
   try {
     const result = await runOemTrackingCollection(options, { store, acquireLock: acquireVahanScrapeLock,
       fetchBaseline: source.fetchOemTrackingBaselineSegment, fetchTracked: source.fetchTrackedOemSegment,
+      fetchNational: fetchPreviousMonthNationalOemRanking,
       delayMs: Number(process.env.RTO_DAILY_DELAY_MS) || 1200,
       latestCohortRunId: async () => (await query("select run_id from rto_daily_run_cohort_members group by run_id having count(*)=100 order by run_id desc limit 1")).rows[0]?.run_id,
       loadCohort: async (id) => (await query("select state,rto,cohort_rank as rank from rto_daily_run_cohort_members where run_id=$1 order by cohort_rank", [id])).rows,
