@@ -125,6 +125,7 @@
     "rto-oem-annual:collect": "node scripts/collect-rto-oem-annual.mjs",
     "rto-oem-annual:schema": "node scripts/apply-rto-oem-annual-schema.mjs",
     "check:oem-tracking": "node scripts/rto-oem-tracking-source-unit-check.mjs && node scripts/rto-oem-tracking-storage-unit-check.mjs && node scripts/rto-oem-tracking-collector-check.mjs",
+    "check:oem-chart:integration": "node scripts/rto-oem-chart-rotation-integration-check.mjs",
     "check:oem-tracking:integration": "node --env-file=.env.local-postgres scripts/rto-oem-tracking-integration-check.mjs",
     "rto-oem:tracking": "node scripts/collect-rto-oem-tracking.mjs",
     "rto-oem:tracking:schema": "node scripts/apply-rto-oem-tracking-schema.mjs",

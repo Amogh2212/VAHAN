@@ -1048,6 +1048,10 @@ function renderDailyOemPanel(host, data, params) {
   const segment = data?.segments?.find((item) => item.fuelGroup === state.oemFuel && item.vehicleCategory === state.oemCategory);
   const makers = [...(segment?.makers ?? [])].sort((a, b) => a.rank - b.rank);
   const selectionYear = data?.selectionYear ?? 2025;
+  const selectionPeriod = segment?.selectionDate ? new Intl.DateTimeFormat("en-IN", {
+    day:"numeric",month:"short",year:"numeric",timeZone:"UTC"
+  }).format(new Date(`${segment.selectionDate}T00:00:00Z`)) : String(selectionYear);
+  const selectionLabel = segment?.selectionDate ? `Local chart shortlist · Picked ${selectionPeriod}` : `${selectionYear} shortlist (fallback)`;
   if (data && !data.baselineId && data.annualOem) {
     renderAnnualOemSupportingPanel(host, data.annualOem, params);
     return;
@@ -1055,7 +1059,7 @@ function renderDailyOemPanel(host, data, params) {
   const usable = (maker) => ["available", "correction"].includes(maker.status) && Number.isFinite(maker.dailyChange);
   const max = Math.max(1, ...makers.filter(usable).map((maker) => Math.abs(maker.dailyChange)));
   const controls = (values, selected, name, label) => `<div class="rto-oem-selector" role="radiogroup" aria-label="${label}">${values.map((value) => `<button type="button" role="radio" aria-checked="${value === selected}" tabindex="${value === selected ? 0 : -1}" data-annual-${name}="${value}">${value}</button>`).join("")}</div>`;
-  host.innerHTML = `<div class="rto-report-section-head"><div><h3>Top 5 makers</h3><span>Selected from ${escapeHtml(selectionYear)} rankings · Daily observed change for ${escapeHtml(params.date)} (IST)</span></div></div>
+  host.innerHTML = `<div class="rto-report-section-head"><div><h3>Daily registrations for tracked makers</h3><span>${escapeHtml(selectionLabel)} · Observed change for ${escapeHtml(params.date)} (IST)</span></div></div>
     <div class="rto-oem-controls">${controls(["EV", "ICE"], state.oemFuel, "fuel", "OEM fuel group")}
     ${controls(OEM_CATEGORIES, state.oemCategory, "category", "OEM vehicle category")}</div>
     <div class="rto-annual-oem-result" aria-live="polite" aria-busy="${!data}">
@@ -1063,8 +1067,8 @@ function renderDailyOemPanel(host, data, params) {
       ${makers.length ? `<p class="rto-annual-oem-note">OEM counts fetched (IST): ${escapeHtml(oemObservationTime(makers.map(m=>m.observedAt).filter(Boolean).sort().at(-1)))}. Compare with the registration fetch time in the report, when available.</p>` : ""}
       ${segment?.refresh?.status === 'failed' ? `<p class="rto-annual-oem-note">Refresh failed at ${escapeHtml(oemObservationTime(segment.refresh.attemptedAt))}; showing saved counts. ${escapeHtml(segment.refresh.reason ?? '')}</p>` : ""}
       ${!data ? `<p>Loading saved daily OEM evidence…</p>` : !makers.length
-        ? `<p class="result-empty"><strong>${segment?.explicitZero ? `No OEMs selected in ${escapeHtml(selectionYear)}` : "Daily comparison unavailable"}</strong> · ${escapeHtml(segment?.reason ?? data.error ?? (segment?.explicitZero ? `The source confirmed zero registrations for this scope in ${selectionYear}.` : "No saved OEM baseline for this selection."))}</p>`
-        : `${!segment.rankingComplete ? `<p class="rto-annual-oem-note">${makers.length} named makers saved. ${segment.sourceAccountedRanking ? `They account for the full ${escapeHtml(selectionYear)} source total.` : `The ${escapeHtml(selectionYear)} ranking is incomplete.`}</p>` : ""}
+        ? `<p class="result-empty"><strong>${segment?.explicitZero ? `No OEMs selected in ${escapeHtml(selectionPeriod)}` : "Daily comparison unavailable"}</strong> · ${escapeHtml(segment?.reason ?? data.error ?? (segment?.explicitZero ? `The source confirmed zero registrations for this scope in ${selectionPeriod}.` : "No saved OEM baseline for this selection."))}</p>`
+        : `${!segment.rankingComplete ? `<p class="rto-annual-oem-note">${makers.length} named makers saved. ${segment.sourceAccountedRanking ? `They account for the full ${escapeHtml(selectionPeriod)} source total.` : `The ${escapeHtml(selectionPeriod)} ranking is incomplete.`}</p>` : ""}
           ${segment.reason ? `<p class="rto-annual-oem-note">${escapeHtml(segment.reason)}</p>` : ""}
           <ol class="rto-oem-ranking">${makers.map((maker) => {
             const available = usable(maker);
@@ -1072,8 +1076,8 @@ function renderDailyOemPanel(host, data, params) {
             return `<li data-oem-status="${escapeHtml(maker.status ?? "unavailable")}"><div class="rto-oem-ranking-label"><span><b>#${fmt(maker.rank)}</b> ${escapeHtml(maker.name)}</span><strong class="rto-oem-daily-value">${available ? signed(maker.dailyChange) : "Unavailable"}</strong></div>
               ${available ? `<div class="rto-oem-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, 100 * Math.abs(maker.dailyChange) / max))}%"></i></div>` : ""}
               <p class="rto-oem-row-reason">${escapeHtml(reason)}</p>
-              <details class="rto-oem-observations"><summary>${escapeHtml(selectionYear)} rank and source observations</summary><dl>
-                <div><dt>${escapeHtml(selectionYear)} registrations · rank #${fmt(maker.rank)}</dt><dd>${Number.isFinite(maker.baselineCount) ? fmt(maker.baselineCount) : "Unavailable"}</dd></div>
+              <details class="rto-oem-observations"><summary>${escapeHtml(selectionPeriod)} rank and source observations</summary><dl>
+                <div><dt>${segment?.selectionDate ? "Chart source registrations" : `${escapeHtml(selectionYear)} registrations`} · rank #${fmt(maker.rank)}</dt><dd>${Number.isFinite(maker.baselineCount) ? fmt(maker.baselineCount) : "Unavailable"}</dd></div>
                 <div><dt>${Number(params.date.slice(0, 4))} cumulative registrations</dt><dd>${Number.isFinite(maker.currentCount) ? fmt(maker.currentCount) : "Unavailable"}</dd></div>
                 <div><dt>Previous-day cumulative registrations</dt><dd>${Number.isFinite(maker.previousCount) ? fmt(maker.previousCount) : "Unavailable"}</dd></div>
                 <div><dt>Current observation (IST)</dt><dd>${escapeHtml(oemObservationTime(maker.observedAt))}</dd></div>

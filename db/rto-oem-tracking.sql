@@ -162,3 +162,34 @@ begin
 end $$;
 drop trigger if exists protect_selected_oem_tracking_maker on rto_oem_tracking_makers;
 create trigger protect_selected_oem_tracking_maker before update or delete on rto_oem_tracking_makers for each row execute function protect_selected_oem_tracking();
+
+-- Each rotation prepares a new immutable version. It never edits the annual
+-- fallback or changes the selection used by an already collected day.
+create table if not exists rto_oem_tracking_chart_versions (
+  annual_baseline_id bigint not null references rto_oem_tracking_baselines(id),
+  rotation_slot date not null check (extract(day from rotation_slot) in (1,15)),
+  baseline_id bigint not null unique references rto_oem_tracking_baselines(id),
+  effective_date date,
+  primary key (annual_baseline_id,rotation_slot),
+  check (effective_date is null or (effective_date >= rotation_slot and case when extract(day from rotation_slot)=1 then effective_date<rotation_slot+14 else effective_date<(date_trunc('month',rotation_slot)+interval '1 month')::date end))
+);
+
+do $$
+declare old_check text;
+begin
+  select conname into old_check from pg_constraint
+    where conrelid = 'rto_oem_tracking_scopes'::regclass and contype='c'
+      and pg_get_constraintdef(oid) like '%public-oem-tracking-baseline-v1%'
+      and conname <> 'rto_oem_tracking_scope_proof_check';
+  if old_check is not null then
+    execute format('alter table rto_oem_tracking_scopes drop constraint %I', old_check);
+  end if;
+end $$;
+
+alter table rto_oem_tracking_scopes drop constraint if exists rto_oem_tracking_scope_proof_check;
+alter table rto_oem_tracking_scopes add constraint rto_oem_tracking_scope_proof_check check (
+  (status='verified' and coalesce(evidence->>'contract','') in
+    ('public-oem-tracking-baseline-v1','public-oem-chart-shortlist-v1')
+    and evidence_hash is not null and observed_at is not null and error_reason is null)
+  or status='pending' or (status='unavailable' and length(error_reason)>0)
+);
