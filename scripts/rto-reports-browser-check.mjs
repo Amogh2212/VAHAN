@@ -131,10 +131,10 @@ async function main() {
     assert.equal(await page.locator("#rtoReportFetchCoverage").innerText(), "100 of 100 RTOs complete");
     assert.equal(await page.locator(".rto-report-list-item").count(), 100);
     assert.equal(await page.getByRole("heading", { name: "Pune Central RTO" }).isVisible(), true);
-    assert.equal(await page.getByRole("heading", { name: "Top 5 makers", exact: true }).isVisible(), true);
+    assert.equal(await page.getByRole("heading", { name: "Daily registrations for tracked makers", exact: true }).isVisible(), true);
     await page.locator(".rto-oem-ranking li").first().waitFor();
     assert.equal(await page.getByRole("radio", { name: "EV", exact: true }).getAttribute("aria-checked"), "true");
-    assert.match(await page.locator(".rto-daily-oem").innerText(), /Selected from 2025 rankings/);
+    assert.match(await page.locator(".rto-daily-oem").innerText(), /Local chart shortlist · Picked 15 Jul 2026/);
     assert.match(await page.locator(".rto-daily-oem").innerText(), /OEM counts fetched \(IST\)/);
     assert.match(await page.locator(".rto-daily-oem").innerText(), /Refresh failed at.*showing saved counts/);
     assert.equal(await page.locator(".rto-oem-daily-value").first().innerText(), "+12");
@@ -142,7 +142,7 @@ async function main() {
     assert.equal(await page.locator('[data-oem-status="unconfirmed_no_change"] .rto-oem-daily-value').innerText(), "Unavailable");
     assert.match(await page.locator('[data-oem-status="unconfirmed_no_change"]').innerText(), /No observed change; freshness unconfirmed/);
     await page.locator(".rto-oem-observations summary").first().click();
-    assert.match(await page.locator(".rto-oem-observations").first().innerText(), /2025 registrations · rank #1\s+200/);
+    assert.match(await page.locator(".rto-oem-observations").first().innerText(), /Chart source registrations · rank #1\s+200/);
     assert.match(await page.locator(".rto-oem-observations").first().innerText(), /Previous-day cumulative registrations\s+1,000/);
     const initialDailyOemRequests = dailyOemRequests;
     for (const fuel of ["EV", "ICE"]) for (const category of ["2W", "3W", "4W"]) {
@@ -565,6 +565,7 @@ async function fulfillReportApi(route) {
       const count = partial && vehicleCategory === "3W" ? 4 : 5;
       return { fuelGroup,vehicleCategory,status:unavailable ? "unavailable" : "partial",reason:unavailable ? "Fixture missing ICE/4W" : null,
         explicitZero,rankingComplete:count === 5 || explicitZero,sourceAccountedRanking:count<5,
+        selectionDate: !partial && fuelGroup==="EV" && vehicleCategory==="2W" ? "2026-07-15" : null,
         refresh: {status:'failed',attemptedAt:`${date}T10:10:00Z`,reason:'Fixture source timeout; saved counts retained.'},
         makers:unavailable || explicitZero ? [] : Array.from({length:count},(_,index)=>({
           id:String(index+1),rank:index+1,name:`${fuelGroup} ${vehicleCategory} maker ${index+1} · ${rto}${vehicleCategory === "4W" ? " · Manufacturer with a very long complete official company name" : ""}`,

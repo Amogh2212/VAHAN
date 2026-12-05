@@ -46,7 +46,8 @@ assert.equal(payload.segments[0].makers[1].status, "correction");
 assert.equal(payload.segments[0].status, "verified");
 assert.equal(payload.segments[0].rankingComplete, false);
 assert.ok(payload.segments.slice(1).every((s) => s.status === "unavailable" && s.makers.length === 0));
-assert.match(dailyOemHtml(payload), /Selected from 2025 rankings/);
+assert.match(dailyOemHtml(payload), /Shortlist source counts/);
+assert.match(dailyOemHtml(payload), /<td>2025<\/td>/);
 assert.match(dailyOemHtml(payload), />3<\/td>/);
 assert.equal(dailyOemCsvRows(payload).filter((row) => row[9] === "Maker A")[0][13], 3);
 assert.throws(() => validateOemDailyRequest({ ...params, date: "2026-02-30" }), /valid observation/);
@@ -94,9 +95,10 @@ let calls = 0;
 const results = await getDailyOemTrackingBatch({ members: [params, { state: "Test", rto: "Missing" }], date: params.date }, async (sql) => {
   calls += 1;
   if (sql.includes("activated_at")) { assert.match(sql, /activated_at at time zone/); return { rows: [baseline] }; }
+  if (sql.includes("rto_oem_tracking_chart_versions")) return { rows: [] };
   return { rows: sql.includes("from rto_oem_tracking_scopes s") ? [scope] : [...previous, ...current] };
 });
-assert.equal(calls, 3);
+assert.equal(calls, 4);
 assert.equal(results[0].segments[0].makers[0].dailyChange, 3);
 assert.equal(results[1].segments[0].makers.length, 0);
 const unconfigured = await getDailyOemTrackingBatch({ members: [params], date: params.date }, async () => { const e = new Error("missing relation"); e.code = "42P01"; throw e; });

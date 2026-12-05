@@ -1,0 +1,43 @@
+name: RTO OEM Twice-Monthly Chart Rotation
+
+on:
+  schedule:
+    # 05:40 IST on the 1st and 15th, before normal Daily collection.
+    - cron: "10 0 1,15 * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vahan-rto-oem-chart-rotation
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && vars.VAHAN_OEM_CHART_ROTATION == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      PGSSL: "true"
+      RTO_DAILY_DELAY_MS: "1200"
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      OEM_DATABASE_URL: ${{ secrets.OEM_DATABASE_URL }}
+      OEM_DATABASE_URL_UNPOOLED: ${{ secrets.OEM_DATABASE_URL_UNPOOLED }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: node scripts/apply-rto-oem-tracking-schema.mjs --production
+      - run: node scripts/collect-rto-oem-tracking.mjs --mode chart --production --time-budget-minutes 85 --output artifacts/oem-chart-summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: oem-chart-summary-${{ github.run_id }}
+          path: artifacts/oem-chart-summary.json
+          retention-days: 30
