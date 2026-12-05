@@ -1,9 +1,11 @@
-name: RTO OEM Monthly Shortlist Rotation
+name: RTO OEM Twice-Monthly Chart Rotation
 
 on:
   schedule:
-    # 05:40 IST: resume work before the normal daily collection window.
-    - cron: "10 0 1-14 * *"
+    # 05:40 IST on the 1st and 15th, before normal Daily collection.
+    - cron: "10 0 1,15 * *"
+
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +16,7 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main' && vars.VAHAN_OEM_MONTHLY_ROTATION == 'true'
+    if: github.ref == 'refs/heads/main' && vars.VAHAN_OEM_CHART_ROTATION == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 100
     env:
@@ -32,7 +34,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/apply-rto-oem-tracking-schema.mjs --production
-      - run: node scripts/collect-rto-oem-tracking.mjs --mode monthly --production --time-budget-minutes 85 --output artifacts/oem-monthly-summary.json
+      - run: node scripts/collect-rto-oem-tracking.mjs --mode chart --production --time-budget-minutes 85 --output artifacts/oem-monthly-summary.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

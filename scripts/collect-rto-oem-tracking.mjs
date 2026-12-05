@@ -5,12 +5,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { validateRtoDailyLoadTestCohort } from "../lib/rto-daily-cohort.mjs";
 import { RTO_DAILY_CATEGORY_FILTERS, RTO_DAILY_FUEL_FILTERS, snapshotDateKey } from "../lib/rto-daily-snapshots.mjs";
 import { fetchPreviousMonthOemRanking, fetchPreviousMonthNationalOemRanking, nationalOemCandidateIds, previousOemMonth } from "../lib/rto-oem-monthly-pilot.mjs";
+import { fetchOemChartSelection, oemChartRotationSlot } from "../lib/rto-oem-chart-rotation.mjs";
 import { sourceAccountsForShortRanking } from "../lib/rto-oem-tracking.mjs";
 
-const HELP = `collect-rto-oem-tracking.mjs --mode baseline|daily|monthly [--production]
+const HELP = `collect-rto-oem-tracking.mjs --mode baseline|daily|monthly|chart [--production]
 Baseline: (--cohort-run-id ID | --latest-cohort | --resume-baseline-id ID) [--selection-year 2025]
 Daily: [--baseline-id ID] [--automatic] (defaults to the established active baseline; never creates one)
-Monthly: prepares the previous completed month for the active 100-RTO cohort; resumes pending scopes.
+Monthly: legacy previous-month experiment.
+Chart: prepares the local chart shortlist for the current 1st/15th IST slot; resumes pending scopes.
 Optional: --refresh (daily only) --rto NAME --limit 1..100 --time-budget-minutes 315 --output PATH
 Baseline resume preserves successful maker membership across days. Daily observations use today's IST date.
 Remote writes require --production. OEM_DATABASE_URL optionally splits OEM data from DATABASE_URL.
@@ -44,9 +46,9 @@ export function parseTrackingArguments(args) {
     selectionYear: integer("--selection-year", 2025, 9999), rto: values.get("--rto") ?? null, limit: integer("--limit", null, 100),
     timeBudgetMinutes: integer("--time-budget-minutes", 315, 330), output: values.get("--output") ?? "artifacts/rto-oem-tracking-summary.json",
   };
-  if (!["baseline", "daily", "monthly"].includes(options.mode)) throw new Error("--mode must be baseline, daily or monthly.");
+  if (!["baseline", "daily", "monthly", "chart"].includes(options.mode)) throw new Error("--mode must be baseline, daily, monthly or chart.");
   if (options.refresh && options.mode !== "daily") throw new Error("--refresh is daily-only.");
-  if (options.mode === "monthly" && (options.baselineId || options.automatic)) throw new Error("Monthly refresh always uses the active cohort.");
+  if (["monthly","chart"].includes(options.mode) && (options.baselineId || options.automatic)) throw new Error("Monthly refresh always uses the active cohort.");
   if (options.selectionYear !== 2025) throw new Error("This tracking version selects OEMs using the complete 2025 calendar year.");
   if (options.mode === "baseline") {
     if (Number(Boolean(options.cohortRunId)) + Number(options.latestCohort) + Number(Boolean(options.resumeBaselineId)) !== 1) throw new Error("Baseline needs exactly one of --cohort-run-id, --latest-cohort or --resume-baseline-id.");
@@ -143,17 +145,21 @@ export async function runOemMonthlyRefresh(options, deps) {
   const store = deps.store;
   const startedAt = dateIso(now);
   const date = dateKey(now);
-  const sourceMonth = previousOemMonth(date);
+  const chartRotation=options.mode==="chart";
+  const sourceMonth = chartRotation ? null : previousOemMonth(date);
+  const slot=chartRotation?oemChartRotationSlot(date):null;
   const deadline = now() + options.timeBudgetMinutes * 60_000;
-  const fetchRanking = deps.fetchMonthly ?? fetchPreviousMonthOemRanking;
+  const fetchRanking = chartRotation ? (deps.fetchChart ?? fetchOemChartSelection) : (deps.fetchMonthly ?? fetchPreviousMonthOemRanking);
   let release, baseline, lastRequest, requestCount = 0, attempted = 0, fallbackCount = 0;
   let nationalPriority = { month:sourceMonth,status:"not_checked",makerIds:[] };
-  const audit = (detail) => ({ contract: "oem-monthly-refresh-v1", date, sourceMonth, nationalPriority, baselineId: baseline?.id ?? null,
+  const audit = (detail) => ({ contract: chartRotation?"oem-chart-rotation-v1":"oem-monthly-refresh-v1", date, sourceMonth,
+    ...(chartRotation?{slot}:{nationalPriority}), baselineId: baseline?.id ?? null,
     startedAt, finishedAt: dateIso(now), requestCount, attempted, fallbackCount, ...detail });
   function checkBudget() {
     try { release?.assertHeld?.(); } catch { throw new CollectionStopped("Shared VAHAN scrape lock was lost."); }
     if (now() >= deadline) throw new CollectionStopped("Monthly refresh hit its budget; saved scopes will be resumed.");
-    if (dateKey(now).slice(0,7) !== date.slice(0,7)) throw new CollectionStopped("IST month changed; stale selections were not activated.");
+    if (chartRotation ? dateKey(now)!==date : dateKey(now).slice(0,7)!==date.slice(0,7))
+      throw new CollectionStopped("The IST collection date changed; the run must resume without backdating.");
   }
   const beforeRequest = async () => {
     checkBudget();
@@ -169,17 +175,17 @@ export async function runOemMonthlyRefresh(options, deps) {
     if (!annual) return { audit:audit({ status:"skipped", reason:"No active 2025 fallback is configured." }), exitCode:0 };
     const cohort = validateRtoDailyLoadTestCohort(annual.cohort);
     const members = selectMembers(cohort, options);
-    baseline = await store.prepareOemMonthlyVersion({ annual, date });
+    baseline = await store.prepareOemMonthlyVersion({ annual, date,chartRotation });
     if (baseline.status === "success") {
       const summary = await store.finishOemMonthlyVersion({ baselineId:baseline.id, date:dateKey(now) });
       return { audit:audit(summary), exitCode:0 };
     }
-    const fallbackId = await store.getOemMonthlyFallbackId({ annualId:annual.id, date });
+    const fallbackId = await store.getOemMonthlyFallbackId({ annualId:annual.id, date,chartRotation });
     const [staged, previous] = await Promise.all([store.getOemBaselineScopes({ baselineId:baseline.id }),
       store.getOemBaselineScopes({ baselineId:fallbackId })]);
     const previousByScope = new Map(previous.map((scope) => [scopeKey(scope),scope]));
     const pending = new Set(staged.filter((scope) => statusOf(scope) === "pending").map(scopeKey));
-    if (deps.fetchNational && members.some(({state,rto})=>pending.has(scopeKey({state,rto,fuelGroup:"EV",vehicleCategory:"2W"})))) {
+    if (!chartRotation && deps.fetchNational && members.some(({state,rto})=>pending.has(scopeKey({state,rto,fuelGroup:"EV",vehicleCategory:"2W"})))) {
       const start = now();
       try {
         const source = await deps.fetchNational({ date,beforeRequest:async()=>{
@@ -204,8 +210,9 @@ export async function runOemMonthlyRefresh(options, deps) {
       const previousMakers = previousByScope.get(scopeKey(scope))?.makers ?? [];
       let result;
       try {
-        result = await fetchRanking({ scope,date,previousMakers,beforeRequest,
-          priorityMakerIds:fuelGroup==="EV"&&vehicleCategory==="2W"?nationalPriority.makerIds:[] });
+        result = await (chartRotation ? fetchRanking({scope,date,beforeRequest})
+          : fetchRanking({scope,date,previousMakers,beforeRequest,priorityMakerIds:fuelGroup==="EV"&&vehicleCategory==="2W"?nationalPriority.makerIds:[]}));
+
         consecutiveErrors = 0;
       } catch (error) {
         if (error instanceof CollectionStopped || ["OEM_COLLECTION_STOPPED","VAHAN_SCRAPE_LOCK_LOST"].includes(error?.code)) throw error;
@@ -213,7 +220,7 @@ export async function runOemMonthlyRefresh(options, deps) {
         const reason = safeReason(error.message);
         const retry = await store.recordOemMonthlyFetchFailure({ baselineId:baseline.id, scope, reason });
         if (++consecutiveErrors >= 3) throw new CollectionStopped("Monthly source failed three consecutive scopes; remaining scopes will be retried.");
-        if (retry < 2) { log(`${rto} ${fuelGroup}/${vehicleCategory}: retry next run: ${reason}`); continue; }
+        if (!chartRotation && retry < 2) { log(`${rto} ${fuelGroup}/${vehicleCategory}: retry next run: ${reason}`); continue; }
         result = { ranking:{ reason } };
       }
       checkBudget();
@@ -221,7 +228,7 @@ export async function runOemMonthlyRefresh(options, deps) {
       await store.saveOemMonthlyScope({ baselineId:baseline.id,fallbackId,scope,evidence:result.evidence,reason });
       attempted++;
       if (!result.evidence) fallbackCount++;
-      log(`${rto} ${fuelGroup}/${vehicleCategory}: ${result.evidence ? "verified previous-month ranking" : `keeping fallback: ${reason}`}`);
+      log(`${rto} ${fuelGroup}/${vehicleCategory}: ${result.evidence ? (chartRotation?"selected from the local VAHAN chart":"verified previous-month ranking") : `keeping fallback: ${reason}`}`);
     }
     checkBudget();
     const summary = await store.finishOemMonthlyVersion({ baselineId:baseline.id,date:dateKey(now) });
@@ -233,7 +240,7 @@ export async function runOemMonthlyRefresh(options, deps) {
 }
 
 export async function runOemTrackingCollection(options, deps) {
-  if (options.mode === "monthly") return runOemMonthlyRefresh(options,deps);
+  if (["monthly","chart"].includes(options.mode)) return runOemMonthlyRefresh(options,deps);
   const now = deps.now ?? Date.now;
   const wait = deps.sleep ?? sleep;
   const startedAt = dateIso(now);

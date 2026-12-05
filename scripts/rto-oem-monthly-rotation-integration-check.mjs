@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import pg from "pg";
 import { trackingSourceFixture } from "./fixtures/rto-oem-tracking.mjs";
 import { fetchOemTrackingBaselineSegment, fetchTrackedOemSegment } from "../lib/rto-oem-tracking-source.mjs";
+import { fetchOemChartSelection } from "../lib/rto-oem-chart-rotation.mjs";
 import { monthlyOemSelectionEvidence } from "../lib/rto-oem-monthly-pilot.mjs";
 import { createOemBaseline, saveOemBaselineScope, prepareOemMonthlyVersion, saveOemMonthlyScope, finishOemMonthlyVersion,
   getActiveOemBaseline, getOemBaselineForDate, getOemMonthlyFallbackId, getOemBaselineScopes, getOemDailyPending,
@@ -87,6 +88,61 @@ try {
   const retained = (await getOemBaselineScopes({baselineId:january.id,state:context.state,rto:context.rto},execute))
     .find(s=>s.fuelGroup==="EV" && s.vehicleCategory==="2W");
   assert.equal(retained.evidence.month,month);
+  // A new chart version can take effect on the 15th. A/B/C/D/E are
+  // illustrative identities, not a claim about the real Dehradun chart.
+  const chartSelection = async (day,names) => (await fetchOemChartSelection({scope:context,date:day,
+    now:()=>new Date(`${day}T01:00:00Z`),
+    resolveScope:async()=>({stateCode:"UK",rtoCode:"7",vehicleClasses:[],vehicleCategories:["two"],fuels:["85"],
+      mapping:{state:context.state,rto:context.rto,stateCode:"UK",rtoCode:"7"}}),
+    resolveMaker:async name=>({id:name}),
+    fetchImpl:async url=>{
+      assert.equal(new URL(url).searchParams.get("timePeriod"),"2");
+      return Response.json({labels:names,datasets:[{data:[95,81,60,51,40]}]});
+    }
+  })).evidence;
+  const stage = async (day,names,expectedFallback) => {
+    const selection = await chartSelection(day,names);
+    const version = await prepareOemMonthlyVersion({annual,date:day,chartRotation:true},transact);
+    const fallbackId = await getOemMonthlyFallbackId({annualId:annual.id,date:day,chartRotation:true},execute);
+    assert.equal(fallbackId,expectedFallback);
+    await assert.rejects(saveOemMonthlyScope({baselineId:version.id,fallbackId,scope:context,evidence:{...selection,slot:"2000-12-01"}},transact));
+    await saveOemMonthlyScope({baselineId:version.id,fallbackId,scope:context,evidence:selection},transact);
+    await saveOemMonthlyScope({baselineId:version.id,fallbackId,scope:fallbackScope,reason:"No names returned"},transact);
+    await execute("update rto_oem_tracking_scopes set status='unavailable',error_reason='Test fixture' where baseline_id=$1 and status='pending'",[version.id]);
+    return version;
+  };
+  const start="2027-02-01", half="2027-02-15", prior="2027-02-14", after="2027-02-16";
+  const first = await stage(start,["Maker A","Maker B","Maker C","Maker D","Maker E"],baseline.id);
+  assert.equal((await finishOemMonthlyVersion({baselineId:first.id,date:start},transact)).effectiveDate,start);
+  const second = await stage(half,["Maker A","Maker F","Maker C","Maker D","Maker E"],first.id);
+  assert.equal((await finishOemMonthlyVersion({baselineId:second.id,date:half},transact)).effectiveDate,half);
+  // Use 2027 YTD evidence in the demonstration, saved through normal guards.
+  const chartDaily=async (id,date,counts)=>{
+    const run=await createOemDailyRun({baselineId:id,date},transact);
+    const v=await fetchTrackedOemSegment({...options,year:2027,makers:Object.keys(counts).map(id=>({id,name:id})),
+      fetchImpl:trackingSourceFixture({counts}).fetchImpl});
+    for(const {evidence} of v.makers) await saveOemDailyObservation({...context,baselineId:id,runId:run.id,makerId:evidence.makerId,date,
+      evidence:{...evidence,observedAt:`${date}T10:00:00Z`}},transact);
+  };
+  await chartDaily(first.id,prior,{"Maker A":1200,"Maker B":630});
+  await chartDaily(second.id,half,{"Maker A":1217,"Maker F":900});
+  await chartDaily(second.id,after,{"Maker A":1223,"Maker F":912});
+  const chartReports = await Promise.all([prior,half,after].map(date=>getDailyOemTracking({...context,date},execute)));
+  const [priorReport,swapDay,nextDay]=chartReports.map(r=>r.segments[0]);
+  assert.equal(priorReport.selectionDate,start);
+  assert.equal(swapDay.selectionDate,half);
+  assert.equal(swapDay.makers.find(m=>m.id==="Maker A").dailyChange,17);
+  assert.equal(swapDay.makers.find(m=>m.id==="Maker F").dailyChange,null);
+  assert.equal(nextDay.makers.find(m=>m.id==="Maker F").dailyChange,12);
+  assert.ok(priorReport.makers.some(m=>m.id==="Maker B"));
+  assert.ok(!swapDay.makers.some(m=>m.id==="Maker B"));
+  assert.deepEqual(chartReports[1].segments[1].makers.map(m=>m.id),["Maker A","Maker B"],"Unverified chart retains the prior list");
+  await createOemDailyRun({baselineId:second.id,date:"2027-03-01"},transact);
+  const late = await stage("2027-03-01",["Maker A","Maker B","Maker C","Maker D","Maker E"],second.id);
+  assert.equal((await finishOemMonthlyVersion({baselineId:late.id,date:"2027-03-01"},transact)).effectiveDate,"2027-03-02");
+  assert.equal((await getOemBaselineForDate("2027-03-01",execute)).id,second.id);
+  if(process.env.OEM_CHART_PREVIEW_OUTPUT) await fs.writeFile(process.env.OEM_CHART_PREVIEW_OUTPUT,JSON.stringify(chartReports,null,2));
+  console.log("PostgreSQL chart rotation passed: first and fifteenth, same-day baseline, next-day delta, unchanged history, and late activation.");
   console.log("PostgreSQL monthly rotation passed: 600 scopes, version freeze, per-scope fallbacks, no retroactive changes, daily rollover and newly tracked maker deltas.");
 } finally {
   await execute("set search_path to public").catch(()=>{});

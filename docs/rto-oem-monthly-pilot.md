@@ -37,3 +37,34 @@ The rolling two-month CLI above is a diagnostic, not the automated selection rul
 ### Latest completed month first: national candidate check
 
 The EV two-wheeler pilot reads the latest completed IST month's India-wide VAHAN counts once before processing pending EV/2W scopes. It only prioritizes the five national candidates when the national total and maker results reconcile and the existing strict fifth-place check passes. It does not use the current incomplete month, copy the national counts into an RTO report, or use the two-month points diagnostic. If the national check is missing, uncertified, or reaches its request-start budget, the local checks keep using the existing shortlist, annual chart, and expanded names. Other vehicle/fuel segments are unchanged. The rotation audit reports the source month, verification status, and prioritized IDs.
+
+## Twice-monthly local chart mode
+
+The separate chart-rotation branch uses the official local **Top 5 Makers** chart
+with **As On Date** selected: the same state, RTO, fuel and vehicle category
+filters for each of the Fixed 100 scopes. Schedule slots are the **1st and
+15th at 05:40 IST**. The chart only chooses maker identities; its counts
+aren't daily registrations and it isn't a calendar-month ranking. This mode
+does not query the national list or run the previous-month proof.
+
+A selected list remains in place until the next successful rotation. An
+unusable chart keeps the prior verified list for that scope and its true
+selection date. Pending work is checkpointed. Once all scopes have a
+decision, the new cohort version can be used for that day's Daily fetch. If
+Daily already started, activation is deferred to the next day within the
+same slot. An old version is never backdated, and a missed slot can't be
+reconstructed from today's chart.
+
+Daily reads the same five makers until a version changes. A new maker's first
+cumulative reading is a baseline. The next compatible reading on the
+following IST day produces a daily change. Unchanged makers compare with
+their saved previous-day reading across versions; unavailable comparisons
+remain blank. Changes can include late source updates or corrections.
+The Daily panel displays the actual selection date and says “shortlist”.
+Only the branch is changed; the automatic workflow requires
+`VAHAN_OEM_CHART_ROTATION=true` after explicit rollout approval.
+
+To check the 1st/15th switch and generated Daily reports against an isolated
+local PostgreSQL database, use `npm run check:oem-monthly-rotation:integration`.
+With `OEM_CHART_PREVIEW_OUTPUT` set, the test also exports the three sample
+Daily results around a mid-month swap.

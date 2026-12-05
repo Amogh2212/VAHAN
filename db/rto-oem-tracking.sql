@@ -185,14 +185,22 @@ begin
   if old_check is not null then
     execute format('alter table rto_oem_tracking_scopes drop constraint %I', old_check);
   end if;
-  if not exists(select 1 from pg_constraint where conrelid='rto_oem_tracking_scopes'::regclass
-    and conname='rto_oem_tracking_scope_proof_check') then
-    alter table rto_oem_tracking_scopes add constraint rto_oem_tracking_scope_proof_check check (
-      (status='verified' and coalesce(evidence->>'contract','') in ('public-oem-tracking-baseline-v1','public-oem-tracking-monthly-v1')
-        and evidence_hash is not null and observed_at is not null and error_reason is null)
-      or status='pending' or (status='unavailable' and length(error_reason)>0)
-    );
-  end if;
 end $$;
 
 alter table rto_oem_tracking_scopes add column if not exists monthly_fetch_failures integer not null default 0;
+
+-- The same immutable versions table supports the legacy month and chart slots.
+alter table rto_oem_tracking_monthly_versions
+  drop constraint if exists rto_oem_tracking_monthly_versions_tracking_month_check;
+alter table rto_oem_tracking_monthly_versions
+  add constraint rto_oem_tracking_monthly_versions_tracking_month_check check (extract(day from tracking_month) in (1,15));
+alter table rto_oem_tracking_monthly_versions
+  add column if not exists selection_method text not null default 'verified_month'
+  check (selection_method in ('verified_month','local_chart'));
+alter table rto_oem_tracking_scopes drop constraint if exists rto_oem_tracking_scope_proof_check;
+alter table rto_oem_tracking_scopes add constraint rto_oem_tracking_scope_proof_check check (
+  (status='verified' and coalesce(evidence->>'contract','') in
+    ('public-oem-tracking-baseline-v1','public-oem-tracking-monthly-v1','public-oem-chart-shortlist-v1')
+    and evidence_hash is not null and observed_at is not null and error_reason is null)
+  or status='pending' or (status='unavailable' and length(error_reason)>0)
+);

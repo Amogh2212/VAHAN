@@ -1054,7 +1054,9 @@ function renderDailyOemPanel(host, data, params) {
   const priorMonth = new Date(`${params.date.slice(0,7)}-01T00:00:00Z`);
   priorMonth.setUTCMonth(priorMonth.getUTCMonth()-1);
   const lastMonth = sourceMonth && sourceMonth === priorMonth.toISOString().slice(0,7);
-  const selectionLabel = sourceMonth
+  const selectionLabel = segment?.selectionDate
+    ? `Local chart shortlist · Picked ${new Intl.DateTimeFormat("en-IN", { day:"numeric",month:"short",year:"numeric",timeZone:"UTC" }).format(new Date(`${segment.selectionDate}T00:00:00Z`))}`
+    : sourceMonth
     ? (lastMonth ? `${selectionPeriod} top makers` : `Last verified shortlist: ${selectionPeriod}`)
     : `${selectionPeriod} shortlist (fallback)`;
   if (data && !data.baselineId && data.annualOem) {
