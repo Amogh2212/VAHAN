@@ -22,6 +22,40 @@ const rows=counts.flatMap((total,i)=>{
 });
 export const fixture={filters:{state:'Maharashtra',rto:'All Vahan4 Running Office',from:'2024-01',to:'2024-12',selectedVehicleGroups:[],selectedVehicleCategories:['TWO WHEELER(NT)','TWO WHEELER(T)']},dataStatus:'complete',summary:{total:2051429,monthlyAverage:2051429/12,peakMonth:'2024-11',peakMonthCount:268441},rows,trend:counts.map((count,i)=>({month:`2024-${String(i+1).padStart(2,'0')}`,count})),fuelBreakdown:fuelNames.map((fuelType,i)=>({fuelType,count:fuels[i]})),freshness:{source:'Design review fixture · historical screenshot, not live data',latestMonth:'2024-12'},warnings:[],scraper:{autoTriggered:false,failedRuns:[]},persistenceStatus:'fixture',liveRefresh:null};
 export const metadata={states:['Maharashtra','Uttar Pradesh','Delhi'],fuelTypes:fuelNames,vehicleGroups:['TWO WHEELER','THREE WHEELER'],vehicleCategories:['TWO WHEELER(NT)','TWO WHEELER(T)','LIGHT MOTOR VEHICLE','LIGHT PASSENGER VEHICLE'],vehicleClasses:['MOTOR CAR','MOTOR CYCLE/SCOOTER'],norms:['BHARAT STAGE VI']};
+const noidaFixtures = [comparisonFixture, comparisonPriorFixture];
+const fullSegmentTotals = [[42000,70000,5000,3000],[20000,73000,4000,3000]];
+const normalizedMonth = ({year,month}) => `${year}-${String(month).padStart(2,"0")}`;
+function noidaSlice(scope) {
+  if (!scope) return null;
+  const item = noidaFixtures.find(item=>scope.state===item.filters.state && scope.rto===item.filters.rto
+    && scope.from>=item.filters.from && scope.to<=item.filters.to && scope.from<=scope.to);
+  if (!item || Object.entries(scope).some(([key,value])=>!["state","rto","from","to"].includes(key)
+    && value != null && !(Array.isArray(value) && !value.length))) return null;
+  const trend = item.trend.filter(row=>row.month>=scope.from && row.month<=scope.to);
+  if (!trend.length || trend[0].month!==scope.from || trend.at(-1).month!==scope.to) return null;
+  const total = trend.reduce((sum,row)=>sum+row.count,0);
+  const peak = trend.reduce((best,row)=>row.count>best.count ? row : best);
+  let remaining=total;
+  const fuelBreakdown=item.fuelBreakdown.map(({fuelType,count},i)=>{
+    const n=i===item.fuelBreakdown.length-1?remaining:Math.floor(total*count/item.summary.total);
+    remaining-=n;
+    return {fuelType,count:n};
+  });
+  return {...item, filters:{...item.filters,from:scope.from,to:scope.to},
+    trend, rows:item.rows.filter(row=>normalizedMonth(row)>=scope.from && normalizedMonth(row)<=scope.to),
+    summary:{total,monthlyAverage:total/trend.length,peakMonth:peak.month,peakMonthCount:peak.count},fuelBreakdown,
+  };
+}
+function fixtureSegmentCounts(scope, expectedTotal) {
+  const slice=noidaSlice(scope);
+  if (!slice || slice.summary.total!==expectedTotal) return null;
+  const index=noidaFixtures.findIndex(item=>scope.from>=item.filters.from && scope.to<=item.filters.to);
+  const full=noidaFixtures[index], group=fullSegmentTotals[index];
+  const before=full.trend.filter(row=>row.month<scope.from).reduce((sum,row)=>sum+row.count,0);
+  const after=before+expectedTotal;
+  const parts=group.slice(0,-1).map(n=>Math.floor(after*n/full.summary.total)-Math.floor(before*n/full.summary.total));
+  return [...parts,expectedTotal-parts.reduce((sum,n)=>sum+n,0)];
+}
 export function createFixtureServer() {
 let requests=[];
 return http.createServer(async(req,res)=>{
@@ -32,14 +66,39 @@ return http.createServer(async(req,res)=>{
      && Object.entries(body.filters).every(([key, value]) => key in scope || value == null || (Array.isArray(value) && !value.length));
    const demoCurrent = body.query === comparisonQuery || exactDemoScope(comparisonFixture.filters);
    const demoPrevious = body.query === comparisonPriorQuery || exactDemoScope(comparisonPriorFixture.filters);
-   data=structuredClone(demoCurrent ? comparisonFixture : demoPrevious ? comparisonPriorFixture : fixture);
+   const narrowed=noidaSlice(body.filters ?? (body.query==="Vehicle registrations in Noida from January to November 2023"
+     ? {...comparisonPriorFixture.filters,to:"2023-11"} : null));
+   data=structuredClone(demoCurrent ? comparisonFixture : demoPrevious ? comparisonPriorFixture : narrowed ?? fixture);
    if (body.includeComparisons === true && demoCurrent) {
      data.comparisons = await buildDashboardComparisons(data, comparisonFixtureRows, { now: comparisonFixtureNow });
    }
-   if(body.filters && !demoCurrent && !demoPrevious){data.filters={...body.filters,aiProvider:'Filter editor'};data.warnings=['Fixture preview: chart values illustrate layout and do not change with selected scope.'];}
+   if(body.filters && !demoCurrent && !demoPrevious && !narrowed){data.filters={...body.filters,aiProvider:'Filter editor'};data.warnings=['Fixture preview: chart values illustrate layout and do not change with selected scope.'];}
    if(body.query?.includes('missing')){data.dataStatus='missing';data.rows=[];data.trend=[];data.fuelBreakdown=[];data.summary={total:0,monthlyAverage:0};}
    if(body.query?.includes('failed')){status=503;data={error:'Fixture: source unavailable. Try again later.'};}
    if(body.query?.includes('slow'))await new Promise(r=>setTimeout(r,1400));
+ }else if(url.pathname==='/api/compare/maker-search' && req.method==='GET'){
+   const q=url.searchParams.get('q')?.trim().toLowerCase() ?? '';
+   requests.push({makerSearch:q});
+   data={makers:['BMW INDIA PVT LTD','MARUTI SUZUKI INDIA LTD'].filter(name=>q.length>=2 && name.toLowerCase().includes(q))};
+ }else if(url.pathname==='/api/compare/makers' && req.method==='POST'){
+   let text='';for await(const part of req)text+=part;
+   const body=JSON.parse(text);requests.push({makerComparison:body});
+   data={maker:body.maker,sides:(body.sides ?? []).map(({scope,total})=>{
+     if (!noidaSlice(scope)) return {status:'unavailable',count:null,share:null};
+     const rates=body.maker==='BMW INDIA PVT LTD'?[.004,.003]:[.12,.13];
+     const count=Math.round(total*rates[scope.from.startsWith('2024')?0:1]);
+     return {status:'ready',count,share:total>0?count/total*100:null};
+   })};
+ }else if(url.pathname==='/api/compare/segment-drivers' && req.method==='POST'){
+   let text='';for await(const part of req)text+=part;
+   const body=JSON.parse(text);requests.push({segmentDrivers:body.sides});
+   const picks=Array.isArray(body.sides)&&body.sides.length===2
+     ? body.sides.map(side=>fixtureSegmentCounts(side?.scope,side?.total)) : [];
+   data=picks.length===2 && picks.every(Boolean) ? {
+     status:'ready',basis:'fixture',rows:['4-wheelers (light)','2-wheelers','3-wheelers','Other'].map((label,i)=>({
+       label,a:picks[0][i],b:picks[1][i],
+     })),
+   } : {status:'unavailable',reason:'no-matching-saved-split'};
  }else if(url.pathname==='/api/metadata/query-filters') data=metadata;
  else if(url.pathname==='/api/metadata/rtos')data={rtos:url.searchParams.get('state')==='Uttar Pradesh'?['NOIDA - UP16']:['PUNE - MH12','MUMBAI CENTRAL - MH01']};
  else if(url.pathname==='/api/me')data={user:null};

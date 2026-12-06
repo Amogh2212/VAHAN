@@ -142,6 +142,29 @@ try {
   await linked.getByText("1,00,000", { exact: true }).first().waitFor();
   assert.deepEqual(queryRequests.slice(1), [{ query: comparisonPriorQuery }]);
   await linked.close();
+  const shortcut = await browser.newPage({ viewport: { width: 390, height: 900 } });
+  const shortcutRequests = [];
+  shortcut.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/query") shortcutRequests.push(request.postDataJSON());
+  });
+  await shortcut.goto(url);
+  await shortcut.getByRole("link", { name: "Compare this result" }).click();
+  await shortcut.waitForURL("**/compare.html?from=dashboard");
+  const priorPeriod = shortcut.getByRole("button", { name: "Use same months last year", exact: true });
+  assert.equal(await priorPeriod.isVisible(), true);
+  await priorPeriod.click();
+  assert.equal(shortcutRequests.length, 1, "Staging last year uses no network");
+  assert.equal(await priorPeriod.isVisible(), false);
+  assert.equal(await shortcut.locator("#compareBtn").evaluate((button) => button === document.activeElement), true);
+  await shortcut.locator("#compareBtn").click();
+  await shortcut.locator("#rightTotal").getByText("1,00,000", { exact: true }).waitFor();
+  assert.equal(shortcutRequests.length, 2, "The dashboard snapshot stays in A");
+  const scope = shortcutRequests[1].filters;
+  assert.equal(scope.state, comparisonPriorFixture.filters.state);
+  assert.equal(scope.rto, comparisonPriorFixture.filters.rto);
+  assert.equal(scope.from, "2023-01");
+  assert.equal(scope.to, "2023-12");
+  await shortcut.close();
 
   const current = { ...comparisonFixture, comparisonEvidence: evidence(comparisonFixture),
     comparisons: { stateShare: expected.stateShare, evShareChange: expected.evShareChange } };

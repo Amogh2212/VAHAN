@@ -8,8 +8,9 @@
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
 
-  <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css" />
+    <link rel="stylesheet" href="/atlas.css" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v14" />
+    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v14" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -20,19 +21,17 @@
         <div class="compare-intro">
           <div class="hero-title-row compare-title-row">
             <div>
-              <p class="eyebrow">VAHAN Compare View</p>
-              <h1>Compare two data slices</h1>
+              <h1>Compare registrations</h1>
               <p class="compare-empty" id="modeHelp">
-                Compare the same place across two months, or two places in the same month.
+                Same place, different periods.
               </p>
             </div>
           </div>
         </div>
         <div class="compare-actions">
-          <a class="back-link" href="/">Back to dashboard</a>
           <div class="mode-toggle" role="group" aria-label="Compare mode">
-            <button type="button" id="monthMode" class="active" aria-pressed="true">Month vs month</button>
-            <button type="button" id="locationMode" aria-pressed="false">Location vs location</button>
+            <button type="button" id="monthMode" class="active" aria-pressed="true">By period</button>
+            <button type="button" id="locationMode" aria-pressed="false">By location</button>
           </div>
         </div>
       </section>
@@ -61,23 +60,64 @@
           </div>
           <div class="compare-actions">
             <button type="submit" id="compareBtn">Compare</button>
-            <button type="button" class="button-secondary" id="swapQueries">Swap A and B</button>
-            <p class="compare-empty" id="compareHint">Use two natural-language queries and compare the returned totals.</p>
+            <button type="button" class="button-secondary" id="swapQueries" aria-label="Swap A and B">Swap</button>
+            <button type="button" class="text-action" id="suggestPriorPeriod" hidden>Use same months last year</button>
           </div>
+          <p id="compareDraftNote" class="compare-draft-note" role="status" hidden></p>
         </form>
       </section>
 
       <section class="panel compare-panel" id="summaryPanel">
         <div class="panel-head">
-          <h2>Comparison Summary</h2>
+          <h2>Difference</h2>
         </div>
-        <div class="compare-delta" id="deltaSummary">
-          Run two queries to see the difference in totals, average, and peak month.
+        <div class="compare-delta" id="deltaSummary" role="status" aria-atomic="true">
+          Run both queries to compare totals.
         </div>
-        <p class="compare-insight" id="compareInsight">Your comparison insight will appear here after both queries load.</p>
+        <div class="compare-quick-totals" id="compareQuickTotals" role="group" hidden aria-label="Registration totals">
+          <div class="compare-quick-total" id="leftQuickTotal" hidden>
+            <span class="compare-scope-key left">A · Baseline</span>
+            <strong id="leftTotal">—</strong><span class="status-pill" id="leftStatus" hidden></span>
+            <small id="leftQuickScope"></small>
+            <small id="leftQuickFilters"></small>
+          </div>
+          <div class="compare-quick-total" id="rightQuickTotal" hidden>
+            <span class="compare-scope-key right">B · Comparison</span>
+            <strong id="rightTotal">—</strong><span class="status-pill" id="rightStatus" hidden></span>
+            <small id="rightQuickScope"></small>
+            <small id="rightQuickFilters"></small>
+          </div>
+        </div>
+        <p class="compare-qualifiers" id="compareSharedFilters" hidden></p>
+        <p class="compare-insight" id="compareInsight" hidden></p>
+        <div class="compare-date-match" id="compareDateMatch" hidden>
+          <button class="button-secondary" type="button" id="matchCompareDates" aria-describedby="compareMatchedDates">Match the dates</button>
+          <span id="compareMatchedDates"></span>
+        </div>
+        <details class="compare-evidence" id="compareEvidence" hidden>
+          <summary>Source &amp; coverage</summary>
+          <p id="compareSharedSource" class="compare-shared-source" hidden></p>
+          <ul id="compareSharedWarnings" class="compare-shared-warnings" hidden></ul>
+          <div class="compare-evidence-grid">
+            <section id="leftEvidence" hidden>
+              <h3>A · Baseline</h3>
+              <p class="compare-evidence-query" id="leftQueryLabel"></p>
+              <p id="leftSource"></p>
+              <div class="compare-warnings" id="leftWarnings" hidden></div>
+            </section>
+            <section id="rightEvidence" hidden>
+              <h3>B · Comparison</h3>
+              <p class="compare-evidence-query" id="rightQueryLabel"></p>
+              <p id="rightSource"></p>
+              <div class="compare-warnings" id="rightWarnings" hidden></div>
+            </section>
+          </div>
+        </details>
       </section>
 
-      <section class="panel compare-panel" id="chartPanel">
+      <section class="panel compare-panel" id="compareEv" hidden></section>
+
+      <section class="panel compare-panel" id="chartPanel" hidden>
         <div class="panel-head">
           <h2>Monthly comparison</h2>
           <div class="comparison-chart-toggle" role="group" aria-label="Comparison chart type">
@@ -85,69 +125,71 @@
             <button type="button" id="lineChartMode" aria-pressed="false">Line</button>
           </div>
         </div>
-        <div class="vertical-bar-chart" id="verticalBarChart">
-          <p class="compare-empty">Run two queries to compare monthly totals as vertical bars.</p>
-        </div>
-        <div class="double-bar-chart" id="doubleBarChart">
-          <p class="compare-empty">Run two queries to compare monthly totals side by side.</p>
-        </div>
+        <div class="double-bar-chart" id="doubleBarChart"></div>
       </section>
 
-      <section class="compare-grid">
-        <article class="panel compare-panel" id="leftPanel">
-          <div class="panel-head">
-            <h2>Left result <span id="leftResultMeta"></span></h2>
-            <span class="status-pill" id="leftStatus">Waiting</span>
-          </div>
-          <p class="compare-empty" id="leftQueryLabel">No query run yet.</p>
-          <div class="compare-warnings" id="leftWarnings" hidden></div>
-          <div class="result-meta">
-            <div class="metric"><span>Total</span><strong id="leftTotal">-</strong></div>
-            <div class="metric"><span>Average</span><strong id="leftAverage">-</strong></div>
-            <div class="metric"><span>Peak month</span><strong id="leftPeak">-</strong></div>
-            <div class="metric"><span>Rows</span><strong id="leftRows">-</strong></div>
-          </div>
-          <div class="compare-section">
-            <div>
-              <h2>Monthly trend</h2>
-              <div class="compare-mini-bars" id="leftTrend"></div>
-            </div>
-            <div>
-              <h2>Fuel breakdown</h2>
-              <div class="fuel-list" id="leftFuel"></div>
-            </div>
-          </div>
-        </article>
+      <section class="panel compare-panel" id="compareMonthZoom" hidden></section>
 
-        <article class="panel compare-panel" id="rightPanel">
-          <div class="panel-head">
-            <h2>Right result <span id="rightResultMeta"></span></h2>
-            <span class="status-pill" id="rightStatus">Waiting</span>
-          </div>
-          <p class="compare-empty" id="rightQueryLabel">No query run yet.</p>
-          <div class="compare-warnings" id="rightWarnings" hidden></div>
-          <div class="result-meta">
-            <div class="metric"><span>Total</span><strong id="rightTotal">-</strong></div>
-            <div class="metric"><span>Average</span><strong id="rightAverage">-</strong></div>
-            <div class="metric"><span>Peak month</span><strong id="rightPeak">-</strong></div>
-            <div class="metric"><span>Rows</span><strong id="rightRows">-</strong></div>
-          </div>
-          <div class="compare-section">
-            <div>
-              <h2>Monthly trend</h2>
-              <div class="compare-mini-bars" id="rightTrend"></div>
-            </div>
-            <div>
-              <h2>Fuel breakdown</h2>
-              <div class="fuel-list" id="rightFuel"></div>
-            </div>
-          </div>
-        </article>
+      <section class="panel compare-panel" id="compareDrivers" aria-labelledby="compareDriversTitle" hidden>
+        <div class="compare-drivers-head">
+          <h2 id="compareDriversTitle">What drove the difference?</h2>
+          <span class="compare-drivers-badge" id="compareDriversSample" hidden>Sample data</span>
+          <button type="button" id="loadCompareDrivers">Load vehicle breakdown</button>
+        </div>
+        <p class="compare-drivers-note" id="compareDriversNote" role="status">See which vehicle segments account for the change.</p>
+        <div class="compare-fuel-scroll" tabindex="0" role="region" aria-label="Scroll vehicle breakdown">
+          <table class="compare-drivers-table" id="compareDriversTable" aria-label="Registration change by vehicle segment" hidden>
+            <thead><tr><th scope="col">Vehicle segment</th><th scope="col">A · Baseline</th><th scope="col">B · Comparison</th><th scope="col">Change (B − A)</th></tr></thead>
+            <tbody id="compareDriversRows"></tbody>
+            <tfoot id="compareDriversTotal"></tfoot>
+          </table>
+        </div>
+        <p class="compare-drivers-note compare-drivers-basis" id="compareDriversBasis" hidden>Other is the remainder after the known categories. Light 4-wheelers include light motor and light passenger vehicles.</p>
       </section>
+
+      <section class="panel compare-panel compare-makers" id="compareMakers" aria-labelledby="compareMakersTitle" hidden>
+        <div class="compare-drivers-head">
+          <h2 id="compareMakersTitle">Compare makers</h2>
+          <span class="compare-drivers-badge" id="compareMakersSample" hidden>Sample data</span>
+        </div>
+        <p class="compare-drivers-note">Search VAHAN’s catalog, including makers outside the Top 5. Uses the dates, locations, and filters from A and B.</p>
+        <form class="compare-maker-form" id="compareMakerSearch">
+          <div class="compare-maker-field"><label for="compareMakerTerm">Maker name</label>
+            <input type="search" id="compareMakerTerm" placeholder="e.g. BMW India" minlength="2" maxlength="160" required></div>
+          <button type="submit">Search makers</button>
+        </form>
+        <div class="compare-maker-form" id="compareMakerChoices" hidden>
+          <div class="compare-maker-field"><label for="compareMakerSelect">Matching makers</label><select id="compareMakerSelect"></select></div>
+          <button type="button" id="compareMakerAdd">Add maker</button>
+        </div>
+        <p class="compare-drivers-note" id="compareMakerStatus" role="status"></p>
+        <div class="compare-fuel-scroll" tabindex="0" role="region" aria-label="Scroll maker comparison">
+          <table class="compare-drivers-table" id="compareMakersTable" aria-label="Maker registration comparison" hidden>
+            <thead><tr><th scope="col">Maker</th><th scope="col">A · Count / share</th><th scope="col">B · Count / share</th><th scope="col">Change (B − A)</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="compareMakersRows"></tbody>
+          </table>
+        </div>
+        <p class="compare-drivers-note compare-drivers-basis" id="compareMakersBasis" hidden>VAHAN Public Dashboard, active records only. Share is shown only when VAHAN’s market total matches the comparison total.</p>
+      </section>
+
+      <details class="compare-side-details panel compare-panel" id="compareSideDetails" hidden>
+        <summary>Fuel mix comparison</summary>
+        <p id="fuelCoverageNote" class="compare-empty"></p>
+        <div class="compare-fuel-scroll" tabindex="0" role="region" aria-label="Scroll fuel mix">
+          <table id="compareFuelTable" aria-label="Fuel mix comparison" hidden>
+            <thead><tr><th scope="col">Fuel</th><th scope="col">A · Count / share</th><th scope="col">B · Count / share</th><th scope="col">Share change</th></tr></thead>
+            <tbody id="compareFuelRows"></tbody>
+          </table>
+        </div>
+      </details>
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js"></script>
-    <script src="/compare.js?v=dashboard-handoff-v1"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v14"></script>
+    <script src="/compare-dates.js?v=compare-workspace-v14"></script>
+    <script src="/compare-ev.js?v=compare-workspace-v14"></script>
+    <script src="/compare-month-zoom.js?v=compare-workspace-v14"></script>
+    <script src="/compare-makers.js?v=compare-workspace-v14"></script>
+    <script src="/compare.js?v=compare-workspace-v14"></script>
   </body>
 </html>

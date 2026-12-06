@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createFixtureServer} from './fixtures/e-dashboard.mjs';
+import {comparisonQuery} from './fixtures/dashboard-comparison-data.mjs';
+const server=createFixtureServer();
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
+const page=await browser.newPage({viewport:{width:390,height:850}});
+page.setDefaultTimeout(8000);
+const errors=[]; page.on('pageerror',err=>errors.push(err.message));
+await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
+try {
+  await page.goto(base+'/compare.html');
+  await page.locator('#leftQuery').fill(comparisonQuery);
+  await page.locator('#rightQuery').fill('Vehicle registrations in Noida from January to November 2023');
+  await page.locator('#compareBtn').click();
+  await page.locator('#matchCompareDates').waitFor();
+  assert.match(await page.locator('#compareMatchedDates').innerText(),/Jan 2024.*Nov 2024.*Jan 2023.*Nov 2023/);
+  const requests=async()=>await (await fetch(base+'/__requests')).json();
+  const before=(await requests()).length;
+  await page.locator('#matchCompareDates').click();
+  assert.equal((await requests()).length,before);
+  assert.equal(await page.locator('#leftTotal').innerText(),'1,20,000');
+  assert.match(await page.locator('#compareDraftNote').innerText(),/Press Compare/);
+  await page.locator('#compareBtn').click();
+  await page.getByText('1,10,000',{exact:true}).waitFor();
+  const applied=(await requests()).slice(before);
+  assert.equal(applied.length,1);
+  assert.equal(applied[0].filters.from,'2024-01');
+  assert.equal(applied[0].filters.to,'2024-11');
+  assert.equal(applied[0].filters.rto,'Noida - UP16');
+  assert.equal(await page.locator('#rightTotal').innerText(),'89,800');
+  assert.equal(await page.locator('#matchCompareDates').isVisible(),false);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  assert.deepEqual(errors,[]);
+  console.log('Date matching browser checks passed: staging, exact filters, and unchanged baseline until approval.');
+} finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

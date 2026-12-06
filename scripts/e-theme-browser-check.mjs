@@ -85,13 +85,16 @@ try{
   for(const route of ['compare.html','map.html','rto-trends.html','rto-reports.html','rto-insights.html','account.html','reports/monthly-sales.html']){
     await page.setViewportSize({width:1536,height:1024});await page.goto(`${base}/${route}`,{waitUntil:'networkidle'});
     if(route === 'compare.html'){
-      assert.ok(await page.locator('#leftTrend .bar-fill').first().evaluate(el=>el.getBoundingClientRect().width > 0));
+      const breakdown = page.getByText("Fuel mix comparison",{exact:true});
+      await breakdown.click();
+      assert.ok(await page.locator('.comparison-mark.left').first().evaluate(el=>el.getBoundingClientRect().width > 0));
+      await breakdown.click();
       await page.getByRole('button',{name:'Edit left filters',exact:true}).click();
       await page.getByRole('button',{name:'Clear selections',exact:true}).click();
       await page.getByRole('combobox',{name:'Fuel family',exact:true}).selectOption('NON_EV');
       await page.getByRole('button',{name:'Apply filters',exact:true}).click();
       await page.locator('dialog').waitFor({state:'detached'});
-      assert.match(await page.locator('#leftQueryLabel').innerText(),/Non-EV/);
+      assert.match(await page.locator('#leftQueryLabel').textContent(),/Non-EV/);
       const requests=(await (await fetch(`${base}/__requests`)).json()).slice(-2);
       assert.equal(requests[0].filters.fuelSegment,'NON_EV');
       await page.getByRole('button',{name:'Edit left filters',exact:true}).click();
