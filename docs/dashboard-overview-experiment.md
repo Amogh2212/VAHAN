@@ -13,9 +13,18 @@ Run the isolated browser checks from the repository root:
 ```sh
 npx playwright install chromium
 node scripts/dashboard-overview-browser-check.mjs
+node scripts/dashboard-comparisons-check.mjs
 node scripts/registration-answer-browser-check.mjs
 npm run check:query-phase1:browser
 npm run check:dashboard-race
 ```
 
 These checks use fixtures, not production. Set `VAHAN_TEST_CHROMIUM` if using a local Chromium executable and `VAHAN_DASHBOARD_CAPTURE_DIR` to save optional screenshot evidence.
+
+## Optional comparison lines
+
+The overview requests saved comparisons without starting any extra VAHAN fetches. The year-over-year comparison uses the same months and filters one year earlier. State share is available for a specific RTO only, against the matching statewide aggregate. EV share change uses both battery-electric fuel labels as a share of all registrations and reports the difference in percentage points.
+
+Benchmarks use completed months only, with matching saved evidence captured after each month's close in India time. Open or incomplete periods, missing fuel labels, incompatible data, and zero denominators leave the relevant comparison out. Optional lookups time out without blocking the normal answer.
+
+For a local UI-only demonstration, use the fixture query “Vehicle registrations in Noida in 2024”. The preview shows illustrative data, not live VAHAN figures.

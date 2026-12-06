@@ -38,6 +38,19 @@
 .overview-shell #card-total strong { font-size: clamp(36px, 5vw, 59px); }
 .overview-shell #card-peak strong { font-size: 20px; }
 
+.overview-shell .answer-comparisons {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 8px 20px; margin: 0 var(--summary-pad) 12px; padding-top: 10px;
+  border-top: 1px solid var(--border-subtle); font-size: 13px;
+}
+.overview-shell .answer-comparisons[hidden] { display: none; }
+.overview-shell .answer-comparisons > div { min-width: 0; }
+.overview-shell .answer-comparisons dt { color: var(--text-secondary); font-size: 12px; }
+.overview-shell .answer-comparisons dd {
+  margin: 2px 0 0; color: var(--text-secondary); overflow-wrap: anywhere;
+}
+.overview-shell .answer-comparisons strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
 .overview-shell .answer-data {
   display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
   gap: 6px 16px; padding: 10px var(--summary-pad); border-top: 1px solid var(--border-subtle);

@@ -105,6 +105,8 @@ function addQueryChatMessage(text, { user = false, dashboardLink = false } = {})
 }
 
 const fmt = new Intl.NumberFormat("en-IN");
+const comparisonNumberFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
+const comparisonChangeFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const monthFmt = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 let activeRefreshJobId = null;
 let activeQueryController = null;
@@ -540,6 +542,51 @@ function renderResultCards(rows, dataStatus) {
   });
 }
 
+function renderAnswerComparisons(data) {
+  const container = document.querySelector("#answerComparisons");
+  const complete = ["complete", "live"].includes(data.dataStatus)
+    && (!data.liveRefresh || data.liveRefresh.status === "complete");
+  const { yearOverYear, stateShare, evShareChange } = complete ? (data.comparisons ?? {}) : {};
+  const monthRange = (from, to) => {
+    if (![from, to].every((month) => /^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))) return null;
+    return from === to ? displayMonth(from) : `${displayMonth(from)} – ${displayMonth(to)}`;
+  };
+  const percent = (value) => `${comparisonNumberFmt.format(value)}%`;
+  const inPercentRange = (value) => Number.isFinite(value) && value >= 0 && value <= 100;
+  const entries = [];
+  const priorYear = monthRange(yearOverYear?.previousFrom, yearOverYear?.previousTo);
+  if (priorYear && Number.isFinite(yearOverYear.percentChange)
+      && Number.isFinite(yearOverYear.previousTotal) && yearOverYear.previousTotal > 0) {
+    entries.push(["year-over-year", "Year over year", `${comparisonChangeFmt.format(yearOverYear.percentChange)}%`,
+      `vs ${priorYear} (${fmt.format(yearOverYear.previousTotal)})`]);
+  }
+  if (stateShare?.state && inPercentRange(stateShare.percent)
+      && Number.isFinite(stateShare.stateTotal) && stateShare.stateTotal > 0) {
+    entries.push(["state-share", "Share of state", percent(stateShare.percent),
+      `of ${stateShare.state} · ${fmt.format(stateShare.stateTotal)} statewide`]);
+  }
+  const evPrior = monthRange(evShareChange?.previousFrom, evShareChange?.previousTo);
+  if (evPrior && inPercentRange(evShareChange.currentPercent) && inPercentRange(evShareChange.previousPercent)
+      && Number.isFinite(evShareChange.percentagePointChange)) {
+    entries.push(["ev-share-change", "EV share change",
+      `${comparisonChangeFmt.format(evShareChange.percentagePointChange)} percentage points`,
+      `(${percent(evShareChange.currentPercent)} vs ${percent(evShareChange.previousPercent)} in ${evPrior})`]);
+  }
+  container.replaceChildren(...entries.map(([kind, label, value, context]) => {
+    const group = document.createElement("div");
+    group.dataset.comparison = kind;
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    const amount = document.createElement("strong");
+    amount.textContent = value;
+    detail.append(amount, ` ${context}`);
+    group.append(term, detail);
+    return group;
+  }));
+  container.hidden = !entries.length;
+}
+
 function renderAnswerData(data) {
   const status = data.dataStatus ?? "complete";
   const pill = document.querySelector("#sourceStatusPill");
@@ -723,6 +770,7 @@ function render(data, query, requestId) {
   // Result notes stay with these numbers, while transient action errors remain toasts.
   renderWarnings([]);
   renderAnswerNotes(data.warnings);
+  renderAnswerComparisons(data);
   renderAnswerData(data);
   renderFilters(data.filters);
   renderTrend(data.trend);
@@ -1166,7 +1214,7 @@ async function runQuery(query, payload = { query }) {
       method: "POST",
       cache: "no-store",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, includeComparisons: true }),
       signal: controller.signal,
     });
     if (requestId !== activeQueryRequestId) return { status: "stale", requestId };
