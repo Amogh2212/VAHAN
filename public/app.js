@@ -647,7 +647,9 @@ function render(data, query, requestId) {
     evidenceToggle.setAttribute("aria-expanded", "false");
   }
   const periodTotal = (data.trend ?? []).reduce((sum, item) => sum + Number(item.count ?? 0), 0);
-  monthlySummary.innerHTML = data.trend?.length ? `<table class="monthly-summary"><caption class="sr-only">Monthly registration totals, period share, and change from the previous available month</caption><thead><tr><th scope="col">Month</th><th scope="col">Registrations</th><th scope="col">Share of period</th><th scope="col">Change</th></tr></thead><tbody>${data.trend.map((item,index) => {
+  const partialPeriod = data.dataStatus === "partial" || data.warnings?.includes("The saved total does not cover the full requested period.");
+  const shareHeader = partialPeriod ? "Share shown" : "Period share";
+  monthlySummary.innerHTML = data.trend?.length ? `<table class="monthly-summary"><caption class="sr-only">Monthly registrations, share of displayed registrations, and change from the previous calendar month</caption><thead><tr><th scope="col">Month</th><th scope="col">Registrations</th><th scope="col" title="Share of displayed registrations">${shareHeader}</th><th scope="col" title="Change from the previous calendar month">Change</th></tr></thead><tbody>${data.trend.map((item,index) => {
     const previous = data.trend[index-1];
     const date = new Date(`${item.month}-01T00:00:00Z`); date.setUTCMonth(date.getUTCMonth()-1);
     const consecutive = previous?.month === date.toISOString().slice(0,7);
@@ -916,6 +918,8 @@ function buildTrendLineChart(trend = [], options = {}) {
       <text x="${padding.left - 10}" y="${y + 4}" class="axis-label y-axis-label" text-anchor="end">${compactChartNumber(value)}</text>
     `;
   }).join("");
+  const spansYears = trend[0].month.slice(0, 4) !== trend.at(-1).month.slice(0, 4);
+  const tickStep = Math.max(1, Math.ceil(trend.length / Math.min(12, Math.max(3, Math.floor(plotWidth / (spansYears ? 53 : 40))))));
   const labels = trend.map((item, index) => {
     const x = xFor(index);
     const y = yFor(item.count);
@@ -928,8 +932,11 @@ function buildTrendLineChart(trend = [], options = {}) {
     const labelAnchor = index === 0 ? "start" : index === lastIndex ? "end" : "middle";
     const labelX = index === 0 ? x + 8 : index === lastIndex ? x - 8 : x;
     const labelY = clampChartValue(y - 13, padding.top - 8, padding.top + plotHeight - 10);
-    const xLabel = shortMonthLabel(item.month, !compact && (index === 0 || index === lastIndex));
-    const showTick = index === lastIndex || index % Math.max(1, Math.ceil(trend.length / (narrow ? 5 : 12))) === 0;
+    const xLabel = compact && spansYears ? `${shortMonthLabel(item.month, false)} ’${item.month.slice(2, 4)}`
+      : shortMonthLabel(item.month, !compact && (index === 0 || index === lastIndex));
+    const showTick = index === lastIndex
+      || (index % tickStep === 0 && xFor(lastIndex) - x >= (spansYears ? 44 : 28));
+    const tickAnchor = compact && index === 0 ? "start" : compact && index === lastIndex ? "end" : "middle";
     return `
       <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-pressed="false" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}" aria-description="${fmt.format(item.count)} registrations">
         <rect class="trend-month-hit-target" x="${x - Math.min(30, plotWidth / trend.length / 2)}" y="${padding.top}" width="${Math.min(60, plotWidth / trend.length)}" height="${plotHeight + 24}" fill="transparent" />
@@ -937,7 +944,7 @@ function buildTrendLineChart(trend = [], options = {}) {
           <title>${escapeHtml(displayMonth(item.month))}: ${fmt.format(item.count)} registrations</title>
         </circle>
         ${isImportant ? `<text x="${labelX}" y="${labelY}" class="point-label" text-anchor="${labelAnchor}">${fmt.format(item.count)}</text>` : ""}
-        ${showTick ? `<text x="${x}" y="${height - 10}" class="axis-label x-axis-label" text-anchor="middle">${escapeHtml(xLabel)}</text>` : ''}
+        ${showTick ? `<text x="${x}" y="${height - 10}" class="axis-label x-axis-label" text-anchor="${tickAnchor}">${escapeHtml(xLabel)}</text>` : ''}
       </g>
     `;
   }).join("");

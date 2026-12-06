@@ -115,6 +115,7 @@ try {
   assert.equal(await sparse.locator('.trend-month-hit[data-month="2024-02"]').count(), 0);
   assert.equal(await sparse.getByText("Gaps are months without data, not zero registrations.", { exact: true }).isVisible(), true);
   assert.match(await sparse.locator("#fuelBreakdown").innerText(), /unavailable/);
+  assert.equal(await sparse.getByRole("columnheader", { name: "Share shown" }).isVisible(), true);
   assert.equal(await sparse.locator("#toggleEvidence").isVisible(), false);
   assert.equal(await sparse.locator("#rawBreakdown > summary").isVisible(), true);
   const missing = await browser.newPage();
@@ -140,6 +141,37 @@ try {
   assert.equal(await one.locator("#card-peak").isVisible(), false);
   assert.equal(await one.locator("#scopeSummary button").last().innerText(), "Two-wheelers");
   assert.equal(await one.getByRole("button", { name: "Jan 2024", exact: true }).count(), 1);
+  const dense = await browser.newPage({ viewport: { width: 320, height: 780 }, reducedMotion: "reduce" });
+  dense.on("pageerror", (error) => errors.push(error.message));
+  const denseFixture = structuredClone(fixture);
+  const longRto = "Deputy Regional Transport Office, Chhatrapati Sambhajinagar Metropolitan Area";
+  const longToken = "PETROL-HYBRID-EXTENDED-CLASSIFICATION-ONLY-FOR-THIS-TEST";
+  denseFixture.filters = { ...denseFixture.filters, rto: longRto, from: "2023-01", to: "2024-12", selectedVehicleClasses: ["Light motor vehicle for passenger transport", "Agricultural tractor and attached trailer"] };
+  const before = denseFixture.trend.map(({ month, count }) => ({ month: month.replace("2024-", "2023-"), count }));
+  denseFixture.trend = [...before, ...denseFixture.trend];
+  denseFixture.fuelBreakdown = Array.from({ length: 15 }, (_, i) => ({ fuelType: `${longToken}-${i}`, count: 99_999_999 - i }));
+  await dense.route("**/api/query", (route) => route.fulfill({ json: denseFixture }));
+  await dense.goto(url + "?query=Two-year%20registrations");
+  await dense.locator(".overview-answer").waitFor();
+  assert.match(await dense.locator("#scopeSummary").innerText(), new RegExp(longRto));
+  const plotLabels = await dense.locator("#trend .x-axis-label").allTextContents();
+  assert.ok(plotLabels.some((label) => label.endsWith("’23")));
+  assert.ok(plotLabels.some((label) => label.endsWith("’24")));
+  assert.equal(await dense.locator("#trend .trend-month-hit").count(), 24);
+  await dense.getByText("Source & coverage", { exact: true }).press("Enter");
+  await dense.getByText("Exact filters", { exact: true }).press("Space");
+  assert.equal(await dense.locator("#filters").isVisible(), true);
+  await dense.getByRole("button", { name: "Show all 15 fuels", exact: true }).press("Enter");
+  assert.equal(await dense.locator("#fuelBreakdown .fuel-item").count(), 15);
+  const overflow = await dense.evaluate(() => {
+    const fuel = document.querySelector("#fuelBreakdown");
+    return { screen: document.documentElement.scrollWidth - innerWidth, fuel: fuel.scrollWidth - fuel.clientWidth };
+  });
+  assert.deepEqual(overflow, { screen: 0, fuel: 0 });
+  if (capture) {
+    await dense.evaluate(() => window.scrollTo(0,0));
+    await dense.screenshot({ path: `${capture}/dashboard-dense-mobile.png`, fullPage: true });
+  }
   assert.deepEqual(errors, []);
   console.log("Dashboard checks passed: starter, scope, single source, keyboard fuel drill-down, disclosure, empty vs zero, six viewport widths.");
 } finally {

@@ -139,3 +139,5 @@
 .overview-shell .answer-notes p { margin: 0; }
 .overview-shell .answer-notes summary { cursor: pointer; padding: 4px 0 0; }
 .overview-shell .answer-notes ul { margin: 4px 0 0; padding-inline-start: 20px; }
+.overview-shell .scope-detail[open] > summary { text-align: end; list-style-position: inside; }
+.overview-shell #scopeSummary { min-width: 0; }
