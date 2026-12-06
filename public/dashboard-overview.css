@@ -143,3 +143,4 @@
   background: var(--info-bg); color: var(--accent-text); font-size: 12px;
   font-variant-numeric: tabular-nums; margin: 0; padding: 4px 8px; border-radius: 6px;
 }
+.overview-shell .overview-answer[data-single-month="true"] #dashboardLayout { grid-template-columns: minmax(0, 1fr); }

@@ -638,10 +638,16 @@ function render(data, query, requestId) {
   if (requestId !== activeQueryRequestId) return false;
   app.classList.add("has-answer");
   const hasEvidence = Boolean(data.rows?.length || data.trend?.length);
+  const scope = data.filters ?? {};
+  const singleMonth = Boolean(scope.from && scope.from === scope.to && data.trend?.length === 1);
   const answer = document.querySelector(".overview-answer");
   answer.dataset.hasEvidence = String(hasEvidence);
-  answer.dataset.singleMonth = String(data.trend?.length === 1);
+  answer.dataset.singleMonth = String(singleMonth);
+  document.querySelector("#trendPanel").hidden = singleMonth;
+  document.querySelector("#tablePanel").hidden = singleMonth && !data.rows?.length;
   const monthlySummary = document.querySelector("#monthlySummary");
+  monthlySummary.hidden = singleMonth;
+  setText("monthlyPanelTitle", singleMonth ? "Registration details" : "Monthly totals");
   const canExpand = (data.trend?.length ?? 0) > 3;
   document.querySelector("#rawBreakdown").hidden = !data.rows?.length;
   const evidenceToggle = document.querySelector("#toggleEvidence");
@@ -666,7 +672,6 @@ function render(data, query, requestId) {
   monthlySummary.querySelectorAll('.monthly-evidence-row').forEach((row) => {
     row.addEventListener('click', () => setFuelMixSelection(selectedDistributionMonth === row.dataset.month ? null : row.dataset.month));
   });
-  const scope = data.filters ?? {};
   const exactOffice = scope.rto && !/^all\b/i.test(scope.rto) ? scope.rto : "";
   const period = scope.from && scope.to
     ? scope.from === scope.to ? displayMonth(scope.from) : `${displayMonth(scope.from)} – ${displayMonth(scope.to)}`

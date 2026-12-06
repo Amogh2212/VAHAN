@@ -143,6 +143,26 @@ try {
   assert.equal(await one.locator("#card-peak").isVisible(), false);
   assert.equal(await one.locator("#scopeSummary button").last().innerText(), "Two-wheelers");
   assert.equal(await one.getByRole("button", { name: "Jan 2024", exact: true }).count(), 1);
+  assert.equal(await one.locator("#trendPanel").isVisible(), false);
+  assert.equal(await one.locator("#monthlySummary").isVisible(), false);
+  assert.equal(await one.getByRole("heading", { name: "Registration details" }).isVisible(), true);
+  await one.getByText("Detailed rows", { exact: true }).press("Enter");
+  assert.equal(await one.locator("#rowChart").isVisible(), true);
+  assert.equal(await one.locator("#downloadMenuBtn").isEnabled(), true);
+
+  // One available month in a larger requested range is sparse evidence, not a single-month query.
+  const sparseOne = await browser.newPage();
+  sparseOne.on("pageerror", (error) => errors.push(error.message));
+  await sparseOne.route("**/api/query", (route) => route.fulfill({ json: {
+    ...gapped, trend: gapped.trend.slice(0,1), rows: gapped.rows.slice(0,1),
+    summary: { total: 0, monthlyAverage: 0, peakMonth: "2024-01", peakMonthCount: 0 },
+  } }));
+  await sparseOne.goto(url + "?query=January%20to%20April");
+  await sparseOne.locator(".overview-answer").waitFor();
+  assert.equal(await sparseOne.locator("#trendPanel").isVisible(), true);
+  assert.equal(await sparseOne.locator("#monthlySummary").isVisible(), true);
+  assert.equal(await sparseOne.getByText("Some requested months are missing.", { exact: true }).isVisible(), true);
+
   const dense = await browser.newPage({ viewport: { width: 320, height: 780 }, reducedMotion: "reduce" });
   dense.on("pageerror", (error) => errors.push(error.message));
   const denseFixture = structuredClone(fixture);
