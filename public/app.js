@@ -121,6 +121,7 @@ let showPriorYearTrend = false;
 let priorYearController = null;
 let priorYearAnswer = null;
 let priorYearMessage = "";
+let comparisonLoad = null;
 let showAllFuelLabels = false;
 let warningToastTimers = [];
 const DASHBOARD_STATE_KEY = "vahan-dashboard:last-answer:v2";
@@ -406,7 +407,7 @@ function renderTrend(trend, data = latestData) {
   const toggle = document.querySelector("#togglePriorYear");
   toggle.hidden = !prior.length && !(hasCompleteDashboardData(data) && trend.length >= 2 && priorYearScope(data.filters) && data.comparisonEvidence);
   toggle.disabled = Boolean(priorYearController);
-  toggle.textContent = priorYearController ? "Loading prior year…" : "Prior year";
+  toggle.textContent = priorYearController ? "Loading comparisons…" : "Prior year";
   if (toggle.hidden) showPriorYearTrend = false;
   const status = document.querySelector("#priorYearStatus");
   status.hidden = toggle.hidden || !priorYearMessage;
@@ -620,6 +621,7 @@ function resetPriorYear() {
   priorYearController?.abort();
   priorYearController = null;
   priorYearAnswer = null;
+  comparisonLoad = null;
   priorYearMessage = "";
   showPriorYearTrend = false;
 }
@@ -631,10 +633,10 @@ function updatePriorYearView() {
   setFuelMixSelection(selectedDistributionMonth);
 }
 
-async function fetchPriorYear(filters, signal) {
+async function fetchComparisonScope(filters, signal) {
   const fetchJson = async (url, options) => {
     const response = await fetch(url, { ...options, signal, cache: "no-store" });
-    if (!response.ok) throw new Error("Couldn’t load the prior year.");
+    if (!response.ok) throw new Error("Couldn’t load the comparison scope.");
     return response.json();
   };
   const initial = await fetchJson("/api/query", {
@@ -689,10 +691,93 @@ function compareLoadedPriorYear(data, historical, requestedScope) {
   return { data, trend, yearOverYear, message: notes.join(" ") };
 }
 
+function verifiedComparisonTotals(result, scope, months) {
+  if (JSON.stringify(priorYearScope(result?.filters)) !== JSON.stringify(scope)
+      || !hasCompleteDashboardData(result) || !result.comparisonEvidence?.closed) return null;
+  const { trend } = result.comparisonEvidence;
+  if (trend.length !== months.length) return null;
+  const values = new Map(trend.map(({ month, count }) => [month, count]));
+  if (values.size !== months.length || !months.every((month) => Number.isSafeInteger(values.get(month)) && values.get(month) >= 0)) return null;
+  const total = trend.reduce((sum, { count }) => sum + count, 0);
+  return Number.isSafeInteger(total) && total === result.summary?.total ? { total, values } : null;
+}
+
+function coversComparisonTotals(whole, part) {
+  return whole && part && whole.values.size === part.values.size
+    && [...part.values].every(([month, count]) => whole.values.get(month) >= count);
+}
+
+function comparisonPlan(data, scope) {
+  const saved = data.comparisons ?? {};
+  const state = !saved.stateShare && scope.state && scope.rto ? { ...scope, rto: null } : null;
+  const ev = !saved.evShareChange && !scope.selectedFuelTypes.length && !scope.fuelSegment && data.summary?.total > 0
+    ? { ...scope, selectedFuelTypes: ["ELECTRIC(BOV)", "PURE EV"] } : null;
+  return { saved, state, ev };
+}
+
+async function loadDashboardComparisons(data, scope, controller) {
+  const evidence = data.comparisonEvidence;
+  const priorScope = { ...scope, from: precedingYear(scope.from), to: precedingYear(scope.to) };
+  const priorMonths = evidence.months.map(precedingYear);
+  const { saved, state, ev } = comparisonPlan(data, scope);
+  const priorEv = ev && { ...ev, from: priorScope.from, to: priorScope.to };
+  const currentTotal = verifiedComparisonTotals(data, scope, evidence.months);
+  const read = (filters) => filters ? fetchComparisonScope(filters, controller.signal).catch(() => null) : Promise.resolve(null);
+  // A single click starts every missing eligible scope. Existing results stay visible.
+  const stateRequest = read(state);
+  const evRequests = Promise.all([read(ev), read(priorEv)]);
+  const historical = saved.yearOverYear ? null : await read(priorScope);
+  const isCurrent = () => priorYearController === controller && latestData === data;
+  if (!isCurrent()) return;
+  let prior = null;
+  try {
+    if (historical) prior = compareLoadedPriorYear(data, historical, priorScope);
+  } catch {
+    // A mismatching response is treated as unavailable, not reused.
+  }
+  if (prior) priorYearAnswer = prior;
+  showPriorYearTrend = alignPriorTrend(data).length > 0;
+  updatePriorYearView();
+
+  let previousTotal = verifiedComparisonTotals(historical, priorScope, priorMonths);
+  if (!previousTotal && saved.yearOverYear) {
+    const y = saved.yearOverYear;
+    previousTotal = verifiedComparisonTotals({
+      filters: priorScope, dataStatus: "complete", summary: { total: y.previousTotal },
+      comparisonEvidence: { closed: true, trend: y.previousTrend },
+    }, priorScope, priorMonths);
+  }
+  const [stateResult, [currentEvResult, previousEvResult]] = await Promise.all([stateRequest, evRequests]);
+  if (!isCurrent()) return;
+  const notes = [prior?.message || (!saved.yearOverYear && !prior ? "Couldn’t load matching prior-year data." : "")];
+  const additions = {};
+  if (state) {
+    const stateTotal = verifiedComparisonTotals(stateResult, state, evidence.months);
+    if (coversComparisonTotals(stateTotal, currentTotal) && stateTotal.total > 0) {
+      additions.stateShare = { state: scope.state, stateTotal: stateTotal.total, percent: 100 * currentTotal.total / stateTotal.total };
+    } else notes.push("Share of state unavailable: matching totals couldn’t be verified.");
+  }
+  if (ev) {
+    const currentEv = verifiedComparisonTotals(currentEvResult, ev, evidence.months);
+    const previousEv = verifiedComparisonTotals(previousEvResult, priorEv, priorMonths);
+    if (coversComparisonTotals(currentTotal, currentEv) && coversComparisonTotals(previousTotal, previousEv)
+        && currentTotal.total > 0 && previousTotal.total > 0) {
+      const currentPercent = 100 * currentEv.total / currentTotal.total;
+      const previousPercent = 100 * previousEv.total / previousTotal.total;
+      additions.evShareChange = { previousFrom: priorScope.from, previousTo: priorScope.to,
+        currentPercent, previousPercent, percentagePointChange: currentPercent - previousPercent };
+    } else notes.push("EV share change unavailable: matching EV counts and totals couldn’t be verified for both periods.");
+  }
+  const message = notes.filter(Boolean).join(" ");
+  comparisonLoad = { data, additions, message };
+  priorYearMessage = message;
+}
+
 function renderAnswerComparisons(data) {
   const container = document.querySelector("#answerComparisons");
   const comparisons = hasCompleteDashboardData(data) ? (data.comparisons ?? {}) : {};
-  const { stateShare, evShareChange } = comparisons;
+  const { stateShare, evShareChange } = comparisonLoad?.data === data
+    ? { ...comparisons, ...comparisonLoad.additions } : comparisons;
   const yearOverYear = priorYearAnswer?.data === data ? priorYearAnswer.yearOverYear : comparisons.yearOverYear;
   const monthRange = (from, to) => {
     if (![from, to].every((month) => /^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))) return null;
@@ -1600,34 +1685,32 @@ document.querySelector("#compareThisResult").addEventListener("click", (event) =
 document.querySelector("#togglePriorYear").addEventListener("click", async () => {
   const data = latestData;
   if (!data || latestResult?.requestId !== activeQueryRequestId || priorYearController) return;
-  if (alignPriorTrend(data).length) {
+  const evidence = data.comparisonEvidence;
+  const scope = priorYearScope(data.filters);
+  const hasPrior = alignPriorTrend(data).length > 0;
+  const plan = scope && comparisonPlan(data, scope);
+  if (hasPrior && (comparisonLoad?.data === data || !evidence || (!plan?.state && !plan?.ev))) {
     showPriorYearTrend = !showPriorYearTrend;
-    priorYearMessage = showPriorYearTrend ? (priorYearAnswer?.message ?? "") : "";
+    priorYearMessage = showPriorYearTrend ? (comparisonLoad?.message ?? priorYearAnswer?.message ?? "") : "";
     updatePriorYearView();
     return;
   }
-  const evidence = data.comparisonEvidence;
-  const scope = priorYearScope(data.filters);
   if (!evidence || !scope) return;
   if (!evidence.closed) {
     priorYearMessage = "Choose only completed months to compare with the prior year.";
     updatePriorYearView();
     return;
   }
-  const filters = { ...scope, from: precedingYear(scope.from), to: precedingYear(scope.to) };
   const controller = new AbortController();
   priorYearController = controller;
-  priorYearMessage = `Checking ${displayMonth(filters.from)} – ${displayMonth(filters.to)} with the same filters…`;
+  showPriorYearTrend = hasPrior;
+  priorYearMessage = "Checking the matching periods and filters…";
   updatePriorYearView();
   try {
-    const result = await fetchPriorYear(filters, controller.signal);
-    if (priorYearController !== controller || latestData !== data) return;
-    priorYearAnswer = compareLoadedPriorYear(data, result, filters);
-    showPriorYearTrend = priorYearAnswer.trend.length > 0;
-    priorYearMessage = priorYearAnswer.message;
+    await loadDashboardComparisons(data, scope, controller);
   } catch {
     if (priorYearController !== controller || latestData !== data) return;
-    priorYearMessage = "Couldn’t load matching prior-year data. Select Prior year to try again.";
+    priorYearMessage = "Couldn’t load the comparisons. Select Prior year to try again.";
   } finally {
     if (priorYearController === controller) {
       priorYearController = null;

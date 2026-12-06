@@ -143,7 +143,8 @@ try {
   assert.deepEqual(queryRequests.slice(1), [{ query: comparisonPriorQuery }]);
   await linked.close();
 
-  const current = { ...comparisonFixture, comparisonEvidence: evidence(comparisonFixture) };
+  const current = { ...comparisonFixture, comparisonEvidence: evidence(comparisonFixture),
+    comparisons: { stateShare: expected.stateShare, evShareChange: expected.evShareChange } };
   for (const mode of ["complete", "partial", "open", "wrong-scope", "error", "superseded"]) {
     const review = await browser.newPage({ viewport: { width: 320, height: 900 } });
     const calls = [];
@@ -197,7 +198,7 @@ try {
     } else if (mode === "partial") {
       await review.getByText(/Unverified prior-year months: Feb 2023, May 2023/).waitFor();
       assert.equal(await review.locator(".line-prior-path").count(), 2, "Missing months break the chart line");
-      assert.equal(await review.locator("#answerComparisons").isVisible(), false);
+      assert.equal(await review.getByText("Year over year", { exact: true }).isVisible(), false);
       assert.equal(await review.locator(".trend-yoy-marker").count(), 0);
     } else if (mode === "open") {
       await review.getByText("Choose only completed months to compare with the prior year.").waitFor();
@@ -215,6 +216,71 @@ try {
     assert.equal(await review.locator("#total").innerText(), "1,20,000");
     assert.equal(await review.evaluate(() => document.documentElement.scrollWidth), 320);
     await review.close();
+  }
+
+  // One click loads every applicable missing comparison, even if the
+  // year-over-year result is already saved and its toggle used to short-circuit.
+  for (const mode of ["all-missing", "saved-prior", "state-missing", "ev-only", "statewide"]) {
+    const combined = await browser.newPage({ viewport: { width: 390, height: 900 } });
+    const calls = [];
+    const totals = (scope) => {
+      const rows = comparisonFixtureRows(scope);
+      const comparisonEvidence = dashboardComparisonEvidence(scope, rows, now);
+      const trend = comparisonEvidence.trend;
+      return { filters: scope, rows, trend, comparisonEvidence, dataStatus: "complete",
+        summary: { total: trend.reduce((sum, item) => sum + item.count, 0) } };
+    };
+    const initialScope = { ...comparisonFixture.filters };
+    if (mode === "ev-only") initialScope.selectedFuelTypes = evFuels;
+    if (mode === "statewide") initialScope.rto = null;
+    const initial = ["ev-only", "statewide"].includes(mode) ? totals(initialScope) : current;
+    await combined.route("**/api/query", async (route) => {
+      const input = route.request().postDataJSON();
+      calls.push(input);
+      if (!input.includePriorYearEvidence) return route.fulfill({ json: {
+        ...comparisonFixture, ...initial, comparisons: mode === "saved-prior" ? { yearOverYear: expected.yearOverYear } : {},
+      } });
+      if (mode === "state-missing" && !input.filters.rto) return route.fulfill({ status: 503, json: { error: "Fixture unavailable" } });
+      return route.fulfill({ json: totals(input.filters) });
+    });
+    await combined.goto(url);
+    const toggle = combined.getByRole("button", { name: "Prior year", exact: true });
+    await toggle.waitFor();
+    assert.equal(calls.length, 1);
+    await toggle.click();
+    await toggle.waitFor();
+    assert.equal(await toggle.isEnabled(), true);
+    const scopes = calls.slice(1).map(({ filters: f }) => [f.rto ?? null, f.from, f.to, f.selectedFuelTypes.join("|")]);
+    const office = comparisonFixture.filters.rto;
+    assert.deepEqual(scopes.map(JSON.stringify).sort(), ({
+      "all-missing": [[null, "2024-01", "2024-12", ""], [office, "2024-01", "2024-12", evFuels.join("|")],
+        [office, "2023-01", "2023-12", evFuels.join("|")], [office, "2023-01", "2023-12", ""]],
+      "saved-prior": [[null, "2024-01", "2024-12", ""], [office, "2024-01", "2024-12", evFuels.join("|")],
+        [office, "2023-01", "2023-12", evFuels.join("|")]],
+      "state-missing": [[null, "2024-01", "2024-12", ""], [office, "2024-01", "2024-12", evFuels.join("|")],
+        [office, "2023-01", "2023-12", evFuels.join("|")], [office, "2023-01", "2023-12", ""]],
+      "ev-only": [[null, "2024-01", "2024-12", evFuels.join("|")], [office, "2023-01", "2023-12", evFuels.join("|")]],
+      "statewide": [[null, "2024-01", "2024-12", evFuels.join("|")], [null, "2023-01", "2023-12", evFuels.join("|")],
+        [null, "2023-01", "2023-12", ""]],
+    })[mode].map(JSON.stringify).sort());
+    if (["all-missing", "saved-prior", "state-missing"].includes(mode)) {
+      const result = await combined.locator("#answerComparisons").innerText();
+      assert.match(result, /20(?:\.0)?%/);
+      assert.match(result, /4(?:\.0)? percentage points/);
+      if (mode === "state-missing") {
+        assert.doesNotMatch(result, /Share of state/);
+        assert.match(await combined.locator("#priorYearStatus").innerText(), /Share of state unavailable/);
+      } else {
+        assert.match(result, /8(?:\.0)?%.*Uttar Pradesh/s);
+        assert.equal(await combined.locator("#priorYearStatus").isVisible(), false);
+      }
+      assert.equal(await combined.locator("#total").innerText(), "1,20,000");
+      const count = calls.length;
+      await toggle.click();
+      await toggle.click();
+      assert.equal(calls.length, count);
+    }
+    await combined.close();
   }
 
   await page.route("**/api/query", (route) => route.fulfill({ json: {
