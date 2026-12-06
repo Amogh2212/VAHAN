@@ -198,4 +198,33 @@ assert.equal((await wait(await queryData(march, fixture))).summary.total, 103);
 assert.equal((await queryData(march, fixture)).liveRefresh, null);
 assert.equal(saveCalls, 5);
 
+// Delhi EV comparison, with the exact filters the chart sends. Only February
+// is missing; do not fetch January again or substitute a different fuel scope.
+const evFuels = ["ELECTRIC(BOV)", "PURE EV"];
+const evPair = (month, count, year = 2025, captured = "2026-10-15T00:00:00Z") =>
+  evFuels.map((fuel) => row(month, captured, { year, fuel_type: fuel, fuel_segment: "EV",
+    fuel_filter: evFuels.join("|"), vehicle_count: count }));
+saved = evPair(1, 50);
+const priorInput = { filters: { ...scope("2025-01", "2025-02"), selectedFuelTypes: evFuels }, includePriorYearEvidence: true };
+const archive = {
+  ...fixture,
+  scrape: async (filters, groups) => {
+    assert.equal(filters.state, "Delhi");
+    assert.deepEqual(filters.selectedFuelTypes, evFuels);
+    assert.deepEqual(groups.map(({ year, months }) => ({ year, months })), [{ year: 2025, months: [2] }]);
+    return [{ success: true, rows: evPair(2, 45) }];
+  },
+};
+const emptyFebruary = await queryData(priorInput, archive);
+assert.deepEqual(emptyFebruary.comparisonEvidence, {
+  closed: true, months: ["2025-01", "2025-02"], trend: [{ month: "2025-01", count: 100 }],
+});
+const loadedFebruary = await wait(emptyFebruary);
+assert.deepEqual(loadedFebruary.comparisonEvidence.trend, [
+  { month: "2025-01", count: 100 }, { month: "2025-02", count: 90 },
+]);
+assert.equal(loadedFebruary.filters.state, "Delhi");
+assert.equal(loadedFebruary.summary.total, 190);
+assert.equal((await queryData(priorInput, archive)).liveRefresh, null);
+
 console.log("Rolling query refresh: cutoff, India month boundary, rollover, routing, deduplication, save, and failure fallback passed.");
