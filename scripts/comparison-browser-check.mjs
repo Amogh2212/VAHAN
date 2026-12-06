@@ -27,7 +27,7 @@ function payload(query='',filters=null){
     selectedFuelTypes:[right ? 'DIESEL' : 'PETROL'],
     excludedNorms: right ? ['BHARAT STAGE III'] : [],
   } : {};
-  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-${/shorter/i.test(query)?'03':'04'}`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
+  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-${/shorter/i.test(query)?'03':'04'}`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:/fuel-mix/.test(query) ? [{fuelType:'PETROL',count:Math.round(total*(right ? .75 : .9))},{fuelType:'ELECTRIC(BOV)',count:/unbalanced/.test(query)?1:total-Math.round(total*(right ? .75 : .9))}] : [{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
 }
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://fixture');
@@ -73,14 +73,14 @@ try{
     assert.equal(await page.locator('.comparison-peak-mark').count(),1);
     assert.match(await page.locator('.comparison-mark.right').first().evaluate(el=>getComputedStyle(el).fill),/compareBPattern/);
 
-    await page.locator('.comparison-month').nth(1).focus();await page.keyboard.press('Enter');assert.match(await page.locator('.comparison-detail').innerText(),/A: 100 · B: 200 · Difference \(B − A\): \+100/);
-    await page.keyboard.press('ArrowRight');assert.match(await page.locator('.comparison-detail').innerText(),/A: 200 · B: 400/);
+    await page.locator('.comparison-month').nth(1).focus();await page.keyboard.press('Enter');assert.match(await page.locator('.comparison-detail').innerText(),/A: 100\s+B: 200\s+Difference \(B − A\): \+100/);
+    await page.keyboard.press('ArrowRight');assert.match(await page.locator('.comparison-detail').innerText(),/A: 200\s+B: 400/);
     await page.keyboard.press('Space');assert.equal(await page.locator('.comparison-month[aria-pressed="true"]').getAttribute('data-month-key'),'03');
     assert.equal(await page.locator('.comparison-month[tabindex="0"]').count(),1);
   });
   await check('Line toggle is keyboard operable, retained and does not issue requests',async()=>{
     const count=requests.length;await page.locator('#lineChartMode').focus();await page.keyboard.press('Enter');assert.equal(await page.locator('#lineChartMode').getAttribute('aria-pressed'),'true');assert.equal(requests.length,count);
-    assert.match(await page.locator('.comparison-detail').innerText(),/A: 200 · B: 400/, 'Selected month survives changing chart type');
+    assert.match(await page.locator('.comparison-detail').innerText(),/A: 200\s+B: 400/, 'Selected month survives changing chart type');
     assert.equal(await page.locator('#doubleBarChart svg polyline').count(),2);await page.screenshot({path:path.join(out,'line-desktop.png'),fullPage:true});
     await compare('left 2025','right 2026');assert.equal(await page.locator('#lineChartMode').getAttribute('aria-pressed'),'true');
   });
@@ -111,9 +111,9 @@ try{
     });
     assert.deepEqual(await page.locator('.comparison-month').evaluateAll(items=>items.map(el=>el.dataset.monthKey)),['2025-12','2026-01']);
     await page.locator('.comparison-month').first().focus();
-    assert.match(await page.locator('.comparison-detail').innerText(), /A: 100 · B: Outside period/);
+    assert.match(await page.locator('.comparison-detail').innerText(), /A: 100\s+B: Outside period/);
     await page.keyboard.press('ArrowRight');
-    assert.match(await page.locator('.comparison-detail').innerText(), /A: Outside period · B: 125/);
+    assert.match(await page.locator('.comparison-detail').innerText(), /A: Outside period\s+B: 125/);
     assert.equal(await page.locator('.comparison-peak-mark').count(),0);
   });
   await check('Very long unmatched ranges retain both observations and do not bridge omitted months',async()=>{
@@ -130,7 +130,7 @@ try{
     await page.evaluate(()=>{
       const data={dataStatus:'complete',rows:[{}],filters:{from:'2025-01',to:'2025-01'},trend:[{month:'2025-01',count:0},{month:'2025-02',count:null}]};
       ComparisonChart.setMode('line');ComparisonChart.render(data,{...data,trend:[{month:'2025-01',count:5}]},'A single','B single');
-    });assert.equal(await page.locator('.comparison-mark').count(),2);assert.equal(await page.locator('.comparison-series').count(),0);assert.doesNotMatch(await page.locator('#doubleBarChart').innerHTML(),/NaN|Infinity/);await page.locator('.comparison-month').focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: 0 · B: 5/);
+    });assert.equal(await page.locator('.comparison-mark').count(),2);assert.equal(await page.locator('.comparison-series').count(),0);assert.doesNotMatch(await page.locator('#doubleBarChart').innerHTML(),/NaN|Infinity/);await page.locator('.comparison-month').focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: 0\s+B: 5/);
   });
   await check('A failed query preserves the other result and keeps error wording in source details',async()=>{
     await compare('error 2025','right 2026');
@@ -216,6 +216,29 @@ try{
     assert.equal(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el).borderBottomStyle),'dashed');
     assert.equal(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el,'::after').borderRadius),'0px');
   });
+  await check('Hover uses the formatted readout and the optional averages require reconciled coverage',async()=>{
+    await compare('left 2025','right 2026');
+    assert.equal(await page.locator('.comparison-month title').count(),0);
+    await page.locator('.comparison-month').first().hover();
+    assert.equal(await page.locator('.comparison-detail.is-month .comparison-detail-month').innerText(),'Jan');
+    assert.equal(await page.locator('.comparison-average').count(),0);
+    await page.locator('#compareAverages').click();
+    assert.equal(await page.locator('.comparison-average').count(),2);
+    assert.match(await page.locator('#doubleBarChart').innerText(),/Monthly averages.*A: 150.*B: 300/);
+    await compare('gap 2025','right 2026');
+    assert.equal(await page.locator('#compareAverages').isVisible(),false);
+    assert.equal(await page.locator('.comparison-average').count(),0);
+  });
+  await check('Fuel mix shows percentage-point change only when both sides have verified totals',async()=>{
+    await compare('fuel-mix left 2025','fuel-mix right 2026');
+    if ((await page.locator('#compareSideDetails').getAttribute('open')) === null) await page.getByText('Fuel mix comparison',{exact:true}).click();
+    assert.match(await page.getByRole('row',{name:/PETROL/}).innerText(),/540 \/ 90.0%[\s\S]*900 \/ 75.0%[\s\S]*-15.0 pp/);
+    assert.match(await page.getByRole('row',{name:/ELECTRIC/}).innerText(),/\+15.0 pp/);
+    await compare('fuel-mix left 2025','fuel-mix unbalanced right 2026');
+    assert.match(await page.locator('#fuelCoverageNote').innerText(),/No verified fuel split for B/);
+    assert.match(await page.getByRole('row',{name:/ELECTRIC/}).innerText(),/Unavailable/);
+    assert.doesNotMatch(await page.getByRole('row',{name:/ELECTRIC/}).innerText(),/pp/);
+  });
   await check('Unsubmitted edits leave the previous scoped answer intact',async()=>{
     await compare('left 2025','right 2026');
     const count=requests.length;
@@ -236,7 +259,7 @@ try{
   });
   await check('Desktop/tablet/mobile overflow, colored result series and screenshots',async()=>{
     await compare('left 2025','right 2026');await page.locator('#barChartMode').click();
-    assert.notEqual(await page.locator('#leftTrend .bar-fill').first().evaluate(el=>getComputedStyle(el).backgroundColor),await page.locator('#rightTrend .bar-fill').first().evaluate(el=>getComputedStyle(el).backgroundColor));
+    assert.notEqual(await page.locator('.comparison-mark.left').first().evaluate(el=>getComputedStyle(el).fill),await page.locator('.comparison-mark.right').first().evaluate(el=>getComputedStyle(el).fill));
     for(const width of [1440,1024,390,320]){await page.setViewportSize({width,height:900});await delay(80);const size=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));assert.ok(size.scroll<=size.width+1,`Overflow at ${width}: ${size.scroll}`);await page.screenshot({path:path.join(out,`bars-${width}.png`),fullPage:true});}
   });
   await check('Compact plot keeps 260px height and stable axes across desktop/mobile resizes',async()=>{

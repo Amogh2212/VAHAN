@@ -85,9 +85,9 @@ try{
   for(const route of ['compare.html','map.html','rto-trends.html','rto-reports.html','rto-insights.html','account.html','reports/monthly-sales.html']){
     await page.setViewportSize({width:1536,height:1024});await page.goto(`${base}/${route}`,{waitUntil:'networkidle'});
     if(route === 'compare.html'){
-      const breakdown = page.getByText("Breakdowns by query",{exact:true});
+      const breakdown = page.getByText("Fuel mix comparison",{exact:true});
       await breakdown.click();
-      assert.ok(await page.locator('#leftTrend .bar-fill').first().evaluate(el=>el.getBoundingClientRect().width > 0));
+      assert.ok(await page.locator('.comparison-mark.left').first().evaluate(el=>el.getBoundingClientRect().width > 0));
       await breakdown.click();
       await page.getByRole('button',{name:'Edit left filters',exact:true}).click();
       await page.getByRole('button',{name:'Clear selections',exact:true}).click();

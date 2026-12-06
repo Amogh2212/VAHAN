@@ -18,8 +18,6 @@ const monthModeBtn = document.querySelector("#monthMode");
 const locationModeBtn = document.querySelector("#locationMode");
 const deltaSummary = document.querySelector("#deltaSummary");
 const compareInsight = document.querySelector("#compareInsight");
-const leftResultMeta = document.querySelector("#leftResultMeta");
-const rightResultMeta = document.querySelector("#rightResultMeta");
 const chartPanel = document.querySelector("#chartPanel");
 const evidencePanel = document.querySelector("#compareEvidence");
 const sideDetails = document.querySelector("#compareSideDetails");
@@ -118,13 +116,9 @@ function resetSide(prefix, query, status = "Waiting") {
     statusEl.className = "status-pill";
   }
   setText(`${prefix}QueryLabel`, query || `${prefix === "left" ? "Left" : "Right"} query`);
-  setText(`${prefix}ResultMeta`, "");
   setText(`${prefix}Total`, "—");
   document.querySelector(`#${prefix}QuickTotal`).hidden = true;
   setText(`${prefix}QuickFilters`, "");
-  setText(`${prefix}Average`, "-");
-  setText(`${prefix}Peak`, "-");
-  setText(`${prefix}Rows`, "-");
   const warningsEl = document.querySelector(`#${prefix}Warnings`);
   if (warningsEl) {
     warningsEl.hidden = true;
@@ -132,8 +126,6 @@ function resetSide(prefix, query, status = "Waiting") {
   }
   comparisonEvidence[prefix] = null;
   document.querySelector(`#${prefix}Evidence`).hidden = true;
-  document.querySelector(`#${prefix}Trend`).replaceChildren();
-  document.querySelector(`#${prefix}Fuel`).replaceChildren();
 }
 
 function setDraftNote(message = "") {
@@ -152,21 +144,6 @@ function resetCompareState(message = "Run both queries to compare totals.") {
   doubleBarChart.replaceChildren();
   resetSide("left", leftQuery.value.trim());
   resetSide("right", rightQuery.value.trim());
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function extractBracketMeta(query) {
-  const match = query.match(/in\s+(.+?)\s+from\s+(.+?)\s+to\s+(.+)/i);
-  if (!match) return "";
-  const [, location, from, to] = match;
-  return ` [${location.trim()} | ${from.trim()} - ${to.trim()}]`;
 }
 
 function setMode(nextMode) {
@@ -255,52 +232,43 @@ function renderEvidenceWarnings(element, warnings, tag) {
   element.hidden = warnings.length === 0;
 }
 
-function renderBars(target, items, emptyText) {
-  const el = document.querySelector(target);
-  if (!items.length) {
-    el.innerHTML = `<p class="compare-empty">${emptyText}</p>`;
-    return;
+function verifiedFuelMap(data) {
+  if (!data || !["complete", "live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending") return null;
+  const total = data.summary?.total;
+  if (!Number.isSafeInteger(total) || total <= 0 || !Array.isArray(data.fuelBreakdown) || !data.fuelBreakdown.length) return null;
+  const fuels = new Map();
+  for (const {fuelType, count} of data.fuelBreakdown) {
+    if (typeof fuelType !== "string" || !fuelType.trim() || !Number.isSafeInteger(count) || count < 0) return null;
+    const key = fuelType.trim().toUpperCase();
+    fuels.set(key, (fuels.get(key) ?? 0) + count);
   }
-  if (items.length === 1) {
-    const item = items[0];
-    el.innerHTML = `
-      <div class="single-trend">
-        <span>${escapeHtml(item.month ?? item.fuelType)}</span>
-        <strong>${fmt.format(item.count)}</strong>
-      </div>
-    `;
-    return;
-  }
-  const max = Math.max(1, ...items.map((item) => item.count));
-  el.innerHTML = items
-    .map(
-      (item) => `
-        <div class="bar">
-          <span>${escapeHtml(item.month ?? item.fuelType)}</span>
-          <span class="bar-track"><span class="bar-fill" style="width:${(item.count / max) * 100}%"></span></span>
-          <strong>${fmt.format(item.count)}</strong>
-        </div>
-      `,
-    )
-    .join("");
+  return [...fuels.values()].reduce((sum, value) => sum + value, 0) === total ? {total, fuels} : null;
 }
 
-function renderFuel(target, items, emptyText) {
-  const el = document.querySelector(target);
-  if (!items.length) {
-    el.innerHTML = `<p class="compare-empty">${emptyText}</p>`;
-    return;
+function renderFuelComparison() {
+  const {left, right} = comparisonResults;
+  sideDetails.hidden = !left || !right;
+  const note = document.querySelector("#fuelCoverageNote");
+  const table = document.querySelector("#compareFuelTable");
+  const body = document.querySelector("#compareFuelRows");
+  body.replaceChildren();
+  const a = verifiedFuelMap(left), b = verifiedFuelMap(right);
+  table.hidden = !a && !b;
+  note.textContent = a && b ? "Share of each query’s registrations. Change is B minus A."
+    : a || b ? `No verified fuel split for ${a ? "B" : "A"}.` : "Neither result has a verified fuel split.";
+  const fuels = [...new Set([...(a?.fuels.keys() ?? []), ...(b?.fuels.keys() ?? [])])];
+  const count = (side, fuel) => side ? side.fuels.get(fuel) ?? 0 : null;
+  const share = (side, fuel) => side ? 100 * count(side, fuel) / side.total : null;
+  const label = (side, fuel) => side ? `${fmt.format(count(side, fuel))} / ${share(side, fuel).toFixed(1)}%` : "Unavailable";
+  fuels.sort((x,y) => Math.max(share(a,y) ?? 0,share(b,y) ?? 0) - Math.max(share(a,x) ?? 0,share(b,x) ?? 0));
+  for (const fuel of fuels) {
+    const row = body.insertRow(), title = document.createElement("th");
+    title.scope = "row";
+    title.textContent = fuel;
+    row.append(title);
+    const delta = a && b ? Number((share(b, fuel) - share(a, fuel)).toFixed(1)) : null;
+    for (const value of [label(a,fuel), label(b,fuel), delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)} pp`]) row.insertCell().textContent = value;
   }
-  el.innerHTML = items
-    .map(
-      (item) => `
-        <div class="fuel-item">
-          <span>${escapeHtml(item.fuelType)}</span>
-          <strong>${fmt.format(item.count)}</strong>
-        </div>
-      `,
-    )
-    .join("");
 }
 
 function renderDoubleBars(leftData, rightData, leftQueryText = "", rightQueryText = "") {
@@ -390,7 +358,6 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
     statusEl.hidden = status === "Loaded" || status === "Live";
   }
   setText(`${prefix}QueryLabel`, query);
-  setText(`${prefix}ResultMeta`, extractBracketMeta(query));
   const trusted = !["missing","fetch_failed"].includes(data.dataStatus) && !(data.dataStatus === "refreshing" && !data.rows?.length);
   setText(`${prefix}Total`, trusted ? fmt.format(data.summary.total) : "—");
   const scope = data.filters ?? {};
@@ -399,16 +366,9 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   renderScopeQualifiers();
   quickTotals.hidden = false;
   document.querySelector(`#${prefix}QuickTotal`).hidden = false;
-  setText(`${prefix}Average`, trusted ? fmt.format(Math.round(data.summary.monthlyAverage)) : "—");
-  setText(`${prefix}Peak`, data.summary.peakMonth ? `${data.summary.peakMonth}` : "-");
-  setText(`${prefix}Rows`, fmt.format(data.rowCount ?? data.rows?.length ?? 0));
   renderEvidence(prefix, data, status);
-  sideDetails.hidden = false;
-  const emptyText = data.dataStatus === "fetch_failed"
-    ? "Could not fetch fresh data for this query."
-    : "No monthly trend for this query.";
-  renderBars(`#${prefix}Trend`, data.trend, emptyText);
-  renderFuel(`#${prefix}Fuel`, data.fuelBreakdown, data.dataStatus === "fetch_failed" ? emptyText : "No fuel breakdown for this query.");
+  renderFuelComparison();
+
 }
 
 async function fetchQuery(query) {
@@ -500,6 +460,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
   event.preventDefault();
   if (fromDashboard && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
   const runId = ++activeCompareRun;
+  comparisonResults.left = comparisonResults.right = null;
   setDraftNote();
   ComparisonChart.clear();
   compareBtn.disabled = true;

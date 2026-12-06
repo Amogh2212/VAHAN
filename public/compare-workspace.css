@@ -20,6 +20,10 @@
 .compare-page .compare-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .compare-page .compare-form input, .compare-page .compare-panel, .compare-page .compare-form .compare-grid > div { min-width: 0; }
 .compare-page .compare-scope-field { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 3px 8px; }
+.compare-page .compare-scope-field label, .compare-page .compare-form .compare-filters {
+  align-self: baseline; margin: 0; font: inherit; font-size: .875rem; line-height: 1.25;
+}
+.compare-page .compare-scope-field label .eyebrow { display: block; margin: 0; font: inherit; }
 .compare-page .compare-scope-field input { grid-column: 1 / -1; }
 .compare-page .compare-form .compare-filters { min-height: 36px; padding-inline: 0; justify-self: end; }
 .compare-page #suggestPriorPeriod { white-space: normal; text-align: left; }
@@ -79,3 +83,9 @@
 @media (max-width: 390px) {
   .compare-page .compare-quick-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr)); gap: 2px 12px; }
 }
+
+.compare-page .compare-fuel-scroll { overflow-x: auto; max-width: 100%; }
+.compare-page #compareFuelTable { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.compare-page #compareFuelTable th, .compare-page #compareFuelTable td { padding: .65rem; border-bottom: 1px solid var(--border-subtle); text-align: right; }
+.compare-page #compareFuelTable th:first-child { text-align: left; }
+.compare-page .compare-evidence-query { color: var(--text-primary); }

@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="/styles.css" />
 
     <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v8" />
-    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v8" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v9" />
+    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v9" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -97,11 +97,13 @@
           <div class="compare-evidence-grid">
             <section id="leftEvidence" hidden>
               <h3>A · Baseline</h3>
+              <p class="compare-evidence-query" id="leftQueryLabel"></p>
               <p id="leftSource"></p>
               <div class="compare-warnings" id="leftWarnings" hidden></div>
             </section>
             <section id="rightEvidence" hidden>
               <h3>B · Comparison</h3>
+              <p class="compare-evidence-query" id="rightQueryLabel"></p>
               <p id="rightSource"></p>
               <div class="compare-warnings" id="rightWarnings" hidden></div>
             </section>
@@ -115,63 +117,26 @@
           <div class="comparison-chart-toggle" role="group" aria-label="Comparison chart type">
             <button type="button" id="barChartMode" class="active" aria-pressed="true">Bar</button>
             <button type="button" id="lineChartMode" aria-pressed="false">Line</button>
+            <button type="button" id="compareAverages" aria-pressed="false" hidden>Avg lines</button>
           </div>
         </div>
         <div class="double-bar-chart" id="doubleBarChart"></div>
       </section>
 
-      <details class="compare-side-details" id="compareSideDetails" hidden>
-        <summary>Breakdowns by query</summary>
-        <div class="compare-grid">
-          <article class="panel compare-panel" id="leftPanel">
-            <div class="panel-head">
-              <h2>A · Baseline <span id="leftResultMeta"></span></h2>
-            </div>
-            <p class="compare-empty" id="leftQueryLabel">No query run yet.</p>
-            <div class="result-meta">
-              <div class="metric"><span>Average</span><strong id="leftAverage">-</strong></div>
-              <div class="metric"><span>Peak month</span><strong id="leftPeak">-</strong></div>
-              <div class="metric"><span>Rows</span><strong id="leftRows">-</strong></div>
-            </div>
-            <div class="compare-section">
-              <div>
-                <h2>Monthly trend</h2>
-                <div class="compare-mini-bars" id="leftTrend"></div>
-              </div>
-              <div>
-                <h2>Fuel breakdown</h2>
-                <div class="fuel-list" id="leftFuel"></div>
-              </div>
-            </div>
-          </article>
-
-          <article class="panel compare-panel" id="rightPanel">
-            <div class="panel-head">
-              <h2>B · Comparison <span id="rightResultMeta"></span></h2>
-            </div>
-            <p class="compare-empty" id="rightQueryLabel">No query run yet.</p>
-            <div class="result-meta">
-              <div class="metric"><span>Average</span><strong id="rightAverage">-</strong></div>
-              <div class="metric"><span>Peak month</span><strong id="rightPeak">-</strong></div>
-              <div class="metric"><span>Rows</span><strong id="rightRows">-</strong></div>
-            </div>
-            <div class="compare-section">
-              <div>
-                <h2>Monthly trend</h2>
-                <div class="compare-mini-bars" id="rightTrend"></div>
-              </div>
-              <div>
-                <h2>Fuel breakdown</h2>
-                <div class="fuel-list" id="rightFuel"></div>
-              </div>
-            </div>
-          </article>
+      <details class="compare-side-details panel compare-panel" id="compareSideDetails" hidden>
+        <summary>Fuel mix comparison</summary>
+        <p id="fuelCoverageNote" class="compare-empty"></p>
+        <div class="compare-fuel-scroll">
+          <table id="compareFuelTable" aria-label="Fuel mix comparison" hidden>
+            <thead><tr><th scope="col">Fuel</th><th scope="col">A · Count / share</th><th scope="col">B · Count / share</th><th scope="col">Share change</th></tr></thead>
+            <tbody id="compareFuelRows"></tbody>
+          </table>
         </div>
       </details>
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js?v=compare-workspace-v8"></script>
-    <script src="/compare.js?v=compare-workspace-v8"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v9"></script>
+    <script src="/compare.js?v=compare-workspace-v9"></script>
   </body>
 </html>
