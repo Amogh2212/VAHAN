@@ -102,6 +102,29 @@ try{
       return {simple:{aligned:simple.aligned,keys:simple.keys},multiple:{aligned:multiple.aligned,keys:multiple.keys},invalid:[...invalid.maps[0]]};
     });assert.deepEqual(model.simple,{aligned:false,keys:['2025-01','2025-02']});assert.equal(model.multiple.aligned,false);assert.equal(model.multiple.keys.length,14);assert.deepEqual(model.invalid,[['2025-04',0]]);
   });
+  await check('Adjacent December and January stay in order and outside-period values are not missing data',async()=>{
+    await page.evaluate(()=>{
+      const point=(month,count)=>({dataStatus:'complete',rows:[{}],summary:{total:count},filters:{from:month,to:month},trend:[{month,count}]});
+      ComparisonChart.setMode('bar');
+      ComparisonChart.render(point('2025-12',100),point('2026-01',125),'December','January');
+    });
+    assert.deepEqual(await page.locator('.comparison-month').evaluateAll(items=>items.map(el=>el.dataset.monthKey)),['2025-12','2026-01']);
+    await page.locator('.comparison-month').first().focus();
+    assert.match(await page.locator('.comparison-detail').innerText(), /A: 100 · B: Outside period/);
+    await page.keyboard.press('ArrowRight');
+    assert.match(await page.locator('.comparison-detail').innerText(), /A: Outside period · B: 125/);
+    assert.equal(await page.locator('.comparison-peak-mark').count(),0);
+  });
+  await check('Very long unmatched ranges retain both observations and do not bridge omitted months',async()=>{
+    await page.evaluate(()=>{
+      const point=(month,count)=>({dataStatus:'complete',rows:[{}],summary:{total:count},filters:{from:month,to:month},trend:[{month,count}]});
+      ComparisonChart.setMode('line');
+      ComparisonChart.render(point('1970-12',100),point('2026-01',125),'Old observation','New observation');
+    });
+    assert.deepEqual(await page.locator('.comparison-month').evaluateAll(items=>items.map(el=>el.dataset.monthKey)),['1970-12','2026-01']);
+    assert.match(await page.locator('.comparison-note').innerText(),/showing observed months only/);
+    assert.equal(await page.locator('polyline.comparison-series').count(),0);
+  });
   await check('Single observations render visible points, with invalid numbers omitted',async()=>{
     await page.evaluate(()=>{
       const data={dataStatus:'complete',rows:[{}],filters:{from:'2025-01',to:'2025-01'},trend:[{month:'2025-01',count:0},{month:'2025-02',count:null}]};
@@ -211,6 +234,23 @@ try{
       const size=await measure();assert.ok(Math.abs(size.height-260)<.1,`Plot height at ${width}: ${size.height}`);assert.equal(size.viewBoxHeight,260);assert.equal(size.viewBoxWidth,size.targetWidth<=620?Math.max(280,size.targetWidth,4*22+56):Math.max(640,size.targetWidth,4*54+90));assert.ok(size.buttonHeight >= (width<=600?43.9:35.9));
       await delay(150);assert.deepEqual(await measure(),size,`Stable ResizeObserver layout at ${width}`);
     }
+  });
+  await check('Monthly values stay open through chart switches and resize, and close for a new comparison',async()=>{
+    await compare('full left 2025','full partial right 2026');
+    const table = page.locator('.comparison-data');
+    const tableToggle = table.locator('summary');
+    await tableToggle.click();
+    assert.equal(await table.getAttribute('open'),'');
+    await page.locator('#lineChartMode').click();
+    assert.equal(await table.getAttribute('open'),'');
+    await tableToggle.focus();
+    await page.setViewportSize({width:320,height:780});
+    await page.waitForFunction(()=>document.querySelector('.comparison-plot').viewBox.baseVal.width<640);
+    assert.equal(await table.getAttribute('open'),'');
+    assert.equal(await tableToggle.evaluate(el=>el === document.activeElement),true);
+    await compare('left 2025','right 2026');
+    assert.equal(await table.getAttribute('open'),null);
+    await page.setViewportSize({width:1440,height:900});
   });
   await check('Full-year comparison has compact desktop/mobile bars and line screenshots',async()=>{
     await page.setViewportSize({width:1440,height:900});await compare('full left 2025','full partial right 2026');assert.equal(await page.locator('.comparison-mark.left').count(),12);assert.equal(await page.locator('.comparison-mark.right').count(),10);
