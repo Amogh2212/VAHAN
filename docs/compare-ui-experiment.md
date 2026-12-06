@@ -9,6 +9,12 @@ This branch changes the Compare page, not data retrieval or scheduled collection
 
 The optional vehicle breakdown below the chart shows which segments contributed to the difference. It reads saved rows only on demand and requires closed periods, matching monthly totals, and complete category evidence; Other is the remainder. The expandable fuel panel compares fuel shares side by side instead of plotting registration trends a second time. Fuel shares are only shown when the split adds up to its complete query total; the share change is shown only when both splits are verified.
 
+## Scoped analysis
+
+- **Match the dates** stages the intersection without changing the displayed answer. For single-year comparisons across years, it intersects calendar months while keeping each year's date; otherwise it uses the exact overlapping dates. It preserves resolved filters and waits for **Compare**.
+- **What changed EV share?** shows A/B battery-EV and non-EV counts, shares and percentage-point movement when verified all-fuel counts reconcile. It does not issue a new request.
+- **Zoom into one month**: click a month or pin it with Enter or Space, then choose **Load monthly breakdown**. The saved-only lookup narrows each side to that month; unpaired months or unreconciled evidence do not produce a segment table.
+
 ## Example review
 
 1. Run “Vehicle registrations in Noida from January to November 2025” on the dashboard.

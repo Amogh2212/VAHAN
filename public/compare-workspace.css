@@ -110,3 +110,7 @@
   .compare-drivers-table th,.compare-drivers-table td { padding:8px 4px; }
   .compare-drivers-table thead th { font-size:.72rem; }
 }
+
+.compare-date-match { display:flex; align-items:center; flex-wrap:wrap; gap:7px 12px; margin-top:10px; }
+.compare-date-match button { min-height:44px; }
+.compare-date-match span { color:var(--text-secondary); font-size:.85rem; }

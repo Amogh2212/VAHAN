@@ -63,6 +63,77 @@ function resetDrivers() {
   setText("compareDriversNote", "See which vehicle segments account for the change.");
 }
 
+const dateMatchPanel = document.querySelector("#compareDateMatch");
+const dateMatchButton = document.querySelector("#matchCompareDates");
+const evPanel = document.querySelector("#compareEv");
+let offeredDateMatch = null;
+
+function resolvedCompareScope(data) {
+  const filters = data?.filters;
+  if (!filters || filters.unresolvedLocation || filters.ambiguousRtos?.length || (!filters.rto && filters.rtoSearch)
+    || filters.excludedVehicleGroups?.length || !monthPattern.test(filters.from) || !monthPattern.test(filters.to)
+    || filters.from > filters.to) return null;
+  const sorted = values => [...new Set((values ?? []).map(value=>String(value).trim().toUpperCase()))].sort().join("|");
+  // The structured API cannot express a distinct checkbox fuel context.
+  if (filters.fuelFilters?.length && sorted(filters.fuelFilters) !== sorted(filters.selectedFuelTypes)) return null;
+  const scope = VahanUI.editableScope({...filters,fuelType:/^all$/i.test(filters.fuelType ?? "") ? null : filters.fuelType});
+  if (/^(?:all vahan4 running office|all rtos?)$/i.test(scope.rto ?? "")) scope.rto = null;
+  if (/^india total$/i.test(scope.state ?? "")) scope.state = null;
+  if (scope.fuelSegment === "ICE") scope.fuelSegment = "NON_EV";
+  if ((scope.rto && !scope.state) || (scope.fuelSegment && !["EV","NON_EV"].includes(scope.fuelSegment))) return null;
+  return scope;
+}
+
+function resetDateMatch() {
+  offeredDateMatch = null;
+  dateMatchPanel.hidden = true;
+}
+
+function renderDateMatch(left, right) {
+  resetDateMatch();
+  if (!draftNote.hidden) return;
+  const a=resolvedCompareScope(left), b=resolvedCompareScope(right);
+  const match=CompareDates.matchPeriods(a,b);
+  if (!match) return;
+  offeredDateMatch = [{...a,...match.a},{...b,...match.b}];
+  setText("compareMatchedDates", match.calendar
+    ? `A: ${periodLabel(match.a)} · B: ${periodLabel(match.b)}`
+    : `Both: ${periodLabel(match.a)}`);
+  dateMatchPanel.hidden = false;
+}
+
+dateMatchButton.addEventListener("click", () => {
+  if (!offeredDateMatch || compareBtn.disabled) return;
+  const [a,b] = offeredDateMatch;
+  comparisonScopes.left=a; comparisonScopes.right=b;
+  const keepSnapshot = (side,scope) => {
+    const current=comparisonResults[side];
+    // Keep an unchanged, complete answer if the match only narrowed the other side.
+    return current?.filters?.from===scope.from && current?.filters?.to===scope.to
+      && current.dataStatus==="complete" && !current.liveRefresh ? current : null;
+  };
+  comparisonSnapshots.left=keepSnapshot("left",a);
+  comparisonSnapshots.right=keepSnapshot("right",b);
+  leftQuery.value=VahanUI.describeScope(a);
+  rightQuery.value=VahanUI.describeScope(b);
+  leftDirty=rightDirty=true;
+  resetDateMatch();
+  setDraftNote("Matched dates are ready. Press Compare to apply them.");
+  updateCompareReady();
+  compareBtn.focus();
+});
+
+const monthZoom = window.CompareMonthZoom?.bind(document.querySelector("#compareMonthZoom"),{
+  getSides:()=>[comparisonResults.left,comparisonResults.right],
+  buildScope:result=>driverScope(result)?.scope ?? null,
+});
+
+function resetCompareExtras() {
+  resetDateMatch();
+  window.CompareEV?.render(evPanel,null,null);
+  monthZoom?.reset();
+}
+
 function driverScope(data) {
   const filters = data?.filters;
   if (!filters || !["complete","live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending"
@@ -71,12 +142,8 @@ function driverScope(data) {
     || !monthPattern.test(filters.from) || !monthPattern.test(filters.to) || !Array.isArray(data.trend) || data.trend.length > 24
     || filters.excludedVehicleGroups?.length
     || (filters.fuelFilters?.length && !filters.selectedFuelTypes?.length)) return null;
-  const scope = VahanUI.editableScope({...filters, fuelType:/^all$/i.test(filters.fuelType ?? "") ? null : filters.fuelType});
-  if (/^(?:all vahan4 running office|all rtos?)$/i.test(scope.rto ?? "")) scope.rto = null;
-  if (/^india total$/i.test(scope.state ?? "")) scope.state = null;
-  if (scope.fuelSegment === "ICE") scope.fuelSegment = "NON_EV";
-  if (scope.fuelSegment && !["EV","NON_EV"].includes(scope.fuelSegment)) return null;
-  if ((scope.rto && !scope.state) || [
+  const scope = resolvedCompareScope(data);
+  if (!scope || [
     "selectedVehicleGroups","selectedVehicleCategories","selectedVehicleClasses",
     "excludedFuelTypes","excludedVehicleCategories","excludedVehicleClasses","excludedNorms",
   ].some(key => scope[key]?.length)) return null;
@@ -242,6 +309,7 @@ function setDraftNote(message = "") {
 function resetCompareState(message = "Run both queries to compare totals.") {
   ComparisonChart.clear();
   resetDrivers();
+  resetCompareExtras();
   setDraftNote();
   comparisonResults.left = comparisonResults.right = null;
   deltaSummary.textContent = message;
@@ -517,6 +585,8 @@ function renderDelta(leftData, rightData) {
   const unavailable = (data) => ["missing", "fetch_failed"].includes(data.dataStatus)
     || (data.dataStatus === "refreshing" && !data.rows?.length);
   compareInsight.hidden = true;
+  renderDateMatch(leftData,rightData);
+  window.CompareEV?.render(evPanel,leftData,rightData);
   if (sides.some(unavailable)) {
     deltaSummary.textContent = "Difference unavailable until both results have data.";
     return;
@@ -572,6 +642,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
   setDraftNote();
   ComparisonChart.clear();
   resetDrivers();
+  resetCompareExtras();
   compareBtn.disabled = true;
   compareBtn.textContent = "Comparing...";
   deltaSummary.textContent = "Comparing registrations…";
@@ -634,6 +705,7 @@ swapQueriesBtn?.addEventListener("click", () => {
   runCompare(new Event("submit"));
 });
 function onCompareInput(prefix) {
+  resetDateMatch();
   comparisonScopes[prefix] = comparisonSnapshots[prefix] = null;
   if (prefix === "left") leftDirty = true;
   else rightDirty = true;

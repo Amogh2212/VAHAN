@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="/styles.css" />
 
     <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v11" />
-    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v11" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v12" />
+    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v12" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -90,6 +90,10 @@
         </div>
         <p class="compare-qualifiers" id="compareSharedFilters" hidden></p>
         <p class="compare-insight" id="compareInsight" hidden></p>
+        <div class="compare-date-match" id="compareDateMatch" hidden>
+          <button class="button-secondary" type="button" id="matchCompareDates" aria-describedby="compareMatchedDates">Match the dates</button>
+          <span id="compareMatchedDates"></span>
+        </div>
         <details class="compare-evidence" id="compareEvidence" hidden>
           <summary>Source &amp; coverage</summary>
           <p id="compareSharedSource" class="compare-shared-source" hidden></p>
@@ -111,6 +115,8 @@
         </details>
       </section>
 
+      <section class="panel compare-panel" id="compareEv" hidden></section>
+
       <section class="panel compare-panel" id="chartPanel" hidden>
         <div class="panel-head">
           <h2>Monthly comparison</h2>
@@ -121,6 +127,8 @@
         </div>
         <div class="double-bar-chart" id="doubleBarChart"></div>
       </section>
+
+      <section class="panel compare-panel" id="compareMonthZoom" hidden></section>
 
       <section class="panel compare-panel" id="compareDrivers" aria-labelledby="compareDriversTitle" hidden>
         <div class="compare-drivers-head">
@@ -152,7 +160,10 @@
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js?v=compare-workspace-v11"></script>
-    <script src="/compare.js?v=compare-workspace-v11"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v12"></script>
+    <script src="/compare-dates.js?v=compare-workspace-v12"></script>
+    <script src="/compare-ev.js?v=compare-workspace-v12"></script>
+    <script src="/compare-month-zoom.js?v=compare-workspace-v12"></script>
+    <script src="/compare.js?v=compare-workspace-v12"></script>
   </body>
 </html>
