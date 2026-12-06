@@ -430,6 +430,11 @@ function setFuelMixSelection(month = null) {
   const note = document.querySelector("#fuelMixSelection");
   note.textContent = month ? `Fuel breakdown for ${displayMonth(month)}` : "";
   document.querySelector("#fuelMonth").value = month ?? "";
+  const selection = document.querySelector("#trendSelection");
+  const point = month && latestData?.trend?.find((item) => item.month === month);
+  selection.hidden = !point;
+  const caption = point ? `${displayMonth(month)} · ${fmt.format(point.count)} registrations` : "";
+  if (selection.textContent !== caption) selection.textContent = caption;
   const items = month ? fuelBreakdownForMonth(latestData?.rows ?? [], month) : latestData?.fuelBreakdown ?? [];
   renderFuelBreakdown(items);
   document.querySelectorAll("#trend .trend-month-hit, .monthly-evidence-row").forEach((item) => {

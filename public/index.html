@@ -82,16 +82,16 @@
           </section>
           <section id="dashboardLayout" class="dashboard-layout" aria-label="Registration breakdown">
             <article class="panel" id="trendPanel">
-              <header class="panel-head"><h2>Registrations over time</h2></header>
+              <header class="panel-head"><h2>Registrations over time</h2><p id="trendSelection" class="trend-selection" role="status" aria-atomic="true" hidden></p></header>
               <div id="trend" class="bars"></div>
             </article>
             <section class="panel" id="fuelPanel" aria-labelledby="fuelTitle">
               <header class="panel-head">
                 <h2 id="fuelTitle">Fuel distribution</h2>
-                <p id="fuelMixSelection" class="sr-only" role="status"></p>
+                <p id="fuelMixSelection" class="sr-only"></p>
                 <select id="fuelMonth" aria-label="Fuel distribution period" hidden></select>
               </header>
-              <div id="fuelBreakdown" class="fuel-list"></div>
+              <div id="fuelBreakdown" class="fuel-list" role="group" aria-labelledby="fuelTitle" aria-describedby="fuelMixSelection"></div>
               <button type="button" id="toggleFuelLabels" class="text-action" aria-controls="fuelBreakdown" aria-expanded="false" hidden></button>
             </section>
             <section class="panel" id="tablePanel">

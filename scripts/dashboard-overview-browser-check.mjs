@@ -50,7 +50,9 @@ try {
   await month.press("Enter");
   assert.equal(await select.inputValue(), "2024-11");
   assert.equal(await month.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#trendSelection").innerText(), "Nov 2024 · 2,68,441 registrations");
   await select.selectOption("");
+  assert.equal(await page.locator("#trendSelection").isVisible(), false);
   assert.equal(await month.getAttribute("aria-pressed"), "false");
   assert.equal(await page.locator("#fuelBreakdown .fuel-item").count(), 5);
   await page.getByRole("button", { name: "Show all 6 fuels" }).click();

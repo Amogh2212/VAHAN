@@ -141,3 +141,7 @@
 .overview-shell .answer-notes ul { margin: 4px 0 0; padding-inline-start: 20px; }
 .overview-shell .scope-detail[open] > summary { text-align: end; list-style-position: inside; }
 .overview-shell #scopeSummary { min-width: 0; }
+.overview-shell .trend-selection {
+  background: var(--info-bg); color: var(--accent-text); font-size: 12px;
+  font-variant-numeric: tabular-nums; margin: 0; padding: 4px 8px; border-radius: 6px;
+}
