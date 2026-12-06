@@ -51,6 +51,20 @@ window.ComparisonChart = (() => {
       ? Math.max(280, targetWidth, count * 22 + 56)
       : Math.max(640, targetWidth, count * 54 + 90);
   }
+  function biggestPairedDifference(sides, rows) {
+    if (rows.length < 2 || sides.some(data => !['complete','live'].includes(data.dataStatus)
+        || (data.liveRefresh && data.liveRefresh.status !== 'complete'))) return null;
+    // Only rank a difference when every plotted month is present on both sides
+    // and those observations reconcile to the two displayed totals.
+    if (!rows.every(({a,b}) => [a,b].every(value => Number.isSafeInteger(value) && value >= 0))) return null;
+    if (rows.reduce((sum,row)=>sum+row.a,0) !== sides[0].summary?.total
+        || rows.reduce((sum,row)=>sum+row.b,0) !== sides[1].summary?.total) return null;
+    return rows.reduce((best,row) => {
+      const difference = Math.abs(row.b-row.a);
+      return difference && (!best || difference > Math.abs(best.b-best.a)) ? row : best;
+    },null);
+  }
+
   function render(left, right, leftQuery, rightQuery) {
     saved = [left,right,leftQuery,rightQuery];
     const target = document.querySelector('#doubleBarChart');
@@ -74,6 +88,10 @@ window.ComparisonChart = (() => {
       const gap = a === undefined || b === undefined ? 'Unavailable' : `${b-a>0?'+':''}${number.format(b-a)}`;
       return {key,a,b,gap,label:monthLabel(key),detail:`${dates} · A: ${valueText(a)} · B: ${valueText(b)} · Difference (B − A): ${gap}`};
     });
+    const biggest = biggestPairedDifference([left,right], rows);
+    const prompt = biggest
+      ? `Largest monthly difference: ${biggest.label} · B ${number.format(Math.abs(biggest.b-biggest.a))} ${biggest.b > biggest.a ? "higher" : "lower"} than A.`
+      : "Select a month to see exact counts.";
     let svg = Array.from({length:5},(_,i) => {
       const value=ceiling*i/4, pos=y(value);
       return `<line class="comparison-grid" x1="${x0}" x2="${width-endPadding}" y1="${pos}" y2="${pos}"/><text class="comparison-axis" x="${x0-10}" y="${pos+4}" text-anchor="end">${narrow ? compactNumber.format(value) : number.format(value)}</text>`;
@@ -89,9 +107,13 @@ window.ComparisonChart = (() => {
         if(value === undefined) return;
         const color=side?'right':'left';
         if(mode === 'bar') { const barWidth=Math.min(17,step*.28); svg+=`<rect class="comparison-mark ${color}" x="${x(i)+(side?2:-barWidth-2)}" y="${y(value)}" width="${barWidth}" height="${Math.max(value===0?1:0,bottom-y(value))}" rx="2"/>`; }
+        else if (side) svg+=`<rect class="comparison-mark right comparison-diamond" x="${x(i)-3}" y="${y(value)-3}" width="6" height="6" transform="rotate(45 ${x(i)} ${y(value)})"/>`;
         else svg+=`<circle class="comparison-mark ${color}" cx="${x(i)}" cy="${y(value)}" r="4"/>`;
       });
-      if (!narrow || aligned || rows.length <= 4 || i % 2 === 0) {
+      if (row === biggest) {
+        svg += `<circle class="comparison-peak-mark" cx="${x(i)}" cy="${Math.max(19, Math.min(y(row.a),y(row.b))-8)}" r="3" aria-hidden="true"/>`;
+      }
+      if (!narrow || rows.length <= 4 || (aligned && step >= 26) || i % 2 === 0) {
         const shortLabel = narrow && !aligned && rows.length > 4
           ? row.label.replace(/ (\d{2})(\d{2})$/, " ’$2") : row.label;
         svg+=`<text class="comparison-axis" x="${x(i)}" y="${bottom+25}" text-anchor="middle">${escape(shortLabel)}</text>`;
@@ -100,14 +122,14 @@ window.ComparisonChart = (() => {
     });
     const incomplete = [left,right].some(data => !available(data) || ['partial','refreshing','stale'].includes(data.dataStatus));
     const axisNote = aligned ? 'Calendar months aligned across years.' : '';
-    const coverageNote = incomplete ? 'Gaps mean no verified reading.' : '';
+    const coverageNote = incomplete || rows.some(row => row.a === undefined || row.b === undefined) ? 'Blank months aren’t zeros.' : '';
     const chartNote = [axisNote,coverageNote].filter(Boolean).join(' ');
-    target.innerHTML = `<div class="comparison-legend"><span><i class="legend-swatch left"></i><strong>A${aligned?` · ${years[0][0]}`:''}</strong> ${escape(labels[0])}</span><span><i class="legend-swatch right"></i><strong>B${aligned?` · ${years[1][0]}`:''}</strong> ${escape(labels[1])}</span></div>${chartNote ? `<p class="comparison-note">${chartNote}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${valueText(row.a)}</td><td>${valueText(row.b)}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
+    target.innerHTML = `<div class="comparison-legend"><span><i class="legend-swatch left"></i><strong>A${aligned?` · ${years[0][0]}`:''}</strong> ${escape(labels[0])}</span><span><i class="legend-swatch right"></i><strong>B${aligned?` · ${years[1][0]}`:''}</strong> ${escape(labels[1])}</span></div>${chartNote ? `<p class="comparison-note">${chartNote}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><defs><pattern id="compareBPattern" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" class="compare-b-base"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" class="compare-b-stripe"/></pattern></defs><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${valueText(row.a)}</td><td>${valueText(row.b)}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
     const detail=target.querySelector('.comparison-detail');
     const monthControls = [...target.querySelectorAll('.comparison-month')];
     const selected = monthControls.find(item => item.dataset.monthKey === selectedKey);
     const show = (item) => {
-      const value = item?.dataset.detail ?? "Select a month to see exact counts.";
+      const value = item?.dataset.detail ?? prompt;
       if (detail.textContent !== value) detail.textContent = value;
     };
     const select = item => {

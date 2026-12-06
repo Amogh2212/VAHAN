@@ -19,7 +19,7 @@ function payload(query='',filters=null){
   if(/invalid/i.test(query))trend=[{month:`${year}-01`,count:null},{month:`${year}-02`,count:'bad'},{month:`${year}-03`,count:0}];
   const missing=/missing/i.test(query); if(missing)trend=[];
   const total=trend.reduce((sum,item)=>sum+(typeof item.count==='number'?item.count:0),0);
-  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-04`},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],warnings:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
+  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-04`},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:'2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
 }
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://fixture');
@@ -61,6 +61,10 @@ try{
     assert.ok(await page.locator('#doubleBarChart svg text').allTextContents().then(texts=>texts.some(text=>/Jan/.test(text))));
     assert.match(await page.locator('.comparison-note').innerText(),/Calendar months aligned across years/);
     assert.equal(await page.locator('.comparison-month').count(),4,"Unrequested months should not appear");
+    assert.match(await page.locator('.comparison-detail').innerText(),/Largest monthly difference: Apr · B 300 higher than A/);
+    assert.equal(await page.locator('.comparison-peak-mark').count(),1);
+    assert.match(await page.locator('.comparison-mark.right').first().evaluate(el=>getComputedStyle(el).fill),/compareBPattern/);
+
     await page.locator('.comparison-month').nth(1).focus();await page.keyboard.press('Enter');assert.match(await page.locator('.comparison-detail').innerText(),/A: 100 · B: 200 · Difference \(B − A\): \+100/);
     await page.keyboard.press('ArrowRight');assert.match(await page.locator('.comparison-detail').innerText(),/A: 200 · B: 400/);
     await page.keyboard.press('Space');assert.equal(await page.locator('.comparison-month[aria-pressed="true"]').getAttribute('data-month-key'),'03');
@@ -80,7 +84,7 @@ try{
     await compare('missing 2025','right 2026');assert.match(await page.locator('#leftTotal').innerText(),/—/);assert.match(await page.locator('#deltaSummary').innerText(),/available|unavailable/i);
   });
   await check('Missing middle month breaks line; partial scope is labelled',async()=>{
-    await compare('gap 2025','right 2026');assert.equal((await page.locator('#leftStatus').innerText()).toLowerCase(),'partial');assert.match(await page.locator('#chartPanel').innerText(),/gaps|partial|missing|unavailable/i);assert.equal(await page.locator('polyline.left').count(),1);assert.equal(await page.locator('circle.left').count(),3);await page.locator('.comparison-month').nth(1).focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: Unavailable/);
+    await compare('gap 2025','right 2026');assert.equal((await page.locator('#leftStatus').innerText()).toLowerCase(),'partial');assert.match(await page.locator('#chartPanel').innerText(),/blank months|gaps|partial|missing|unavailable/i);assert.equal(await page.locator('.comparison-peak-mark').count(),0);assert.equal(await page.locator('polyline.left').count(),1);assert.equal(await page.locator('circle.left').count(),3);await page.locator('.comparison-month').nth(1).focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: Unavailable/);
   });
   await check('Date models retain same-year dates, multiple years, gaps and invalid values',async()=>{
     const model=await page.evaluate(()=>{
@@ -126,6 +130,17 @@ try{
   });
   await check('Old refresh cannot overwrite a new submitted comparison',async()=>{
     await compare('pending left 2025','right 2026');await compare('zero 2025','right 2026');await delay(3100);assert.equal(await page.locator('#leftTotal').innerText(),'0');assert.equal(await page.locator('#leftQueryLabel').textContent(),'zero 2025');
+  });
+  await check('Shared provenance and warnings appear once; each scope keeps its own note',async()=>{
+    await compare('shared-warning left 2025','shared-warning right 2026');
+    const evidence = page.locator('#compareEvidence');
+    if (!await evidence.getAttribute('open') && !await page.locator('#compareSharedSource').isVisible()) {
+      await page.getByText('Source & coverage',{exact:true}).click();
+    }
+    assert.equal(await page.getByText('Fixture archive',{exact:true}).count(),1);
+    assert.equal(await page.getByText('A common coverage note.',{exact:true}).count(),1);
+    assert.match(await page.locator('#leftWarnings').innerText(),/Scope A note/);
+    assert.match(await page.locator('#rightWarnings').innerText(),/Scope B note/);
   });
   await check('Unsubmitted edits leave the previous scoped answer intact',async()=>{
     await compare('left 2025','right 2026');

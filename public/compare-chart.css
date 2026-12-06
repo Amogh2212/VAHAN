@@ -18,7 +18,11 @@
 .comparison-month:focus-visible { outline: none; }
 .comparison-month:focus-visible .comparison-hit { stroke: var(--comparison-left); stroke-width: 2; }
 .comparison-mark.left { fill: var(--comparison-left); }
-.comparison-mark.right { fill: var(--comparison-right); }
+.comparison-mark.right { fill: url(#compareBPattern); }
+.comparison-mark.right.comparison-diamond, .compare-b-base { fill: var(--comparison-right); }
+.compare-b-stripe { stroke: #fff; stroke-opacity: .5; stroke-width: 1; }
+.comparison-legend .legend-swatch.right { background: repeating-linear-gradient(135deg, var(--comparison-right) 0 3px, #fff 3px 4px); }
+.comparison-peak-mark { fill: var(--text-primary); }
 .comparison-series { fill: none; stroke-width: 2.5; }
 .comparison-series.left { stroke: var(--comparison-left); }
 .comparison-series.right { stroke: var(--comparison-right); stroke-dasharray: 7 3; }

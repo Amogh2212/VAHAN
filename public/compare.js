@@ -244,12 +244,13 @@ function statusClass(data) {
   return "ready";
 }
 
-function renderSideWarnings(prefix, data) {
-  const el = document.querySelector(`#${prefix}Warnings`);
-  if (!el) return;
-  const warnings = dataWarnings(data);
-  el.hidden = warnings.length === 0;
-  el.innerHTML = warnings.map((item) => `<div>${escapeHtml(item)}</div>`).join("");
+function renderEvidenceWarnings(element, warnings, tag) {
+  element.replaceChildren(...warnings.map((warning) => {
+    const item = document.createElement(tag);
+    item.textContent = warning;
+    return item;
+  }));
+  element.hidden = warnings.length === 0;
 }
 
 function renderBars(target, items, emptyText) {
@@ -312,18 +313,21 @@ function renderEvidence(prefix, data, status) {
   const time = Number.isFinite(refreshedAt)
     ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(refreshedAt)
     : null;
-  comparisonEvidence[prefix] = { status, source: data.freshness?.source, time };
+  comparisonEvidence[prefix] = { status, source: data.freshness?.source, time, warnings: dataWarnings(data) };
   const { left, right } = comparisonEvidence;
   const sharedSource = left?.source && left.source === right?.source ? left.source : "";
   const shared = document.querySelector("#compareSharedSource");
   shared.hidden = !sharedSource;
   shared.textContent = sharedSource;
+  const sharedWarnings = left?.warnings.filter((warning) => right?.warnings.includes(warning)) ?? [];
+  renderEvidenceWarnings(document.querySelector("#compareSharedWarnings"), sharedWarnings, "li");
   for (const side of ["left", "right"]) {
     const entry = comparisonEvidence[side];
     if (!entry) continue;
     setText(`${side}Source`, [entry.status, !sharedSource && entry.source, entry.time && `Fetched ${entry.time}`].filter(Boolean).join(" · "));
+    renderEvidenceWarnings(document.querySelector(`#${side}Warnings`),
+      entry.warnings.filter((warning) => !sharedWarnings.includes(warning)), "div");
   }
-  renderSideWarnings(prefix, data);
 }
 
 function periodLabel(filters = {}) {

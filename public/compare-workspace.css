@@ -2,6 +2,7 @@
 .compare-page [hidden] { display: none !important; }
 .compare-page .compare-topbar {
   padding: 8px 0;
+  margin: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -51,6 +52,7 @@
   font-weight: 650;
 }
 .compare-page .compare-side-details > summary { padding-inline: 4px; }
+.compare-page .compare-shared-warnings { margin: 4px 0 10px; padding-inline-start: 18px; color: var(--text-secondary); font-size: .85rem; }
 .compare-page .compare-shared-source { margin: 2px 0 6px; color: var(--text-secondary); font-size: .85rem; }
 .compare-page .compare-evidence-grid {
   display: grid;
