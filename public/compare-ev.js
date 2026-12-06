@@ -83,7 +83,11 @@
       ? `${direction > 0 ? "+" : "−"}<0.1 pp`
       : `${direction > 0 ? "+" : "−"}${absPP} pp`;
     add(panel, "p", changeExplanation(ev, other, direction), "compare-drivers-note");
-    const table = add(add(panel, "div", null, "compare-fuel-scroll"), "table", null, "compare-drivers-table");
+    const scroller = add(panel, "div", null, "compare-fuel-scroll");
+    scroller.tabIndex = 0;
+    scroller.setAttribute("role", "region");
+    scroller.setAttribute("aria-label", "Scroll EV share breakdown");
+    const table = add(scroller, "table", null, "compare-drivers-table");
     table.setAttribute("aria-label", "Battery-electric registration counts and share");
     const headers = add(add(table, "thead"), "tr");
     for (const label of ["Measure", "A · Baseline", "B · Comparison", "Change (B − A)"]) add(headers, "th", label).scope = "col";

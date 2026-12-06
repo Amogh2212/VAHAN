@@ -32,7 +32,7 @@ window.CompareMonthZoom = (() => {
     </div>
     <p class="compare-drivers-note" data-zoom-note></p>
     <p class="compare-drivers-note" data-zoom-status role="status"></p>
-    <div class="compare-fuel-scroll">
+    <div class="compare-fuel-scroll" tabindex="0" role="region" aria-label="Scroll monthly vehicle breakdown">
       <table class="compare-drivers-table" aria-label="Selected month changes by vehicle segment" data-zoom-table hidden>
         <thead><tr><th scope="col">Vehicle segment</th><th scope="col" data-zoom-a>A</th><th scope="col" data-zoom-b>B</th><th scope="col">Change (B − A)</th></tr></thead>
         <tbody></tbody><tfoot></tfoot>

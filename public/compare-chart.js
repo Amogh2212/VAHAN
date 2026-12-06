@@ -81,6 +81,7 @@ window.ComparisonChart = (() => {
     const focusedKey = target.contains(document.activeElement) ? document.activeElement.dataset.monthKey : null;
     const tableOpen = Boolean(target.querySelector('.comparison-data')?.open);
     const tableHadFocus = document.activeElement === target.querySelector('.comparison-data > summary');
+    const tableScrollHadFocus = document.activeElement === target.querySelector('.comparison-table-scroll');
     const plotScroll = target.querySelector('.comparison-plot-scroll')?.scrollLeft ?? 0;
     const tableScroll = target.querySelector('.comparison-table-scroll')?.scrollLeft ?? 0;
     const {aligned,years,maps,keys,observationsOnly} = model(left,right);
@@ -147,11 +148,15 @@ window.ComparisonChart = (() => {
     const axisNote = aligned ? 'Calendar months aligned across years.' : '';
     const coverageNote = incomplete || rows.some(row => row.a === undefined || row.b === undefined) ? 'Blank months aren’t zeros.' : '';
     const chartNote = [sameScopeLabel ? `${labels[0]}.` : '', axisNote, coverageNote, observationsOnly ? 'Long range: showing observed months only.' : '', 'Select a month to open its breakdown.'].filter(Boolean).join(' ');
-    target.innerHTML = `<div class="comparison-legend${sameScopeLabel ? ' is-shared' : ''}" data-chart-mode="${mode}">${legendItems}</div>${chartNote ? `<p class="comparison-note">${escape(chartNote)}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><defs><pattern id="compareBPattern" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" class="compare-b-base"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" class="compare-b-stripe"/></pattern></defs><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${row.aLabel}</td><td>${row.bLabel}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
+    target.innerHTML = `<div class="comparison-legend${sameScopeLabel ? ' is-shared' : ''}" data-chart-mode="${mode}">${legendItems}</div>${chartNote ? `<p class="comparison-note">${escape(chartNote)}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><defs><pattern id="compareBPattern" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" class="compare-b-base"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" class="compare-b-stripe"/></pattern></defs><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll" tabindex="0" role="region" aria-label="Scroll monthly values"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${row.aLabel}</td><td>${row.bLabel}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
     const table = target.querySelector('.comparison-data');
     table.open = tableOpen;
     target.querySelector('.comparison-plot-scroll').scrollLeft = plotScroll;
-    if (tableOpen) target.querySelector('.comparison-table-scroll').scrollLeft = tableScroll;
+    if (tableOpen) {
+      const scroller = target.querySelector('.comparison-table-scroll');
+      scroller.scrollLeft = tableScroll;
+      if (tableScrollHadFocus) scroller.focus({ preventScroll: true });
+    }
     if (tableHadFocus) table.querySelector('summary').focus({ preventScroll: true });
     const detail=target.querySelector('.comparison-detail');
     const monthControls = [...target.querySelectorAll('.comparison-month')];

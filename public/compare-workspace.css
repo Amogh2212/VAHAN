@@ -85,6 +85,11 @@
 }
 
 .compare-page .compare-fuel-scroll { overflow-x: auto; max-width: 100%; }
+.compare-page .compare-fuel-scroll:has(> table[hidden]) { display: none; }
+.compare-page :is(.compare-fuel-scroll, .comparison-table-scroll):focus-visible {
+  outline: 2px solid var(--comparison-left);
+  outline-offset: 2px;
+}
 .compare-page #compareFuelTable { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .compare-page #compareFuelTable th, .compare-page #compareFuelTable td { padding: .65rem; border-bottom: 1px solid var(--border-subtle); text-align: right; }
 .compare-page #compareFuelTable th:first-child { text-align: left; }
