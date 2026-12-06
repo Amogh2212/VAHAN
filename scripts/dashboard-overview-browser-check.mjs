@@ -174,6 +174,24 @@ try {
     await dense.evaluate(() => window.scrollTo(0,0));
     await dense.screenshot({ path: `${capture}/dashboard-dense-mobile.png`, fullPage: true });
   }
+  const largeText = await browser.newPage({ viewport: { width: 640, height: 1000 }, reducedMotion: "reduce" });
+  largeText.on("pageerror", (error) => errors.push(error.message));
+  await largeText.goto(url + "?query=Two-wheeler%20registrations");
+  await largeText.locator(".overview-answer").waitFor();
+  await largeText.getByText("Source & coverage", { exact: true }).press("Enter");
+  await largeText.getByText("Exact filters", { exact: true }).press("Enter");
+  const enlarged = await largeText.evaluate(() => {
+    const elements = [...document.querySelectorAll("#app :is(h1,h2,h3,p,button,summary,select,dt,dd,span,small,strong,th,td)")];
+    const sizes = elements.map((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+    elements.forEach((element, index) => { element.style.fontSize = `${sizes[index] * 2}px`; });
+    const lines = ["#total", "#average"].map((selector) => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(selector));
+      return range.getClientRects().length;
+    });
+    return { width: document.documentElement.scrollWidth, lines };
+  });
+  assert.deepEqual(enlarged, { width: 640, lines: [1, 1] }, "200% text should keep registration figures readable");
   assert.deepEqual(errors, []);
   console.log("Dashboard checks passed: starter, scope, single source, keyboard fuel drill-down, disclosure, empty vs zero, six viewport widths.");
 } finally {
