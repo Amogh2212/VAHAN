@@ -15,6 +15,7 @@ npx playwright install chromium
 node scripts/dashboard-overview-browser-check.mjs
 node scripts/registration-answer-browser-check.mjs
 npm run check:query-phase1:browser
+npm run check:dashboard-race
 ```
 
-Both tests use fixtures, not production. Set `VAHAN_TEST_CHROMIUM` if using a local Chromium executable and `VAHAN_DASHBOARD_CAPTURE_DIR` to save optional screenshot evidence.
+These checks use fixtures, not production. Set `VAHAN_TEST_CHROMIUM` if using a local Chromium executable and `VAHAN_DASHBOARD_CAPTURE_DIR` to save optional screenshot evidence.
