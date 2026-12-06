@@ -46,7 +46,10 @@ function scrollQueryChat() {
   queryChatBody.scrollTop = queryChatBody.scrollHeight;
 }
 
-function setQueryChatOpen(open, { restoreFocus = true } = {}) {
+let queryChatOpener;
+
+function setQueryChatOpen(open, { restoreFocus = true, opener } = {}) {
+  if (open && queryPanel.hidden) queryChatOpener = opener ?? queryLauncher;
   queryPanel.hidden = !open;
   queryLauncher.hidden = open;
   queryLauncher.setAttribute("aria-expanded", String(open));
@@ -54,16 +57,18 @@ function setQueryChatOpen(open, { restoreFocus = true } = {}) {
     input.focus();
     scrollQueryChat();
   } else if (restoreFocus) {
-    queryLauncher.focus();
+    const target = queryChatOpener?.getClientRects().length ? queryChatOpener : queryLauncher;
+    target.focus();
   }
 }
 
 queryLauncher.addEventListener("click", () => setQueryChatOpen(true));
-document.querySelector("#overviewAsk").addEventListener("click", () => setQueryChatOpen(true));
+document.querySelector("#overviewAsk").addEventListener("click", (event) =>
+  setQueryChatOpen(true, { opener: event.currentTarget }));
 document.querySelector("#minimizeQuery").addEventListener("click", () => setQueryChatOpen(false));
 document.querySelector("#skipToQuery").addEventListener("click", (event) => {
   event.preventDefault();
-  setQueryChatOpen(true);
+  setQueryChatOpen(true, { opener: event.currentTarget });
 });
 queryPanel.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.isComposing) {
@@ -343,25 +348,6 @@ function setExportButtonsEnabled(enabled) {
   }
 }
 
-function animateCounter(el, target) {
-  const start = parseInt(el.textContent.replace(/[^\d]/g, "")) || 0;
-  if (start === target) {
-    el.textContent = fmt.format(target);
-    return;
-  }
-  const duration = 600;
-  const startTime = performance.now();
-  function tick(now) {
-    const elapsed = now - startTime;
-    const progress = Math.min(elapsed / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    const current = Math.round(start + (target - start) * eased);
-    el.textContent = fmt.format(current);
-    if (progress < 1) requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-}
-
 function setMetricDisplay(id, value, { trusted = true } = {}) {
   const el = document.querySelector(`#${id}`);
   if (!el) return;
@@ -373,7 +359,7 @@ function setMetricDisplay(id, value, { trusted = true } = {}) {
     el.textContent = "—";
     return;
   }
-  animateCounter(el, value);
+  el.textContent = fmt.format(value);
 }
 
 /* Renderers */
@@ -614,6 +600,10 @@ function renderWarnings(items) {
 function render(data, query, requestId) {
   if (requestId !== activeQueryRequestId) return false;
   app.classList.add("has-answer");
+  const hasEvidence = Boolean(data.rows?.length || data.trend?.length);
+  const answer = document.querySelector(".overview-answer");
+  answer.dataset.hasEvidence = String(hasEvidence);
+  answer.dataset.singleMonth = String(data.trend?.length === 1);
   const monthlySummary = document.querySelector("#monthlySummary");
   const canExpand = (data.trend?.length ?? 0) > 3;
   document.querySelector("#rawBreakdown").hidden = !data.rows?.length;
@@ -651,7 +641,8 @@ function render(data, query, requestId) {
   const fuel = scope.selectedFuelTypes?.join(", ") || exactFuel
     || ({ EV: "Electric", ICE: "Non-electric", NON_EV: "Non-electric" }[scope.fuelSegment]) || "";
   const scopeItems = [
-    ["geography", exactOffice ? [exactOffice, scope.state].filter(Boolean).join(" · ") : scope.state || "All loaded states"],
+    ["geography", exactOffice ? [exactOffice, scope.state].filter(Boolean).join(" · ")
+      : scope.state ? `${scope.state} · All RTOs` : "All loaded states"],
     ["geography", period], ["vehicle", selectedVehicle],
     ["fuel", fuel || (scope.excludedFuelTypes?.length ? `Excludes ${scope.excludedFuelTypes.join(", ")}` : "")],
   ].filter(([, label]) => label);
@@ -917,7 +908,7 @@ function buildTrendLineChart(trend = [], options = {}) {
     const xLabel = shortMonthLabel(item.month, !compact && (index === 0 || index === lastIndex));
     const showTick = index === lastIndex || index % Math.max(1, Math.ceil(trend.length / (narrow ? 5 : 12))) === 0;
     return `
-      <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-pressed="false" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}">
+      <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-pressed="false" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}" aria-description="${fmt.format(item.count)} registrations">
         <rect class="trend-month-hit-target" x="${x - Math.min(30, plotWidth / trend.length / 2)}" y="${padding.top}" width="${Math.min(60, plotWidth / trend.length)}" height="${plotHeight + 24}" fill="transparent" />
         <circle cx="${x}" cy="${y}" r="${index === peakIndex || index === lastIndex ? 5.5 : 4.5}" class="${pointClass}">
           <title>${escapeHtml(displayMonth(item.month))}: ${fmt.format(item.count)} registrations</title>
@@ -1353,7 +1344,7 @@ window.addEventListener('resize', () => {
 queryShortcutButtons.forEach((button) => {
   button.addEventListener("click", () => {
     input.value = button.dataset.query;
-    setQueryChatOpen(true);
+    setQueryChatOpen(true, { opener: button });
   });
 });
 

@@ -123,3 +123,11 @@
 }
 .overview-shell #overviewAsk:hover { background: #3d3694; }
 .overview-shell #toggleFuelLabels { margin-top: 12px; }
+.overview-shell .overview-answer[data-has-evidence="false"] #dashboardLayout { display: none; }
+.overview-shell .overview-answer[data-single-month="true"] #card-average,
+.overview-shell .overview-answer[data-single-month="true"] #card-peak { display: none; }
+.overview-shell .overview-answer[data-single-month="true"] #summaryCards { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 480px) {
+  .editorial-home .query-chat { --chat-offset: 10px; }
+  .editorial-home .query-chat-launcher img { width: 46px; height: 60px; }
+}

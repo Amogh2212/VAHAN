@@ -20,7 +20,12 @@ try {
     await fs.mkdir(capture, { recursive: true });
     await page.screenshot({ path: `${capture}/dashboard-start.png` });
   }
-  await page.getByRole("button", { name: /Two-wheelers in Maharashtra/ }).click();
+  const example = page.getByRole("button", { name: /Two-wheelers in Maharashtra/ });
+  await example.press("Enter");
+  assert.equal(await page.locator("#queryInput").evaluate((el) => el === document.activeElement), true);
+  await page.locator("#queryInput").press("Escape");
+  assert.equal(await example.evaluate((el) => el === document.activeElement), true);
+  await example.click();
   assert.match(await page.locator("#queryInput").inputValue(), /Maharashtra in October 2026/);
   await page.locator("#queryInput").fill("Two wheeler registrations in Maharashtra in 2024");
   await page.getByRole("button", { name: "Run query", exact: true }).click();
@@ -29,7 +34,7 @@ try {
   assert.equal(await page.locator(".overview-start").isVisible(), false);
   assert.equal(await page.locator("#downloadMenuBtn").isEnabled(), true);
   assert.deepEqual(await page.locator("#scopeSummary button").allTextContents(), [
-    "Maharashtra", "Jan 2024 – Dec 2024", "Two-wheelers",
+    "Maharashtra · All RTOs", "Jan 2024 – Dec 2024", "Two-wheelers",
   ]);
   const source = page.getByText(fixture.freshness.source, { exact: true });
   assert.equal(await source.count(), 1);
@@ -107,8 +112,31 @@ try {
   assert.match(await sparse.locator("#fuelBreakdown").innerText(), /unavailable/);
   assert.equal(await sparse.locator("#toggleEvidence").isVisible(), false);
   assert.equal(await sparse.locator("#rawBreakdown > summary").isVisible(), true);
+  const missing = await browser.newPage();
+  missing.on("pageerror", (error) => errors.push(error.message));
+  await missing.goto(url + "?query=missing%20fixture");
+  await missing.getByText("No saved data matches these filters.", { exact: true }).waitFor();
+  assert.equal(await missing.locator("#total").innerText(), "—");
+  assert.equal(await missing.locator("#dashboardLayout").isVisible(), false);
+  assert.equal(await missing.locator("#downloadMenuBtn").isEnabled(), false);
+
+  const one = await browser.newPage();
+  one.on("pageerror", (error) => errors.push(error.message));
+  await one.route("**/api/query", (route) => route.fulfill({ json: {
+    ...gapped, dataStatus: "complete", warnings: [],
+    filters: { ...gapped.filters, from: "2024-01", to: "2024-01" },
+    trend: gapped.trend.slice(0, 1), rows: gapped.rows.slice(0, 1),
+    summary: { total: 0, monthlyAverage: 0, peakMonth: "2024-01", peakMonthCount: 0 },
+  } }));
+  await one.goto(url + "?query=January%20registrations");
+  await one.locator(".overview-answer").waitFor();
+  assert.equal(await one.locator("#total").innerText(), "0");
+  assert.equal(await one.locator("#card-average").isVisible(), false);
+  assert.equal(await one.locator("#card-peak").isVisible(), false);
+  assert.equal(await one.locator("#scopeSummary button").last().innerText(), "Two-wheelers");
+  assert.equal(await one.getByRole("button", { name: "Jan 2024", exact: true }).count(), 1);
   assert.deepEqual(errors, []);
-  console.log("Dashboard checks passed: starter, scope, single source, keyboard fuel drill-down, disclosure, missing vs zero, six viewport widths.");
+  console.log("Dashboard checks passed: starter, scope, single source, keyboard fuel drill-down, disclosure, empty vs zero, six viewport widths.");
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));
