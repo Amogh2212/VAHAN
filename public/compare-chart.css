@@ -6,7 +6,20 @@
 .comparison-chart-toggle button:focus-visible, .comparison-data summary:focus-visible { outline: 2px solid var(--comparison-left); outline-offset: 3px; }
 .comparison-legend { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 24px; margin: 12px 0 8px; font-size: 13px; }
 .comparison-legend span { overflow-wrap: anywhere; line-height: 1.6; }
-.comparison-legend .legend-swatch { display: inline-block; margin-right: 6px; }
+.comparison-legend.is-shared { display: flex; flex-wrap: wrap; }
+.comparison-legend .legend-swatch { display: inline-block; width: 12px; height: 9px; margin-right: 6px; border-radius: 2px; }
+.comparison-legend[data-chart-mode="line"] .legend-swatch {
+  position: relative; width: 22px; height: 7px; border: 0; border-bottom: 2px solid currentColor; border-radius: 0;
+  background: transparent; color: var(--comparison-left); vertical-align: 2px;
+}
+.comparison-legend[data-chart-mode="line"] .legend-swatch.right {
+  color: var(--comparison-right); border-bottom-style: dashed; background: transparent;
+}
+.comparison-legend[data-chart-mode="line"] .legend-swatch::after {
+  position: absolute; content: ""; left: 8px; bottom: -4px; width: 6px; height: 6px;
+  border-radius: 50%; background: currentColor;
+}
+.comparison-legend[data-chart-mode="line"] .legend-swatch.right::after { border-radius: 0; transform: rotate(45deg); }
 .comparison-note { color: var(--text-secondary); font-size: 13px; line-height: 1.6; margin: 0 0 8px; }
 .comparison-plot-scroll, .comparison-table-scroll { max-width: 100%; overflow-x: auto; }
 .comparison-plot { display: block; width: 100%; height: 260px; }

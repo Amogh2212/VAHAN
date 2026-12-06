@@ -461,12 +461,13 @@ function renderDelta(leftData, rightData) {
       <span>${provisional ? formatChange(diff) : pct === null ? "Percentage unavailable (A is zero)" : `${formatPct(pct)} vs A`}</span>
     </div>`;
   const [leftMonths,rightMonths] = sides.map(({ filters }) => monthsInScope(filters));
-  if (provisional || (leftMonths && rightMonths && leftMonths !== rightMonths)) {
-    compareInsight.hidden = false;
-    compareInsight.textContent = provisional
-      ? "A result is incomplete or updating. Check Source & coverage before using this difference."
-      : `Different periods: A covers ${leftMonths} month${leftMonths === 1 ? "" : "s"}, B covers ${rightMonths} month${rightMonths === 1 ? "" : "s"}.`;
-  }
+  const unequal = leftMonths && rightMonths && leftMonths !== rightMonths;
+  const notes = [
+    unequal && `Different period lengths: A ${leftMonths} mo., B ${rightMonths} mo.`,
+    provisional && "A result is incomplete or updating. See Source & coverage.",
+  ].filter(Boolean);
+  compareInsight.hidden = !notes.length;
+  compareInsight.textContent = notes.join(" ");
 }
 
 async function refreshPendingCompare(runId, leftQueryText, rightQueryText, leftData, rightData) {

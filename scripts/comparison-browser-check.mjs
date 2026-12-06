@@ -15,6 +15,7 @@ function payload(query='',filters=null){
   let trend=[0,100,200,300].map((count,i)=>({month:`${year}-${String(i+1).padStart(2,'0')}`,count:right?count*2:count}));
   if(/full/i.test(query))trend=[1412,1419,1368,1107,1211,1225,1545,1250,1328,1561,1862,1428].slice(0,right?10:12).map((count,i)=>({month:`${year}-${String(i+1).padStart(2,'0')}`,count:right?Math.round(count*1.2):count}));
   if(/large/i.test(query))trend=trend.map(item=>({...item,count:item.count*1234567}));
+  if(/shorter/i.test(query))trend=trend.slice(0,3);
   if(/gap/i.test(query))trend=trend.filter((_,i)=>i!==1);
   if(/zero/i.test(query))trend=trend.map(item=>({...item,count:0}));
   if(/invalid/i.test(query))trend=[{month:`${year}-01`,count:null},{month:`${year}-02`,count:'bad'},{month:`${year}-03`,count:0}];
@@ -26,7 +27,7 @@ function payload(query='',filters=null){
     selectedFuelTypes:[right ? 'DIESEL' : 'PETROL'],
     excludedNorms: right ? ['BHARAT STAGE III'] : [],
   } : {};
-  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-04`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
+  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-${/shorter/i.test(query)?'03':'04'}`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
 }
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://fixture');
@@ -200,6 +201,20 @@ try{
       await enlarge.evaluate(el=>el.remove());
       await page.setViewportSize({width:1440,height:1000});
     }
+  });
+  await check('Unequal partial scopes keep both caveats; legend matches the selected mark without color',async()=>{
+    await compare('scoped left 2025','scoped shorter gap partial right 2026');
+    const insight = await page.locator('#compareInsight').innerText();
+    assert.match(insight,/Different period lengths: A 4 mo\., B 3 mo\./);
+    assert.match(insight,/incomplete or updating/);
+    assert.match(await page.locator('#deltaSummary').innerText(),/Difference in available data/);
+    assert.equal(await page.locator('.comparison-peak-mark').count(),0);
+    await page.locator('#barChartMode').click();
+    assert.match(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el).backgroundImage),/repeating-linear-gradient/);
+    await page.locator('#lineChartMode').click();
+    assert.equal(await page.locator('.comparison-legend .legend-swatch.left').evaluate(el=>getComputedStyle(el).borderBottomStyle),'solid');
+    assert.equal(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el).borderBottomStyle),'dashed');
+    assert.equal(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el,'::after').borderRadius),'0px');
   });
   await check('Unsubmitted edits leave the previous scoped answer intact',async()=>{
     await compare('left 2025','right 2026');
