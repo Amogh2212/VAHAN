@@ -55,9 +55,6 @@
 }
 
 .compare-page .comparison-chart-toggle { flex-wrap: wrap; }
-.comparison-average { stroke-width: 1.5; stroke-dasharray: 3 5; pointer-events: none; }
-.comparison-average.left { stroke: var(--comparison-left); }
-.comparison-average.right { stroke: var(--comparison-right); stroke-dasharray: 8 5; }
 .comparison-detail.is-month {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .9rem;
   background: var(--bg-surface); border: 1px solid var(--border-subtle);
@@ -66,5 +63,3 @@
 .comparison-detail-month { color: var(--text-primary); }
 .comparison-value.left strong { color: var(--comparison-left); }
 .comparison-value.right strong { color: var(--comparison-right); }
-
-.comparison-chart-toggle #compareAverages[aria-pressed="true"] { border-color: var(--comparison-left); background: var(--chart-track); color: var(--text-primary); }

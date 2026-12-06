@@ -216,17 +216,14 @@ try{
     assert.equal(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el).borderBottomStyle),'dashed');
     assert.equal(await page.locator('.comparison-legend .legend-swatch.right').evaluate(el=>getComputedStyle(el,'::after').borderRadius),'0px');
   });
-  await check('Hover uses the formatted readout and the optional averages require reconciled coverage',async()=>{
+  await check('Hover uses the formatted readout without native tooltips or average lines',async()=>{
     await compare('left 2025','right 2026');
     assert.equal(await page.locator('.comparison-month title').count(),0);
     await page.locator('.comparison-month').first().hover();
     assert.equal(await page.locator('.comparison-detail.is-month .comparison-detail-month').innerText(),'Jan');
+    assert.equal(await page.locator('#compareAverages').count(),0);
     assert.equal(await page.locator('.comparison-average').count(),0);
-    await page.locator('#compareAverages').click();
-    assert.equal(await page.locator('.comparison-average').count(),2);
-    assert.match(await page.locator('#doubleBarChart').innerText(),/Monthly averages.*A: 150.*B: 300/);
-    await compare('gap 2025','right 2026');
-    assert.equal(await page.locator('#compareAverages').isVisible(),false);
+    await page.locator('#lineChartMode').click();
     assert.equal(await page.locator('.comparison-average').count(),0);
   });
   await check('Fuel mix shows percentage-point change only when both sides have verified totals',async()=>{
