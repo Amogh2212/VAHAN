@@ -49,7 +49,7 @@ const server = http.createServer(async (request, response) => {
 let browser;
 try {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.VAHAN_TEST_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -58,7 +58,7 @@ try {
   assert.match(await page.locator("#freshness").textContent(), /Last fetched/);
   releaseRefresh();
   await page.waitForFunction(() => document.querySelector("#total")?.textContent.replace(/\D/g, "") === "138965", null, { timeout: 20000 });
-  assert.match(await page.locator("#peak").textContent(), /17,615/);
+  assert.match(await page.locator("#peakCount").textContent(), /17,615/);
   assert.match(await page.locator("#fuelBreakdown").textContent(), /unavailable/);
   assert.doesNotMatch(await page.locator("#fuelBreakdown").textContent(), /PETROL|ALL|17,602/);
   await page.locator('.trend-month-hit[data-month="2026-01"]').click();

@@ -28,7 +28,7 @@ try{
   await page.getByRole('button',{name:'Show fewer months',exact:true}).click();
   await page.getByRole('button',{name:'Show fuel mix for Nov 2024',exact:true}).press('Enter');
   assert.match(await page.locator('#fuelMixSelection').innerText(),/Nov 2024/);
-  await page.getByRole('button',{name:'All months',exact:true}).click();
+  await page.getByRole('combobox',{name:'Fuel distribution period'}).selectOption('');
   await screenshot(page,{path:`${out}/overview-desktop.png`,fullPage:true});
   const initialRequests=(await (await fetch(`${base}/__requests`)).json()).length;
   await page.getByRole('button',{name:'Filters',exact:true}).click();

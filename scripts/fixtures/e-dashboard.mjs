@@ -2,6 +2,8 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
+import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
 const counts=[173348,148091,152806,173552,160256,135274,140476,137112,138070,259252,268441,164751];
 const fuelNames=['PETROL','ELECTRIC(BOV)','PURE EV','PETROL(E20)','CNG ONLY','ETHANOL(E100)'];
@@ -26,8 +28,15 @@ return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let data,status=200;
  if(url.pathname==='/api/query'){
    let text='';for await(const part of req)text+=part;const body=JSON.parse(text);requests.push(body);
-   data=structuredClone(fixture);
-   if(body.filters){data.filters={...body.filters,aiProvider:'Filter editor'};data.warnings=['Fixture preview: chart values illustrate layout and do not change with selected scope.'];}
+   const exactDemoScope = (scope) => body.filters && Object.entries(scope).every(([key, value]) => body.filters[key] === value)
+     && Object.entries(body.filters).every(([key, value]) => key in scope || value == null || (Array.isArray(value) && !value.length));
+   const demoCurrent = body.query === comparisonQuery || exactDemoScope(comparisonFixture.filters);
+   const demoPrevious = body.query === comparisonPriorQuery || exactDemoScope(comparisonPriorFixture.filters);
+   data=structuredClone(demoCurrent ? comparisonFixture : demoPrevious ? comparisonPriorFixture : fixture);
+   if (body.includeComparisons === true && demoCurrent) {
+     data.comparisons = await buildDashboardComparisons(data, comparisonFixtureRows, { now: comparisonFixtureNow });
+   }
+   if(body.filters && !demoCurrent && !demoPrevious){data.filters={...body.filters,aiProvider:'Filter editor'};data.warnings=['Fixture preview: chart values illustrate layout and do not change with selected scope.'];}
    if(body.query?.includes('missing')){data.dataStatus='missing';data.rows=[];data.trend=[];data.fuelBreakdown=[];data.summary={total:0,monthlyAverage:0};}
    if(body.query?.includes('failed')){status=503;data={error:'Fixture: source unavailable. Try again later.'};}
    if(body.query?.includes('slow'))await new Promise(r=>setTimeout(r,1400));

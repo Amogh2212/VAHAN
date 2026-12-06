@@ -15,8 +15,6 @@ const downloadCsvBtn = document.querySelector("#downloadCsvBtn");
 const downloadPdfBtn = document.querySelector("#downloadPdfBtn");
 const downloadMenu = document.querySelector(".download-menu");
 const downloadMenuBtn = document.querySelector("#downloadMenuBtn");
-const dashboardLayout = document.querySelector("#dashboardLayout");
-const dashboardModeButtons = document.querySelectorAll("[data-dashboard-mode]");
 const queryShortcutButtons = document.querySelectorAll("[data-query]");
 const querySuggestions = document.querySelector("#querySuggestions");
 const querySuggestionButtons = document.querySelectorAll("[data-query-suggestion]");
@@ -48,7 +46,10 @@ function scrollQueryChat() {
   queryChatBody.scrollTop = queryChatBody.scrollHeight;
 }
 
-function setQueryChatOpen(open, { restoreFocus = true } = {}) {
+let queryChatOpener;
+
+function setQueryChatOpen(open, { restoreFocus = true, opener } = {}) {
+  if (open && queryPanel.hidden) queryChatOpener = opener ?? queryLauncher;
   queryPanel.hidden = !open;
   queryLauncher.hidden = open;
   queryLauncher.setAttribute("aria-expanded", String(open));
@@ -56,15 +57,18 @@ function setQueryChatOpen(open, { restoreFocus = true } = {}) {
     input.focus();
     scrollQueryChat();
   } else if (restoreFocus) {
-    queryLauncher.focus();
+    const target = queryChatOpener?.getClientRects().length ? queryChatOpener : queryLauncher;
+    target.focus();
   }
 }
 
 queryLauncher.addEventListener("click", () => setQueryChatOpen(true));
+document.querySelector("#overviewAsk").addEventListener("click", (event) =>
+  setQueryChatOpen(true, { opener: event.currentTarget }));
 document.querySelector("#minimizeQuery").addEventListener("click", () => setQueryChatOpen(false));
 document.querySelector("#skipToQuery").addEventListener("click", (event) => {
   event.preventDefault();
-  setQueryChatOpen(true);
+  setQueryChatOpen(true, { opener: event.currentTarget });
 });
 queryPanel.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.isComposing) {
@@ -101,6 +105,8 @@ function addQueryChatMessage(text, { user = false, dashboardLink = false } = {})
 }
 
 const fmt = new Intl.NumberFormat("en-IN");
+const comparisonNumberFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
+const comparisonChangeFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const monthFmt = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 let activeRefreshJobId = null;
 let activeQueryController = null;
@@ -111,6 +117,8 @@ let showZeroResultRows = false;
 let latestData = null;
 let latestResult = null;
 let selectedDistributionMonth = null;
+let showPriorYearTrend = false;
+let showAllFuelLabels = false;
 let warningToastTimers = [];
 const DASHBOARD_STATE_KEY = "vahan-dashboard:last-answer:v2";
 
@@ -229,10 +237,6 @@ function hasSideFilterContext(filters = {}) {
   );
 }
 
-function selectedFuelLabelText(filters = {}) {
-  return filters.selectedFuelTypes?.length ? filters.selectedFuelTypes.join(", ") : "All fuel labels";
-}
-
 function selectedVehicleCategoryText(filters = {}) {
   return filters.selectedVehicleCategories?.length
     ? filters.selectedVehicleCategories.join(", ")
@@ -241,27 +245,19 @@ function selectedVehicleCategoryText(filters = {}) {
       : "";
 }
 
-function selectedVehicleClassText(filters = {}) {
-  return filters.selectedVehicleClasses?.length
-    ? filters.selectedVehicleClasses.join(", ")
-    : filters.vehicleClasses?.length
-      ? filters.vehicleClasses.join(", ")
-      : "";
-}
-
 function reliabilityMessage(data) {
   const status = data.dataStatus ?? "complete";
   if (status === "stale") {
-    return `Saved rows are being shown because the VAHAN refresh failed. Treat ${fmt.format(data.summary?.total ?? 0)} as a stale snapshot, not the current VAHAN total.`;
+    return "Showing saved data because the VAHAN refresh failed.";
   }
   if (status === "partial") {
-    return "This answer is missing one or more requested months from the local dataset.";
+    return "Some requested months are missing.";
   }
   if (status === "missing") {
-    return "No saved rows match this exact filter context yet.";
+    return "No saved data matches these filters.";
   }
   if (status === "fetch_failed") {
-    return "Fresh VAHAN data could not be fetched and no complete saved answer is available.";
+    return "VAHAN didn’t return fresh data, and no saved answer is available.";
   }
   return null;
 }
@@ -348,25 +344,11 @@ const filterPresentationLabels = {
 function setExportButtonsEnabled(enabled) {
   downloadCsvBtn.disabled = !enabled;
   downloadPdfBtn.disabled = !enabled;
-}
-
-function animateCounter(el, target) {
-  const start = parseInt(el.textContent.replace(/[^\d]/g, "")) || 0;
-  if (start === target) {
-    el.textContent = fmt.format(target);
-    return;
+  downloadMenuBtn.disabled = !enabled;
+  if (!enabled) {
+    downloadMenu.classList.remove("open");
+    downloadMenuBtn.setAttribute("aria-expanded", "false");
   }
-  const duration = 600;
-  const startTime = performance.now();
-  function tick(now) {
-    const elapsed = now - startTime;
-    const progress = Math.min(elapsed / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    const current = Math.round(start + (target - start) * eased);
-    el.textContent = fmt.format(current);
-    if (progress < 1) requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
 }
 
 function setMetricDisplay(id, value, { trusted = true } = {}) {
@@ -380,29 +362,57 @@ function setMetricDisplay(id, value, { trusted = true } = {}) {
     el.textContent = "—";
     return;
   }
-  animateCounter(el, value);
+  el.textContent = fmt.format(value);
 }
 
 /* Renderers */
 
 function renderFilters(filters) {
   const el = document.querySelector("#filters");
-  const entries = usefulFilterEntries(filters);
+  const entries = usefulFilterEntries(filters).filter(([label]) => label !== "Interpreted intent");
   el.innerHTML = entries
     .map(([key, value]) => `<div><dt>${escapeHtml(filterPresentationLabels[key] ?? key)}</dt><dd>${escapeHtml(value)}</dd></div>`)
     .join("");
 }
 
-function renderTrend(trend) {
+function hasCompleteDashboardData(data) {
+  return ["complete", "live"].includes(data?.dataStatus)
+    && (!data.liveRefresh || data.liveRefresh.status === "complete");
+}
+
+function alignPriorTrend(data) {
+  if (!hasCompleteDashboardData(data) || (data.trend?.length ?? 0) < 2) return [];
+  const previousTrend = data.comparisons?.yearOverYear?.previousTrend;
+  if (!Array.isArray(previousTrend)) return [];
+  const start = data.trend[0].month;
+  const end = data.trend.at(-1).month;
+  const aligned = new Map();
+  for (const point of previousTrend) {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(point?.month);
+    if (!match || !Number.isFinite(point.count) || point.count < 0) continue;
+    const month = `${String(Number(match[1]) + 1).padStart(4, "0")}-${match[2]}`;
+    if (month >= start && month <= end) aligned.set(month, { month, previousMonth: point.month, count: point.count });
+  }
+  return [...aligned.values()].sort((a, b) => a.month.localeCompare(b.month));
+}
+
+function renderTrend(trend, data = latestData) {
   const el = document.querySelector("#trend");
+  const prior = alignPriorTrend(data);
+  const toggle = document.querySelector("#togglePriorYear");
+  toggle.hidden = !prior.length;
+  if (toggle.hidden) showPriorYearTrend = false;
+  toggle.setAttribute("aria-pressed", String(showPriorYearTrend));
+  document.querySelector("#trendLegend").hidden = !showPriorYearTrend;
   if (!trend.length) {
     el.innerHTML = `<p style="color:var(--text-muted)">No trend data for these filters.</p>`;
     return;
   }
-  el.innerHTML = buildTrendLineChart(trend, { compact: true });
+  el.innerHTML = buildTrendLineChart(trend, { compact: true, priorTrend: showPriorYearTrend ? prior : [] });
   el.querySelectorAll('.trend-month-hit').forEach((point) => point.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault(); setFuelMixSelection(point.dataset.month);
+      event.preventDefault();
+      setFuelMixSelection(selectedDistributionMonth === point.dataset.month ? null : point.dataset.month);
     }
   }));
 }
@@ -410,15 +420,19 @@ function renderTrend(trend) {
 function renderFuelBreakdown(items) {
   const el = document.querySelector("#fuelBreakdown");
   items = (items ?? []).filter((item) => String(item.fuelType ?? "").trim().toUpperCase() !== "ALL");
+  const toggle = document.querySelector("#toggleFuelLabels");
+  toggle.hidden = items.length <= 5;
+  toggle.setAttribute("aria-expanded", String(showAllFuelLabels && !toggle.hidden));
+  toggle.textContent = showAllFuelLabels ? "Show fewer fuels" : `Show all ${items.length} fuels`;
   if (!items.length) {
-    el.innerHTML = `<p style="color:var(--text-muted)">Fuel breakdown unavailable for this period.</p>`;
+    el.innerHTML = `<p class="result-empty">Fuel breakdown unavailable. The registration total can still be shown without a verified split.</p>`;
     return;
   }
   const total = items.reduce((sum, item) => sum + item.count, 0);
   const colors = { PETROL:'#535e8d', 'ELECTRIC(BOV)':'#137c73', 'PURE EV':'#7258ac', 'PETROL(E20)':'#ad602f', 'CNG ONLY':'#2f718c' };
-  el.innerHTML = items
+  el.innerHTML = (showAllFuelLabels ? items : items.slice(0, 5))
     .map(
-      (item, i) => `
+      (item) => `
       <div class="fuel-item">
         <span>${escapeHtml(item.fuelType)}</span>
         <strong>${fmt.format(item.count)}</strong><div class="fuel-track" aria-hidden="true"><i style="width:${total ? item.count / total * 100 : 0}%;--fuel-color:${colors[item.fuelType] || '#737987'}"></i></div>
@@ -441,61 +455,27 @@ function fuelBreakdownForMonth(rows = [], month) {
 }
 
 function setFuelMixSelection(month = null) {
+  if (selectedDistributionMonth !== month) showAllFuelLabels = false;
   selectedDistributionMonth = month;
   const note = document.querySelector("#fuelMixSelection");
-  if (note) note.textContent = month ? `${displayMonth(month)} selected` : "All months";
+  note.textContent = month ? `Fuel breakdown for ${displayMonth(month)}` : "";
+  document.querySelector("#fuelMonth").value = month ?? "";
+  const selection = document.querySelector("#trendSelection");
+  const point = month && latestData?.trend?.find((item) => item.month === month);
+  selection.hidden = !point;
+  const previous = point && showPriorYearTrend ? alignPriorTrend(latestData).find((item) => item.month === month) : null;
+  const priorCaption = previous ? ` · ${fmt.format(previous.count)} in ${displayMonth(previous.previousMonth)}` : "";
+  const caption = point ? `${displayMonth(month)} · ${fmt.format(point.count)} registrations${priorCaption}` : "";
+  if (selection.textContent !== caption) selection.textContent = caption;
   const items = month ? fuelBreakdownForMonth(latestData?.rows ?? [], month) : latestData?.fuelBreakdown ?? [];
   renderFuelBreakdown(items);
-  document.querySelectorAll("#monthlyDistribution [data-month]").forEach((item) => {
+  document.querySelectorAll("#trend .trend-month-hit, .monthly-evidence-row").forEach((item) => {
     const active = item.dataset.month === month;
     item.classList.toggle("is-selected", active);
-    item.setAttribute("aria-pressed", String(active));
+    const button = item.matches(".trend-month-hit") ? item : item.querySelector(".month-fuel-link");
+    button?.setAttribute("aria-pressed", String(active));
   });
 }
-
-function renderMonthlyDistribution(trend = [], rows = []) {
-  const el = document.querySelector("#monthlyDistribution");
-  const range = document.querySelector("#monthlyDistributionRange");
-  if (!el) return;
-  if (!trend.length) {
-    el.innerHTML = `<p class="result-empty">No monthly distribution for these filters.</p>`;
-    if (range) range.textContent = "No trend data";
-    return;
-  }
-  const total = trend.reduce((sum, item) => sum + item.count, 0);
-  const max = Math.max(1, ...trend.map((item) => item.count));
-  if (range) {
-    range.textContent = `${displayMonth(trend[0].month)} to ${displayMonth(trend.at(-1).month)}`;
-  }
-  el.innerHTML = trend
-    .map((item) => {
-      const share = total ? (item.count / total) * 100 : 0;
-      const width = Math.max(2, (item.count / max) * 100);
-      return `
-        <button type="button" class="monthly-distribution-row" data-month="${escapeAttribute(item.month)}" aria-pressed="false">
-          <div class="monthly-distribution-meta">
-            <span>${escapeHtml(shortMonthLabel(item.month, false))}</span>
-            <strong>${fmt.format(item.count)}</strong>
-          </div>
-          <div class="monthly-distribution-track" aria-hidden="true"><span style="width:${width}%"></span></div>
-          <small>${share.toFixed(1)}% of period</small>
-        </button>
-      `;
-    })
-    .join("");
-  el.querySelectorAll("[data-month]").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      const month = button.dataset.month;
-      setFuelMixSelection(selectedDistributionMonth === month ? null : month);
-    });
-  });
-}
-
-document.addEventListener("click", (event) => {
-  if (!selectedDistributionMonth || event.target.closest(".monthly-distribution, .trend-month-hit")) return;
-  setFuelMixSelection();
-});
 
 document.querySelector("#trend")?.addEventListener("click", (event) => {
   const monthHit = event.target.closest(".trend-month-hit");
@@ -504,96 +484,6 @@ document.querySelector("#trend")?.addEventListener("click", (event) => {
   const month = monthHit.dataset.month;
   setFuelMixSelection(selectedDistributionMonth === month ? null : month);
 });
-
-function renderInsightRail(data) {
-  const status = data.dataStatus ?? "complete";
-  const waitingForExactSideFilterRows = status === "refreshing" && (data.liveRefresh?.rolling || hasSideFilterContext(data.filters)) && !(data.rows?.length ?? 0);
-  const sourceStatusPill = document.querySelector("#sourceStatusPill");
-  const sourceMetric = document.querySelector("#sourceMetric");
-  const railLatestMonth = document.querySelector("#railLatestMonth");
-  const railSaveStatus = document.querySelector("#railSaveStatus");
-  const railScrapeStatus = document.querySelector("#railScrapeStatus");
-  const analystNotes = document.querySelector("#analystNotes");
-  const trendRange = document.querySelector("#trendRange");
-  const fuelLeader = document.querySelector("#fuelLeader");
-  const filterConfidence = document.querySelector("#filterConfidence");
-
-  if (sourceStatusPill) {
-    sourceStatusPill.textContent = dataStatusLabel(status);
-    sourceStatusPill.classList.toggle("success", ["complete", "live"].includes(status));
-    sourceStatusPill.classList.toggle("error", status === "fetch_failed");
-    sourceStatusPill.classList.toggle("warning", ["stale", "partial"].includes(status));
-  }
-  if (sourceMetric) sourceMetric.textContent = (isUntrustedStatus(status) || waitingForExactSideFilterRows) && !(data.rows?.length) ? "--" : fmt.format(data.rows?.length ?? 0);
-  if (railLatestMonth) {
-    railLatestMonth.textContent = data.freshness?.latestMonth ? displayMonth(data.freshness.latestMonth) : "-";
-  }
-  if (railSaveStatus) railSaveStatus.textContent = data.persistenceStatus ?? "saved";
-  if (railScrapeStatus) {
-    railScrapeStatus.textContent = data.scraper?.autoTriggered
-      ? data.scraper.success
-        ? "Completed"
-        : "Attempted"
-      : data.liveRefresh?.status === "pending"
-        ? "Running"
-        : "Idle";
-  }
-
-  if (trendRange) {
-    const months = data.trend?.map((item) => item.month) ?? [];
-    trendRange.textContent = months.length
-      ? `${displayMonth(months[0])} to ${displayMonth(months[months.length - 1])}`
-      : "No trend data";
-  }
-  if (fuelLeader) {
-    const leader = data.fuelBreakdown?.[0];
-    fuelLeader.textContent = leader ? `${leader.fuelType}: ${fmt.format(leader.count)}` : "No leader yet";
-  }
-  if (filterConfidence) {
-    filterConfidence.textContent = data.filters?.semanticConfidence !== null && data.filters?.semanticConfidence !== undefined
-      ? `${Math.round(data.filters.semanticConfidence * 100)}% semantic`
-      : data.filters?.rtoResolution?.status === "matched" ? "RTO matched" : "Rule parsed";
-  }
-
-  if (!analystNotes) return;
-  const notes = [];
-  if (data.summary?.total) {
-    notes.push(
-      `<p><strong>${fmt.format(data.summary.total)}</strong> registrations matched the current query, averaging <strong>${fmt.format(data.summary.monthlyAverage)}</strong> per month.</p>`,
-    );
-  }
-  if (data.summary?.peakMonth) {
-    notes.push(
-      `<p>Peak activity was <strong>${displayMonth(data.summary.peakMonth)}</strong> with <strong>${fmt.format(data.summary.peakMonthCount)}</strong> registrations.</p>`,
-    );
-  }
-  if (data.fuelBreakdown?.length) {
-    const leader = data.fuelBreakdown[0];
-    notes.push(`<p><strong>${escapeHtml(leader.fuelType)}</strong> leads the fuel mix for this slice.</p>`);
-  }
-  if (data.filters?.selectedFuelTypes?.length) {
-    notes.push(`<p>Fuel labels used: <strong>${escapeHtml(selectedFuelLabelText(data.filters))}</strong></p>`);
-  }
-  const vehicleCategoryText = selectedVehicleCategoryText(data.filters);
-  if (vehicleCategoryText) {
-    notes.push(`<p>Vehicle category used: <strong>${escapeHtml(vehicleCategoryText)}</strong></p>`);
-  }
-  const vehicleClassText = selectedVehicleClassText(data.filters);
-  if (vehicleClassText) {
-    notes.push(`<p>Vehicle class used: <strong>${escapeHtml(vehicleClassText)}</strong></p>`);
-  }
-  const reliability = reliabilityMessage(data);
-  if (reliability) {
-    notes.unshift(`<p><strong>${escapeHtml(dataStatusLabel(status))} answer.</strong> ${escapeHtml(reliability)}</p>`);
-  }
-  if (data.filters?.semanticIntent) {
-    notes.push(`<p>Interpreted as: <strong>${escapeHtml(data.filters.semanticIntent)}</strong></p>`);
-  }
-  if (status === "refreshing") {
-    notes.push("<p>Fresh VAHAN data is being fetched in the background; saved rows are shown now.</p>");
-  }
-  analystNotes.innerHTML = notes.length ? notes.join("") : "<p>No matching rows yet. Try a broader state, date, or fuel query.</p>";
-}
 
 function renderResultCards(rows, dataStatus) {
   const el = document.querySelector("#rowChart");
@@ -682,36 +572,126 @@ function renderResultCards(rows, dataStatus) {
   });
 }
 
-function renderReliabilityBanner(data) {
-  const existing = document.querySelector("#reliabilityBanner");
-  existing?.remove();
+function dashboardCompareScope(data) {
+  const filters = data?.filters;
+  if (!hasCompleteDashboardData(data) || !filters || filters.unresolvedLocation || filters.ambiguousRtos?.length
+      || (!filters.rto && filters.rtoSearch) || filters.selectedVehicleGroups?.length || filters.excludedVehicleGroups?.length
+      || !Array.isArray(data.rows) || !data.rows.length || !Array.isArray(data.trend)
+      || !Number.isFinite(data.summary?.total) || data.summary.total < 0) return null;
+  const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+  if (!monthPattern.test(filters.from) || !monthPattern.test(filters.to) || filters.from > filters.to) return null;
+  const scope = VahanUI.editableScope({ ...filters, fuelType: /^all$/i.test(filters.fuelType ?? "") ? null : filters.fuelType });
+  if (/^(?:all vahan4 running office|all rtos?)$/i.test(scope.rto?.trim() ?? "")) scope.rto = null;
+  if (/^india total$/i.test(scope.state?.trim() ?? "")) scope.state = null;
+  if (scope.rto && !scope.state) return null;
+  if (scope.fuelSegment === "ICE") scope.fuelSegment = "NON_EV";
+  if (scope.fuelSegment && !["EV", "NON_EV"].includes(scope.fuelSegment)) return null;
+  return scope;
+}
 
-  const message = reliabilityMessage(data);
-  if (!message) return;
+function renderAnswerComparisons(data) {
+  const container = document.querySelector("#answerComparisons");
+  const { yearOverYear, stateShare, evShareChange } = hasCompleteDashboardData(data) ? (data.comparisons ?? {}) : {};
+  const monthRange = (from, to) => {
+    if (![from, to].every((month) => /^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))) return null;
+    return from === to ? displayMonth(from) : `${displayMonth(from)} – ${displayMonth(to)}`;
+  };
+  const percent = (value) => `${comparisonNumberFmt.format(value)}%`;
+  const inPercentRange = (value) => Number.isFinite(value) && value >= 0 && value <= 100;
+  const entries = [];
+  const priorYear = monthRange(yearOverYear?.previousFrom, yearOverYear?.previousTo);
+  if (priorYear && Number.isFinite(yearOverYear.percentChange)
+      && Number.isFinite(yearOverYear.previousTotal) && yearOverYear.previousTotal > 0) {
+    entries.push(["year-over-year", "Year over year", `${comparisonChangeFmt.format(yearOverYear.percentChange)}%`,
+      `vs ${priorYear} (${fmt.format(yearOverYear.previousTotal)})`]);
+  }
+  if (stateShare?.state && inPercentRange(stateShare.percent)
+      && Number.isFinite(stateShare.stateTotal) && stateShare.stateTotal > 0) {
+    entries.push(["state-share", "Share of state", percent(stateShare.percent),
+      `of ${stateShare.state} · ${fmt.format(stateShare.stateTotal)} statewide`]);
+  }
+  const evPrior = monthRange(evShareChange?.previousFrom, evShareChange?.previousTo);
+  if (evPrior && inPercentRange(evShareChange.currentPercent) && inPercentRange(evShareChange.previousPercent)
+      && Number.isFinite(evShareChange.percentagePointChange)) {
+    entries.push(["ev-share-change", "EV share change",
+      `${comparisonChangeFmt.format(evShareChange.percentagePointChange)} percentage points`,
+      `(${percent(evShareChange.currentPercent)} vs ${percent(evShareChange.previousPercent)} in ${evPrior})`]);
+  }
+  container.replaceChildren(...entries.map(([kind, label, value, context]) => {
+    const group = document.createElement("div");
+    group.dataset.comparison = kind;
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const detail = document.createElement("dd");
+    const amount = document.createElement("strong");
+    amount.textContent = value;
+    detail.append(amount, ` ${context}`);
+    group.append(term, detail);
+    return group;
+  }));
+  container.hidden = !entries.length;
+}
 
-  const filtersPanel = document.querySelector("#filtersPanel");
-  if (!filtersPanel) return;
+function renderAnswerData(data) {
+  const status = data.dataStatus ?? "complete";
+  const pill = document.querySelector("#sourceStatusPill");
+  pill.textContent = dataStatusLabel(status);
+  pill.classList.toggle("success", ["complete", "live"].includes(status));
+  pill.classList.toggle("warning", ["stale", "partial", "refreshing"].includes(status));
+  pill.classList.toggle("error", ["missing", "fetch_failed"].includes(status));
 
-  const banner = document.createElement("section");
-  banner.id = "reliabilityBanner";
-  banner.className = `reliability-banner ${data.dataStatus === "fetch_failed" ? "error" : "warning"}`;
-  banner.innerHTML = `
-    <div>
-      <strong>${escapeHtml(dataStatusLabel(data.dataStatus))} saved-data answer</strong>
-      <p>${escapeHtml(message)}</p>
-    </div>
-    <dl>
-      <div>
-        <dt>Fuel labels</dt>
-        <dd>${escapeHtml(selectedFuelLabelText(data.filters))}</dd>
-      </div>
-      <div>
-        <dt>Latest loaded</dt>
-        <dd>${escapeHtml(data.freshness?.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available")}</dd>
-      </div>
-    </dl>
-  `;
-  document.querySelector(".result-intro")?.insertAdjacentElement("afterend", banner);
+  const message = document.querySelector("#answerStatusMessage");
+  const incompleteSavedScope = data.warnings?.includes("The saved total does not cover the full requested period.");
+  const statusText = reliabilityMessage(data) ?? (status === "refreshing"
+    ? (data.rows?.length
+      ? incompleteSavedScope ? "Showing an incomplete saved total while VAHAN refreshes." : "Showing saved data while VAHAN refreshes."
+      : "Waiting for VAHAN data.") : "");
+  message.hidden = !statusText;
+  message.textContent = statusText;
+
+  const freshness = data.freshness ?? {};
+  const entries = [
+    ["Source", freshness.source],
+    ["Latest month with data", freshness.latestMonth && displayMonth(freshness.latestMonth)],
+    ["Months in answer", data.trend?.length || null],
+    ["Last fetched (oldest snapshot)", freshness.lastFetchedAt && formatTimestamp(freshness.lastFetchedAt)],
+    ["Storage", { pending: "Saving", failed: "Not saved", partial: "Saved locally only" }[data.persistenceStatus]],
+  ].filter(([, value]) => value);
+  document.querySelector("#freshness").innerHTML = entries
+    .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+    .join("");
+}
+
+// These backend messages repeat what the answer state or storage detail already says.
+const duplicateAnswerMessages = [
+  /^Showing saved data now\. Missing or latest months/i,
+  /^Resolved .+ using the VAHAN RTO catalog\.$/i,
+  /^Fetching \d+ missing\/latest months? from the Public Dashboard\./i,
+  /^Public Dashboard refresh did not complete\./i,
+  /^Public Dashboard fetch failed for this query\./i,
+  /^Showing last known matching local data because the live fetch failed\./i,
+  /^Some requested months are missing from local data\./i,
+  /^This answer is missing one or more requested months from the local dataset\./i,
+  /^Saved rows are being shown because the VAHAN refresh failed\./i,
+  /^The saved total does not cover the full requested period\./i,
+  /^Fresh Public Dashboard data is displayed now and is being saved/i,
+];
+
+function renderAnswerNotes(items = []) {
+  const notes = [...new Set(items.filter(Boolean)
+    .filter((item) => !duplicateAnswerMessages.some((pattern) => pattern.test(item)))
+    .map((item) => item.replace(/ Counts come from VAHAN data\.$/i, "")))];
+  document.querySelector("#answerNotes").hidden = !notes.length;
+  setText("answerNote", notes[0] ?? "");
+  const more = document.querySelector("#answerMoreNotes");
+  more.hidden = notes.length < 2;
+  if (more.hidden) more.open = false;
+  const list = document.querySelector("#answerNoteList");
+  list.replaceChildren(...notes.slice(1).map((note) => {
+    const item = document.createElement("li");
+    item.textContent = note;
+    return item;
+  }));
 }
 
 function renderWarnings(items) {
@@ -744,56 +724,78 @@ function renderWarnings(items) {
   }
 }
 
-function compactRefreshMessage(data) {
-  if (data.dataStatus !== "refreshing") return null;
-  const count = data.liveRefresh?.requiredMonths?.length ?? 0;
-  if (hasSideFilterContext(data.filters)) {
-    return count
-      ? `Fetching exact Public Dashboard data for ${count} month${count === 1 ? "" : "s"}. The answer will update after validation.`
-      : "Fetching exact Public Dashboard data. The answer will update after validation.";
-  }
-  return count
-    ? `Fetching ${count} missing/latest month${count === 1 ? "" : "s"} from the Public Dashboard. Saved data is shown now and will update automatically.`
-    : "Fetching missing/latest Public Dashboard data. Saved data is shown now and will update automatically.";
-}
-
 /* Main Render */
 
 function render(data, query, requestId) {
   if (requestId !== activeQueryRequestId) return false;
   app.classList.add("has-answer");
-  let monthlySummary = document.querySelector('#monthlySummary');
-  if (!monthlySummary) {
-    monthlySummary = document.createElement('div'); monthlySummary.id = 'monthlySummary'; monthlySummary.className = 'table-wrap';
-    document.querySelector('#rowChart').before(monthlySummary);
+  const hasEvidence = Boolean(data.rows?.length || data.trend?.length);
+  const scope = data.filters ?? {};
+  const singleMonth = Boolean(scope.from && scope.from === scope.to && data.trend?.length === 1);
+  const answer = document.querySelector(".overview-answer");
+  answer.dataset.hasEvidence = String(hasEvidence);
+  answer.dataset.singleMonth = String(singleMonth);
+  document.querySelector("#trendPanel").hidden = singleMonth;
+  document.querySelector("#tablePanel").hidden = singleMonth && !data.rows?.length;
+  const monthlySummary = document.querySelector("#monthlySummary");
+  monthlySummary.hidden = singleMonth;
+  setText("monthlyPanelTitle", singleMonth ? "Registration details" : "Monthly totals");
+  const canExpand = (data.trend?.length ?? 0) > 3;
+  document.querySelector("#rawBreakdown").hidden = !data.rows?.length;
+  const evidenceToggle = document.querySelector("#toggleEvidence");
+  evidenceToggle.hidden = !canExpand;
+  if (!canExpand) {
+    document.querySelector("#tablePanel").classList.remove("expanded");
+    evidenceToggle.textContent = "View all months";
+    evidenceToggle.setAttribute("aria-expanded", "false");
   }
   const periodTotal = (data.trend ?? []).reduce((sum, item) => sum + Number(item.count ?? 0), 0);
-  monthlySummary.innerHTML = data.trend?.length ? `<table class="monthly-summary"><caption class="sr-only">Monthly registration totals, period share, and change from the previous available month</caption><thead><tr><th scope="col">Month</th><th scope="col">Registrations</th><th scope="col">Share of period</th><th scope="col">Change</th></tr></thead><tbody>${data.trend.map((item,index) => {
+  const partialPeriod = data.dataStatus === "partial" || data.warnings?.includes("The saved total does not cover the full requested period.");
+  const shareHeader = partialPeriod ? "Share shown" : "Period share";
+  monthlySummary.innerHTML = data.trend?.length ? `<table class="monthly-summary"><caption class="sr-only">Monthly registrations, share of displayed registrations, and change from the previous calendar month</caption><thead><tr><th scope="col">Month</th><th scope="col">Registrations</th><th scope="col" title="Share of displayed registrations">${shareHeader}</th><th scope="col" title="Change from the previous calendar month">Change</th></tr></thead><tbody>${data.trend.map((item,index) => {
     const previous = data.trend[index-1];
     const date = new Date(`${item.month}-01T00:00:00Z`); date.setUTCMonth(date.getUTCMonth()-1);
     const consecutive = previous?.month === date.toISOString().slice(0,7);
     const change = consecutive && previous.count > 0 ? `${((item.count/previous.count-1)*100).toFixed(1)}%` : '—';
     const share = periodTotal ? `${(item.count / periodTotal * 100).toFixed(1)}%` : '—';
-    return `<tr class="monthly-evidence-row" data-month="${escapeAttribute(item.month)}" tabindex="0"><th scope="row">${escapeHtml(displayMonth(item.month))}</th><td>${fmt.format(item.count)}</td><td>${share}</td><td>${change}</td></tr>`;
-  }).join('')}</tbody></table>` : '';
+    const month = displayMonth(item.month);
+    return `<tr class="monthly-evidence-row" data-month="${escapeAttribute(item.month)}"><th scope="row"><button class="month-fuel-link" type="button" aria-pressed="false" aria-label="Fuel breakdown for ${escapeAttribute(month)}">${escapeHtml(month)}</button></th><td>${fmt.format(item.count)}</td><td>${share}</td><td>${change}</td></tr>`;
+  }).join('')}</tbody></table>` : '<p class="result-empty">No monthly totals for these filters.</p>';
   monthlySummary.querySelectorAll('.monthly-evidence-row').forEach((row) => {
     row.addEventListener('click', () => setFuelMixSelection(selectedDistributionMonth === row.dataset.month ? null : row.dataset.month));
-    row.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click(); }
-    });
   });
-  const scope = data.filters ?? {};
+  const exactOffice = scope.rto && !/^all\b/i.test(scope.rto) ? scope.rto : "";
+  const period = scope.from && scope.to
+    ? scope.from === scope.to ? displayMonth(scope.from) : `${displayMonth(scope.from)} – ${displayMonth(scope.to)}`
+    : "All saved months";
+  const categoryText = selectedVehicleCategoryText(scope);
+  const categoryLabels = new Set(categoryText.split(", ").map((label) => label.toUpperCase()));
+  const category = categoryLabels.size === 2 && categoryLabels.has("TWO WHEELER(NT)") && categoryLabels.has("TWO WHEELER(T)")
+    ? "Two-wheelers" : categoryText;
+  const selectedVehicle = scope.selectedVehicleClasses?.join(", ") || category;
+  const exactFuel = scope.fuelType && !/^all$/i.test(scope.fuelType) ? scope.fuelType : "";
+  const fuel = scope.selectedFuelTypes?.join(", ") || exactFuel
+    || ({ EV: "Electric", ICE: "Non-electric", NON_EV: "Non-electric" }[scope.fuelSegment]) || "";
   const scopeItems = [
-    ['geography', scope.state || 'All India'], ['geography', scope.rto || 'All RTOs'],
-    ['geography', scope.from && scope.to ? `${displayMonth(scope.from)} – ${displayMonth(scope.to)}` : 'All saved months'],
-    ['vehicle', selectedVehicleCategoryText(scope)], ['fuel', selectedFuelLabelText(scope)],
-  ];
-  document.querySelector('#scopeSummary').innerHTML = scopeItems.map(([section,label]) => `<button type="button" class="scope-chip" data-filter-section="${section}">${escapeHtml(label)}</button>`).join('');
+    ["geography", exactOffice ? [exactOffice, scope.state].filter(Boolean).join(" · ")
+      : scope.state ? `${scope.state} · All RTOs` : "All loaded states"],
+    ["geography", period], ["vehicle", selectedVehicle],
+    ["fuel", fuel || (scope.excludedFuelTypes?.length ? `Excludes ${scope.excludedFuelTypes.join(", ")}` : "")],
+  ].filter(([, label]) => label);
+  document.querySelector("#scopeSummary").innerHTML = scopeItems.map(([section, label]) =>
+    `<button type="button" class="scope-chip" data-filter-section="${section}">${escapeHtml(label)}</button>`).join("");
+  const sameRequest = latestResult?.requestId === requestId;
+  const selectedMonth = sameRequest && data.trend?.some(({ month }) => month === selectedDistributionMonth)
+    ? selectedDistributionMonth : null;
+  if (!sameRequest) {
+    showAllFuelLabels = false;
+    showPriorYearTrend = false;
+  }
   latestResult = Object.freeze({ query, data, requestId });
   persistLatestResult(latestResult);
   latestData = data;
-  selectedDistributionMonth = null;
-  setText("answerHeading", `Registration evidence for “${query}”`);
+  document.querySelector("#compareThisResult").hidden = !dashboardCompareScope(data);
+  setText("answerHeading", query);
   const status = data.dataStatus ?? "complete";
   if (chatStatusRequestId === requestId) {
     setQueryChatStatus(data.liveRefresh?.status === "pending" ? "refreshing"
@@ -809,44 +811,24 @@ function render(data, query, requestId) {
   setMetricDisplay("average", Math.round(data.summary.monthlyAverage), { trusted: showMetricNumbers });
   setMetricDisplay("rowCount", data.rows.length, { trusted: showMetricNumbers });
 
-  setText(
-    "peak",
-    data.summary.peakMonth
-      ? `${displayMonth(data.summary.peakMonth)} (${fmt.format(data.summary.peakMonthCount)})`
-      : "-",
-  );
+  setText("peak", showMetricNumbers && data.summary.peakMonth ? displayMonth(data.summary.peakMonth) : "—");
+  const peakCount = document.querySelector("#peakCount");
+  peakCount.hidden = !showMetricNumbers || !data.summary.peakMonth || data.summary.peakMonthCount == null;
+  peakCount.textContent = peakCount.hidden ? "" : fmt.format(data.summary.peakMonthCount);
 
-  document.querySelector("#freshness").textContent =
-    `${data.freshness.source}. Latest loaded month: ${data.freshness.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available"}. Status: ${data.dataStatus ?? "complete"}. Save: ${data.persistenceStatus ?? "saved"}.${Object.hasOwn(data.freshness, "lastFetchedAt") && (data.rows?.length ?? 0) > 0 ? ` Last fetched (oldest snapshot): ${data.freshness.lastFetchedAt ? formatTimestamp(data.freshness.lastFetchedAt) : "unknown"}.` : ""}`;
-
-  const scraperMessage = data.scraper?.autoTriggered
-    ? data.scraper.success
-      ? [`Auto-scraped missing VAHAN data for ${data.scraper.runs.map((run) => `${run.year}`).join(", ")} before answering.`]
-      : [`Live VAHAN fetch failed for ${data.scraper.failedRuns?.length ?? 0} run(s). Results may be missing or stale.`]
-    : [];
-  const statusMessage =
-    data.dataStatus === "fetch_failed"
-      ? ["Fresh data could not be fetched, and no cached rows matched this query."]
-      : data.dataStatus === "stale"
-        ? ["Showing stale local data because the live fetch failed."]
-        : data.dataStatus === "live"
-          ? ["Showing freshly scraped VAHAN data while it is saved in the background."]
-        : data.dataStatus === "refreshing"
-          ? [compactRefreshMessage(data)]
-        : data.dataStatus === "partial"
-          ? ["Some requested months are missing from the local dataset."]
-        : data.dataStatus === "missing"
-            ? ["No saved rows match this exact filter context yet."]
-          : [];
-  renderWarnings([...scraperMessage, ...statusMessage, ...(data.warnings ?? [])]);
-
-  renderReliabilityBanner(data);
+  // Result notes stay with these numbers, while transient action errors remain toasts.
+  renderWarnings([]);
+  renderAnswerNotes(data.warnings);
+  renderAnswerComparisons(data);
+  renderAnswerData(data);
   renderFilters(data.filters);
   renderTrend(data.trend);
-  renderFuelBreakdown(data.fuelBreakdown);
-  renderMonthlyDistribution(data.trend, data.rows);
+  const fuelMonth = document.querySelector("#fuelMonth");
+  const months = data.trend ?? [];
+  fuelMonth.hidden = months.length < 2;
+  fuelMonth.replaceChildren(new Option("All months", ""), ...months.map(({ month }) => new Option(displayMonth(month), month)));
+  setFuelMixSelection(selectedMonth);
   renderResultCards(data.rows, data.dataStatus);
-  renderInsightRail(data);
 
   // Remove loading state
   app.classList.remove("loading");
@@ -979,20 +961,78 @@ function buildTrendLineChart(trend = [], options = {}) {
 
   const compact = Boolean(options.compact);
   const narrow = compact && window.matchMedia('(max-width:767px)').matches;
-  const width = compact ? Math.max(320, document.querySelector('#trend')?.clientWidth || 900) : Math.max(860, trend.length * 72);
+  const width = compact ? Math.max(250, document.querySelector('#trend')?.clientWidth || 900) : Math.max(860, trend.length * 72);
   const height = compact ? (narrow ? 260 : 320) : 280;
   const padding = compact
-    ? { top: 36, right: 24, bottom: 36, left: 48 }
+    ? { top: 36, right: narrow ? 18 : 24, bottom: 36, left: narrow ? 39 : 48 }
     : { top: 42, right: 104, bottom: 50, left: 78 };
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const average = trend.reduce((sum, item) => sum + item.count, 0) / trend.length;
-  const rawMax = Math.max(1, average, ...trend.map((item) => item.count));
+  const priorTrend = compact ? (options.priorTrend ?? []) : [];
+  const rawMax = Math.max(1, average, ...trend.map((item) => item.count), ...priorTrend.map((item) => item.count));
   const max = Math.ceil(rawMax * 1.14);
-  const xFor = (index) => padding.left + (trend.length === 1 ? plotWidth / 2 : (index / (trend.length - 1)) * plotWidth);
+  const monthIndex = (value) => {
+    const [year, month] = value.split("-").map(Number);
+    return year * 12 + month - 1;
+  };
+  const slots = trend.map(({ month }, i) => compact ? monthIndex(month) : i);
+  const startSlot = slots[0];
+  const span = slots.at(-1) - startSlot;
+  const xForSlot = (slot) => padding.left + (span > 0 ? (slot - startSlot) / span * plotWidth : plotWidth / 2);
+  const xFor = (index) => xForSlot(slots[index]);
   const yFor = (count) => padding.top + plotHeight - (count / max) * plotHeight;
-  const points = trend.map((item, index) => `${xFor(index)},${yFor(item.count)}`).join(" ");
-  const areaPoints = `${padding.left},${padding.top + plotHeight} ${points} ${padding.left + plotWidth},${padding.top + plotHeight}`;
+  const segmentIndexes = [];
+  for (let i = 0; i < trend.length; i++) {
+    if (!i || slots[i] !== slots[i - 1] + 1) segmentIndexes.push([]);
+    segmentIndexes.at(-1).push(i);
+  }
+  const series = segmentIndexes.map((segment) => ({
+    start: xFor(segment[0]),
+    end: xFor(segment.at(-1)),
+    points: segment.map((i) => `${xFor(i)},${yFor(trend[i].count)}`).join(" "),
+    length: segment.length,
+  }));
+  const baseline = padding.top + plotHeight;
+  const fills = series.filter((line) => line.length > 1).map((line) =>
+    `<polygon points="${line.start},${baseline} ${line.points} ${line.end},${baseline}" class="line-area" />`).join("");
+  const strokes = series.filter((line) => line.length > 1).map((line) =>
+    `<polyline points="${line.points}" class="line-path" />`).join("");
+  const priorByMonth = new Map(priorTrend.map((item) => [item.month, item]));
+  let biggestGap = null;
+  trend.forEach((item, index) => {
+    const prior = priorByMonth.get(item.month);
+    if (!prior || !Number.isSafeInteger(item.count) || item.count < 0) return;
+    const delta = item.count - prior.count;
+    // Only compare matching observations. On a tie, keep the first month.
+    if (delta !== 0 && (!biggestGap || Math.abs(delta) > Math.abs(biggestGap.delta))) {
+      biggestGap = { item, prior, delta, index };
+    }
+  });
+  const gapNote = biggestGap
+    ? `<p class="trend-yoy-highlight"><strong>Biggest year-over-year difference</strong><span>${escapeHtml(displayMonth(biggestGap.item.month))}: ${fmt.format(Math.abs(biggestGap.delta))} ${biggestGap.delta > 0 ? "more" : "fewer"} registrations than ${escapeHtml(displayMonth(biggestGap.prior.previousMonth))}.</span></p>`
+    : "";
+  const gapMarker = biggestGap
+    ? `<g class="trend-yoy-marker" aria-hidden="true" data-month="${escapeAttribute(biggestGap.item.month)}">
+        <line x1="${xFor(biggestGap.index)}" x2="${xFor(biggestGap.index)}" y1="${yFor(biggestGap.item.count)}" y2="${yFor(biggestGap.prior.count)}" />
+        <circle cx="${xFor(biggestGap.index)}" cy="${yFor(biggestGap.item.count)}" r="7" />
+        <circle cx="${xFor(biggestGap.index)}" cy="${yFor(biggestGap.prior.count)}" r="4" />
+      </g>`
+    : "";
+  const priorSegments = [];
+  for (const item of priorTrend) {
+    const slot = monthIndex(item.month);
+    const previous = priorSegments.at(-1)?.at(-1);
+    if (!previous || slot !== previous.slot + 1) priorSegments.push([]);
+    priorSegments.at(-1).push({ slot, count: item.count });
+  }
+  const priorMarks = priorSegments.map((segment) => {
+    if (segment.length === 1) {
+      const point = segment[0];
+      return `<circle cx="${xForSlot(point.slot)}" cy="${yFor(point.count)}" r="3" class="line-prior-point" />`;
+    }
+    return `<polyline points="${segment.map((point) => `${xForSlot(point.slot)},${yFor(point.count)}`).join(" ")}" class="line-prior-path" />`;
+  }).join("");
   const averageY = yFor(average);
   const importantIndexes = importantTrendIndexes(trend);
   const peakIndex = [...importantIndexes].reduce((highest, index) => (trend[index].count > trend[highest].count ? index : highest), 0);
@@ -1010,7 +1050,7 @@ function buildTrendLineChart(trend = [], options = {}) {
     `Registrations ${movement} from ${fmt.format(firstItem.count)} in ${displayMonth(firstItem.month)} ` +
     `to ${fmt.format(lastItem.count)} in ${displayMonth(lastItem.month)}. ` +
     `The highest month was ${displayMonth(peakItem.month)} with ${fmt.format(peakItem.count)} registrations.`;
-  const averageLabel = `Avg ${compactChartNumber(average)}`;
+  const averageLabel = compact ? "Average" : `Avg ${compactChartNumber(average)}`;
   const averageChipWidth = Math.max(70, averageLabel.length * 7 + 18);
   const averageChipX = compact ? padding.left : padding.left + plotWidth + 10;
   const averageChipY = compact ? 2 : clampChartValue(averageY - 12, padding.top + 4, padding.top + plotHeight - 28);
@@ -1022,6 +1062,8 @@ function buildTrendLineChart(trend = [], options = {}) {
       <text x="${padding.left - 10}" y="${y + 4}" class="axis-label y-axis-label" text-anchor="end">${compactChartNumber(value)}</text>
     `;
   }).join("");
+  const spansYears = trend[0].month.slice(0, 4) !== trend.at(-1).month.slice(0, 4);
+  const tickStep = Math.max(1, Math.ceil(trend.length / Math.min(12, Math.max(3, Math.floor(plotWidth / (spansYears ? 53 : 40))))));
   const labels = trend.map((item, index) => {
     const x = xFor(index);
     const y = yFor(item.count);
@@ -1034,26 +1076,33 @@ function buildTrendLineChart(trend = [], options = {}) {
     const labelAnchor = index === 0 ? "start" : index === lastIndex ? "end" : "middle";
     const labelX = index === 0 ? x + 8 : index === lastIndex ? x - 8 : x;
     const labelY = clampChartValue(y - 13, padding.top - 8, padding.top + plotHeight - 10);
-    const xLabel = shortMonthLabel(item.month, !compact && (index === 0 || index === lastIndex));
-    const showTick = index === lastIndex || index % Math.max(1, Math.ceil(trend.length / (narrow ? 5 : 12))) === 0;
+    const xLabel = compact && spansYears ? `${shortMonthLabel(item.month, false)} ’${item.month.slice(2, 4)}`
+      : shortMonthLabel(item.month, !compact && (index === 0 || index === lastIndex));
+    const showTick = index === lastIndex
+      || (index % tickStep === 0 && xFor(lastIndex) - x >= (spansYears ? 44 : 28));
+    const tickAnchor = compact && index === 0 ? "start" : compact && index === lastIndex ? "end" : "middle";
+    const previous = priorByMonth.get(item.month);
+    const pointDescription = `${fmt.format(item.count)} registrations${previous ? `; ${fmt.format(previous.count)} in ${displayMonth(previous.previousMonth)}` : ""}`;
     return `
-      <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}">
+      <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-pressed="false" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}" aria-description="${escapeAttribute(pointDescription)}">
         <rect class="trend-month-hit-target" x="${x - Math.min(30, plotWidth / trend.length / 2)}" y="${padding.top}" width="${Math.min(60, plotWidth / trend.length)}" height="${plotHeight + 24}" fill="transparent" />
         <circle cx="${x}" cy="${y}" r="${index === peakIndex || index === lastIndex ? 5.5 : 4.5}" class="${pointClass}">
           <title>${escapeHtml(displayMonth(item.month))}: ${fmt.format(item.count)} registrations</title>
         </circle>
         ${isImportant ? `<text x="${labelX}" y="${labelY}" class="point-label" text-anchor="${labelAnchor}">${fmt.format(item.count)}</text>` : ""}
-        ${showTick ? `<text x="${x}" y="${height - 10}" class="axis-label x-axis-label" text-anchor="middle">${escapeHtml(xLabel)}</text>` : ''}
+        ${showTick ? `<text x="${x}" y="${height - 10}" class="axis-label x-axis-label" text-anchor="${tickAnchor}">${escapeHtml(xLabel)}</text>` : ''}
       </g>
     `;
   }).join("");
 
   return `
-    <p class="chart-summary">${escapeHtml(chartSummary)}</p>
+    <p class="${compact ? "sr-only" : "chart-summary"}">${escapeHtml(chartSummary)}</p>
+    ${compact && (segmentIndexes.length > 1 || priorSegments.length > 1) ? '<p class="trend-gap-note">Gaps are months without data, not zero registrations.</p>' : ""}
+    ${gapNote}
     <div class="${compact ? "dashboard-line-chart-wrap" : "line-chart-wrap"}">
-      <svg class="line-chart" viewBox="0 0 ${width} ${height}" role="${compact ? 'group' : 'img'}" aria-label="Monthly registrations line chart">
+      <svg class="line-chart" viewBox="0 0 ${width} ${height}" role="${compact ? 'group' : 'img'}" aria-label="Monthly registrations line chart${priorTrend.length ? ", including prior year" : ""}">
         <rect x="0" y="0" width="${width}" height="${height}" rx="10" class="chart-bg" />
-        <polygon points="${areaPoints}" class="line-area" />
+        ${fills}
         ${gridLines}
         <line x1="${padding.left}" y1="${padding.top + plotHeight}" x2="${padding.left + plotWidth}" y2="${padding.top + plotHeight}" class="chart-axis" />
         <line x1="${padding.left}" y1="${averageY}" x2="${padding.left + plotWidth}" y2="${averageY}" class="average-line" />
@@ -1061,8 +1110,10 @@ function buildTrendLineChart(trend = [], options = {}) {
           <rect width="${averageChipWidth}" height="24" rx="12" />
           <text x="${averageChipWidth / 2}" y="16" text-anchor="middle">${escapeHtml(averageLabel)}</text>
         </g>
-        <polyline points="${points}" class="line-path" />
+        ${strokes}
+        ${priorMarks ? `<g class="line-prior-series" aria-hidden="true">${priorMarks}</g>` : ""}
         ${labels}
+        ${gapMarker}
       </svg>
     </div>
   `;
@@ -1254,7 +1305,7 @@ async function runQuery(query, payload = { query }) {
       method: "POST",
       cache: "no-store",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, includeComparisons: true }),
       signal: controller.signal,
     });
     if (requestId !== activeQueryRequestId) return { status: "stale", requestId };
@@ -1419,7 +1470,40 @@ const editScope = (section) => VahanUI.openFilters({
 });
 document.querySelector('#openFilters').addEventListener('click', () => editScope());
 document.querySelector('#scopeSummary').addEventListener('click', (event) => { const button = event.target.closest('[data-filter-section]'); if (button) editScope(button.dataset.filterSection); });
-document.querySelector('#resetFuelSelection').addEventListener('click', () => setFuelMixSelection(null));
+document.querySelector("#compareThisResult").addEventListener("click", (event) => {
+  const scope = dashboardCompareScope(latestData);
+  if (!scope) {
+    event.preventDefault();
+    renderWarnings(["Only a complete dashboard result can be carried into Compare."]);
+    return;
+  }
+  try {
+    sessionStorage.setItem("vahan:compare-from-dashboard:v1", JSON.stringify({
+      scope,
+      snapshot: {
+        summary: latestData.summary,
+        trend: latestData.trend,
+        fuelBreakdown: latestData.fuelBreakdown ?? [],
+        rowCount: latestData.rows.length,
+        dataStatus: latestData.dataStatus,
+      },
+    }));
+  } catch {
+    event.preventDefault();
+    renderWarnings(["Could not carry this result into Compare. You can open Compare and select the same filters manually."]);
+  }
+});
+document.querySelector("#togglePriorYear").addEventListener("click", () => {
+  if (!latestData) return;
+  showPriorYearTrend = !showPriorYearTrend;
+  renderTrend(latestData.trend);
+  setFuelMixSelection(selectedDistributionMonth);
+});
+document.querySelector("#fuelMonth").addEventListener("change", (event) => setFuelMixSelection(event.target.value || null));
+document.querySelector("#toggleFuelLabels").addEventListener("click", () => {
+  showAllFuelLabels = !showAllFuelLabels;
+  setFuelMixSelection(selectedDistributionMonth);
+});
 document.querySelector('#toggleEvidence').addEventListener('click', (event) => {
   const expanded = document.querySelector('#tablePanel').classList.toggle('expanded');
   event.currentTarget.textContent = expanded ? 'Show fewer months' : 'View all months';
@@ -1452,25 +1536,23 @@ downloadMenu?.addEventListener("focusout", (event) => {
 let chartResizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(chartResizeTimer);
-  chartResizeTimer = setTimeout(() => { if (latestData) renderTrend(latestData.trend); }, 100);
-});
-
-dashboardModeButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    const mode = button.dataset.dashboardMode;
-    dashboardLayout?.setAttribute("data-mode", mode);
-    dashboardModeButtons.forEach((item) => {
-      const active = item === button;
-      item.classList.toggle("active", active);
-      item.setAttribute("aria-pressed", String(active));
-    });
-  });
+  chartResizeTimer = setTimeout(() => {
+    if (!latestData) return;
+    const focusedMonth = document.activeElement?.closest("#trend .trend-month-hit")?.dataset.month;
+    renderTrend(latestData.trend);
+    setFuelMixSelection(selectedDistributionMonth);
+    if (focusedMonth) {
+      const matching = [...document.querySelectorAll("#trend .trend-month-hit")]
+        .find((hit) => hit.dataset.month === focusedMonth);
+      matching?.focus({ preventScroll: true });
+    }
+  }, 100);
 });
 
 queryShortcutButtons.forEach((button) => {
   button.addEventListener("click", () => {
     input.value = button.dataset.query;
-    setQueryChatOpen(true);
+    setQueryChatOpen(true, { opener: button });
   });
 });
 

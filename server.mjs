@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
+import { buildDashboardComparisons } from "./lib/dashboard-comparisons.mjs";
 import { registrationFuelBreakdown, selectRegistrationAnswerRows } from "./lib/registration-answer-evidence.mjs";
 import {
   configuredQueryAgentMode,
@@ -5643,6 +5644,28 @@ export function dashboardPayload({
   };
 }
 
+// Use the existing saved answer scope/filter rules, without scraping or writing.
+async function withSavedDashboardComparisons(payload, options) {
+  if (!options) return payload;
+  let timer;
+  try {
+    const comparisons = await Promise.race([
+      buildDashboardComparisons(payload, async (filters) => {
+        const rows = options.database
+          ? await queryRegistrationRows({ ...filters, state: filters.state ?? INDIA_TOTAL })
+          : options.rows;
+        return filterRows(rows, filters);
+      }),
+      new Promise((resolve) => { timer = setTimeout(resolve, 1200, null); }),
+    ]);
+    return comparisons ? { ...payload, comparisons } : payload;
+  } catch {
+    return payload;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function liveRefreshInfo(job) {
   return {
     jobId: job.id,
@@ -5663,7 +5686,8 @@ export function findPendingRefreshJob({ jobsByCanonicalKey, jobs, canonicalKey }
 
 function startLiveRefreshJob({
   filters, baseRows, refreshGroups, llmFilters, auditId = null, canonicalKey,
-  rolling, baseCoverageRows, baseMissingMonths, scrape = runScraperForFilters, save = queueScrapedRowsPersistence,
+  rolling, baseCoverageRows, baseMissingMonths, comparisonOptions = null,
+  scrape = runScraperForFilters, save = queueScrapedRowsPersistence,
 }) {
   cleanupRefreshJobs();
   const existing = findPendingRefreshJob({
@@ -5672,6 +5696,7 @@ function startLiveRefreshJob({
     canonicalKey,
   });
   if (existing) {
+    existing.comparisonOptions ??= comparisonOptions;
     if (auditId && !existing.auditIds.includes(auditId)) {
       existing.auditIds.push(auditId);
       void updateQueryRefreshAudit(auditId, { outcome: "fetching", refreshJobId: existing.id })
@@ -5685,6 +5710,7 @@ function startLiveRefreshJob({
     status: "pending",
     filters,
     baseRows,
+    comparisonOptions,
     rolling,
     refreshGroups,
     requiredMonths: [...new Set(refreshGroups.flatMap((group) => group.months.map((month) => monthKey(group.year, month))))],
@@ -5763,7 +5789,7 @@ function startLiveRefreshJob({
           job.error,
         ].join("\n"));
       }
-      job.payload = dashboardPayload({
+      const finalPayload = dashboardPayload({
         filters,
         rows: combinedRows,
         scraperRuns: runs,
@@ -5775,6 +5801,7 @@ function startLiveRefreshJob({
         freshnessInfo: rolling ? queryResultFreshness(filters, combinedRows, combinedCoverage) : freshness(combinedRows),
         fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, combinedRows),
       });
+      job.payload = await withSavedDashboardComparisons(finalPayload, job.comparisonOptions);
     } catch (error) {
       job.status = "failed";
       job.error = error.message;
@@ -6361,6 +6388,8 @@ export async function queryData(input, {
       : findMissingAnswerMonths(filters, rows)
     : []);
   const answerRows = immediateRowsNeedFiltering ? filterRows(immediateRows, filters) : immediateRows;
+  const comparisonOptions = input.includeComparisons === true
+    ? { database: queryUsesDatabase && !databaseUnavailable, rows } : null;
   const missingMonths = loadedMissingMonths;
   const dataQualityWarnings = [];
   if (requestedMonths.length && !refreshGroups.length && !refreshEligibility.eligible) {
@@ -6395,7 +6424,7 @@ export async function queryData(input, {
         llmFilters,
         auditId: audit.id,
         canonicalKey,
-        rolling, baseCoverageRows: coverageRows, baseMissingMonths: missingMonths, scrape, save,
+        rolling, baseCoverageRows: coverageRows, baseMissingMonths: missingMonths, comparisonOptions, scrape, save,
       })
     : null;
   if (liveRefreshJob && audit.id) {
@@ -6434,7 +6463,7 @@ export async function queryData(input, {
       deterministicPlan: ruleFilters,
     });
   }
-  return payload;
+  return withSavedDashboardComparisons(payload, comparisonOptions);
 }
 
 function stableShadowPlan(value) {
@@ -7998,8 +8027,8 @@ const server = http.createServer(async (request, response) => {
         sendJson(response, 404, { error: "Refresh job not found" });
         return;
       }
-      if (job.status === "pending") {
-        sendJson(response, 200, { liveRefresh: liveRefreshInfo(job) });
+      if (!job.payload || job.status === "pending") {
+        sendJson(response, 200, { liveRefresh: { ...liveRefreshInfo(job), status: "pending" } });
         return;
       }
       sendJson(response, 200, job.payload ?? { liveRefresh: liveRefreshInfo(job) });

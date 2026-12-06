@@ -7,78 +7,119 @@
     <title>VAHAN Registration Dashboard - Vehicle Registration Intelligence</title>
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
+    <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
     <link rel="stylesheet" href="/query-chat.css?v=4" />
+    <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v3" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
     <div class="app-frame">
       <header class="system-header" id="systemHeader"><a href="/">Vahan Analyst</a></header>
-    <main class="shell overview-shell" id="app">
-  <section class="dashboard-toolbar"><div><p class="eyebrow">India mobility intelligence</p><h1>Registration overview</h1><p class="query-deck">Your scope. The trend. The evidence behind it.</p></div><div class="dashboard-actions"><div class="download-menu">
-              <button type="button" class="download-trigger" id="downloadMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="Export current answer">
-                <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
-                  <path d="M12 3v10m0 0 4-4m-4 4-4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" />
-                </svg>
-                <span>Export answer</span>
+      <main class="shell overview-shell" id="app">
+        <header class="dashboard-toolbar">
+          <h1>Registration overview</h1>
+          <div class="dashboard-actions">
+            <button type="button" id="openFilters" class="secondary-action">Filters</button>
+            <div class="download-menu">
+              <button type="button" class="download-trigger" id="downloadMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="Export current answer" disabled>
+                <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M12 3v10m0 0 4-4m-4 4-4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" /></svg>
+                <span>Export</span>
               </button>
               <div class="download-options" role="menu" aria-label="Download options">
                 <button type="button" class="secondary-action" id="downloadCsvBtn" role="menuitem" disabled>Download CSV</button>
                 <button type="button" class="secondary-action" id="downloadPdfBtn" role="menuitem" disabled>Download PDF</button>
               </div>
-            </div></div></section>
-  <section class="scope-bar" aria-label="Applied query scope"><div id="scopeSummary">Choose a scope or ask your first question.</div><button type="button" id="openFilters" class="secondary-action">Filters <span aria-hidden="true">↗</span></button></section>
-  <section id="warnings" class="warnings" aria-live="polite" hidden></section>
-  <section class="result-intro"><h2 id="answerHeading" tabindex="-1">Explore vehicle registrations</h2><div class="mode-toggle dashboard-mode-toggle" role="group" aria-label="Answer detail level"><button type="button" class="active" data-dashboard-mode="command" aria-pressed="true">Overview</button><button type="button" data-dashboard-mode="analyst" aria-pressed="false">Detail</button><button type="button" data-dashboard-mode="executive" aria-pressed="false">Brief</button></div></section>
-  <section id="dashboardLayout" class="dashboard-layout" data-mode="command"><div class="overview-metrics"><section class="cards" id="summaryCards">
-            <article id="card-total">
-              <span>Total registrations</span>
-              <strong id="total">—</strong>
-            </article>
-            <article id="card-average">
-              <span>Monthly average</span>
-              <strong id="average">—</strong>
-            </article>
-            <article id="card-peak">
-              <span>Peak month</span>
-              <strong id="peak">-</strong>
-            </article>
-            <article id="card-status">
-              <span>Data status</span>
-              <strong id="sourceStatusPill">Waiting</strong>
-            </article>
-          </section><section class="panel" id="fuelPanel"><div class="panel-head"><h2>Fuel composition</h2><button class="text-action" type="button" id="resetFuelSelection">All months</button></div><p id="fuelMixSelection" class="panel-kicker">All months</p><div id="fuelBreakdown" class="fuel-list"><p class="result-empty">Fuel labels appear with your answer.</p></div><p id="fuelLeader" class="panel-kicker"></p></section></div><div class="overview-evidence"><article class="panel" id="trendPanel">
-              <div class="panel-head">
-                <div>
-                  <p class="section-label">Time series</p>
-                  <h2>Registrations over time</h2>
-                </div>
-                <span class="panel-kicker" id="trendRange">Waiting for data</span>
+            </div>
+          </div>
+        </header>
+        <section id="warnings" class="warnings" aria-live="polite" hidden></section>
+        <section class="overview-start" aria-labelledby="overviewStartTitle">
+          <div>
+            <h2 id="overviewStartTitle">What do you want to explore?</h2>
+            <p>Find registrations by place, period, vehicle type, or fuel.</p>
+            <button type="button" id="overviewAsk">Ask Vahan</button>
+          </div>
+          <div class="overview-examples" aria-label="Example questions">
+            <button type="button" data-query="Two wheeler registrations in Maharashtra in October 2026">Two-wheelers in Maharashtra <small>Oct 2026</small></button>
+            <button type="button" data-query="EV registrations in Delhi in November 2026">EVs in Delhi <small>Nov 2026</small></button>
+            <button type="button" data-query="Vehicle registrations in Noida in October 2026">All vehicles in Noida <small>Oct 2026</small></button>
+          </div>
+        </section>
+        <section class="overview-answer" aria-labelledby="answerHeading">
+          <header class="answer-context">
+            <h2 id="answerHeading" tabindex="-1"></h2>
+            <section class="scope-bar" aria-label="Applied query scope">
+              <div id="scopeSummary"></div>
+              <a id="compareThisResult" class="dashboard-compare-link" href="/compare.html?from=dashboard" hidden>Compare this result</a>
+            </section>
+          </header>
+          <section class="answer-summary" aria-label="Registration summary">
+            <div class="cards" id="summaryCards">
+              <article id="card-total"><span>Total registrations</span><strong id="total">—</strong></article>
+              <article id="card-average"><span>Monthly average</span><strong id="average">—</strong></article>
+              <article id="card-peak"><span>Peak month</span><strong id="peak">—</strong><small id="peakCount" hidden></small></article>
+            </div>
+            <dl id="answerComparisons" class="answer-comparisons" aria-label="Registration comparisons" hidden></dl>
+            <div id="answerNotes" class="answer-notes" aria-label="Data notes" hidden>
+              <p id="answerNote"></p>
+              <details id="answerMoreNotes" hidden>
+                <summary>More data notes</summary>
+                <ul id="answerNoteList"></ul>
+              </details>
+            </div>
+            <div class="answer-data">
+              <div id="dataStatusLine" class="answer-status" role="status" aria-atomic="true">
+                <strong class="status-pill" id="sourceStatusPill">Waiting</strong>
+                <p id="answerStatusMessage" hidden></p>
               </div>
+              <details class="scope-detail">
+                <summary>Source &amp; coverage</summary>
+                <div class="answer-data-body" id="filtersPanel">
+                  <dl id="freshness" class="freshness"></dl>
+                  <details class="answer-exact-filters">
+                    <summary>Exact filters</summary>
+                    <dl id="filters" class="filters"></dl>
+                  </details>
+                </div>
+              </details>
+            </div>
+          </section>
+          <section id="dashboardLayout" class="dashboard-layout" aria-label="Registration breakdown">
+            <article class="panel" id="trendPanel">
+              <header class="panel-head">
+                <h2>Registrations over time</h2>
+                <button type="button" id="togglePriorYear" class="secondary-action trend-compare-toggle" aria-pressed="false" aria-controls="trend" hidden>Prior year</button>
+              </header>
+              <div id="trendLegend" class="trend-legend" hidden>
+                <span><i class="trend-key" aria-hidden="true"></i> Selected period</span>
+                <span><i class="trend-key trend-key-prior" aria-hidden="true"></i> Prior year</span>
+              </div>
+              <p id="trendSelection" class="trend-selection" role="status" aria-atomic="true" hidden></p>
               <div id="trend" class="bars"></div>
-            </article><section class="panel" id="tablePanel">
-            <div class="panel-head">
-              <div>
-                <p class="section-label">Underlying detail</p>
-                <h2>Monthly evidence</h2>
-              </div>
-              <button type="button" class="text-action" id="toggleEvidence" aria-expanded="false">View all months</button>
-            </div>
-            <div id="rowChart" class="row-chart">
-              <p class="result-empty">Run a query to review results grouped by month.</p>
-            </div>
-          </section></div><details class="scope-detail"><summary>Review applied scope and provenance</summary><article class="panel" id="filtersPanel">
-              <div class="panel-head">
-                <div>
-                  <p class="section-label">Query scope</p>
-                  <h2>Applied scope &amp; source</h2>
-                </div>
-                <span class="status-pill" id="filterConfidence">Parsed</span>
-              </div>
-              <dl id="filters" class="filters"></dl>
-            </article></details></section>
-  <p id="freshness" class="freshness">Run a query to see source and coverage information.</p>
-</main>
+            </article>
+            <section class="panel" id="fuelPanel" aria-labelledby="fuelTitle">
+              <header class="panel-head">
+                <h2 id="fuelTitle">Fuel distribution</h2>
+                <p id="fuelMixSelection" class="sr-only"></p>
+                <select id="fuelMonth" aria-label="Fuel distribution period" hidden></select>
+              </header>
+              <div id="fuelBreakdown" class="fuel-list" role="group" aria-labelledby="fuelTitle" aria-describedby="fuelMixSelection"></div>
+              <button type="button" id="toggleFuelLabels" class="text-action" aria-controls="fuelBreakdown" aria-expanded="false" hidden></button>
+            </section>
+            <section class="panel" id="tablePanel">
+              <header class="panel-head">
+                <h2 id="monthlyPanelTitle">Monthly totals</h2>
+                <button type="button" class="text-action" id="toggleEvidence" aria-controls="monthlySummary" aria-expanded="false" hidden>View all months</button>
+              </header>
+              <div id="monthlySummary" class="table-wrap" role="region" aria-label="Monthly registration table" tabindex="0"></div>
+              <details class="raw-breakdown" id="rawBreakdown" hidden>
+                <summary>Detailed rows</summary>
+                <div id="rowChart" class="row-chart"></div>
+              </details>
+            </section>
+          </section>
+        </section>
+      </main>
     </div>
     <div class="query-chat">
       <button type="button" class="query-chat-launcher" id="queryLauncher" aria-label="Open Ask Vahan chat" aria-expanded="false" aria-controls="queryPanel">
@@ -121,6 +162,6 @@
       </section>
     </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=query-chat-v3"></script>
+    <script src="/app.js?v=dashboard-overview-v3"></script>
   </body>
 </html>
