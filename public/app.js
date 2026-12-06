@@ -117,6 +117,7 @@ let showZeroResultRows = false;
 let latestData = null;
 let latestResult = null;
 let selectedDistributionMonth = null;
+let showPriorYearTrend = false;
 let showAllFuelLabels = false;
 let warningToastTimers = [];
 const DASHBOARD_STATE_KEY = "vahan-dashboard:last-answer:v2";
@@ -374,13 +375,40 @@ function renderFilters(filters) {
     .join("");
 }
 
-function renderTrend(trend) {
+function hasCompleteDashboardData(data) {
+  return ["complete", "live"].includes(data?.dataStatus)
+    && (!data.liveRefresh || data.liveRefresh.status === "complete");
+}
+
+function alignPriorTrend(data) {
+  if (!hasCompleteDashboardData(data) || (data.trend?.length ?? 0) < 2) return [];
+  const previousTrend = data.comparisons?.yearOverYear?.previousTrend;
+  if (!Array.isArray(previousTrend)) return [];
+  const start = data.trend[0].month;
+  const end = data.trend.at(-1).month;
+  const aligned = new Map();
+  for (const point of previousTrend) {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(point?.month);
+    if (!match || !Number.isFinite(point.count) || point.count < 0) continue;
+    const month = `${String(Number(match[1]) + 1).padStart(4, "0")}-${match[2]}`;
+    if (month >= start && month <= end) aligned.set(month, { month, previousMonth: point.month, count: point.count });
+  }
+  return [...aligned.values()].sort((a, b) => a.month.localeCompare(b.month));
+}
+
+function renderTrend(trend, data = latestData) {
   const el = document.querySelector("#trend");
+  const prior = alignPriorTrend(data);
+  const toggle = document.querySelector("#togglePriorYear");
+  toggle.hidden = !prior.length;
+  if (toggle.hidden) showPriorYearTrend = false;
+  toggle.setAttribute("aria-pressed", String(showPriorYearTrend));
+  document.querySelector("#trendLegend").hidden = !showPriorYearTrend;
   if (!trend.length) {
     el.innerHTML = `<p style="color:var(--text-muted)">No trend data for these filters.</p>`;
     return;
   }
-  el.innerHTML = buildTrendLineChart(trend, { compact: true });
+  el.innerHTML = buildTrendLineChart(trend, { compact: true, priorTrend: showPriorYearTrend ? prior : [] });
   el.querySelectorAll('.trend-month-hit').forEach((point) => point.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -435,7 +463,9 @@ function setFuelMixSelection(month = null) {
   const selection = document.querySelector("#trendSelection");
   const point = month && latestData?.trend?.find((item) => item.month === month);
   selection.hidden = !point;
-  const caption = point ? `${displayMonth(month)} · ${fmt.format(point.count)} registrations` : "";
+  const previous = point && showPriorYearTrend ? alignPriorTrend(latestData).find((item) => item.month === month) : null;
+  const priorCaption = previous ? ` · ${fmt.format(previous.count)} in ${displayMonth(previous.previousMonth)}` : "";
+  const caption = point ? `${displayMonth(month)} · ${fmt.format(point.count)} registrations${priorCaption}` : "";
   if (selection.textContent !== caption) selection.textContent = caption;
   const items = month ? fuelBreakdownForMonth(latestData?.rows ?? [], month) : latestData?.fuelBreakdown ?? [];
   renderFuelBreakdown(items);
@@ -542,11 +572,26 @@ function renderResultCards(rows, dataStatus) {
   });
 }
 
+function dashboardCompareScope(data) {
+  const filters = data?.filters;
+  if (!hasCompleteDashboardData(data) || !filters || filters.unresolvedLocation || filters.ambiguousRtos?.length
+      || (!filters.rto && filters.rtoSearch) || filters.selectedVehicleGroups?.length || filters.excludedVehicleGroups?.length
+      || !Array.isArray(data.rows) || !data.rows.length || !Array.isArray(data.trend)
+      || !Number.isFinite(data.summary?.total) || data.summary.total < 0) return null;
+  const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+  if (!monthPattern.test(filters.from) || !monthPattern.test(filters.to) || filters.from > filters.to) return null;
+  const scope = VahanUI.editableScope({ ...filters, fuelType: /^all$/i.test(filters.fuelType ?? "") ? null : filters.fuelType });
+  if (/^(?:all vahan4 running office|all rtos?)$/i.test(scope.rto?.trim() ?? "")) scope.rto = null;
+  if (/^india total$/i.test(scope.state?.trim() ?? "")) scope.state = null;
+  if (scope.rto && !scope.state) return null;
+  if (scope.fuelSegment === "ICE") scope.fuelSegment = "NON_EV";
+  if (scope.fuelSegment && !["EV", "NON_EV"].includes(scope.fuelSegment)) return null;
+  return scope;
+}
+
 function renderAnswerComparisons(data) {
   const container = document.querySelector("#answerComparisons");
-  const complete = ["complete", "live"].includes(data.dataStatus)
-    && (!data.liveRefresh || data.liveRefresh.status === "complete");
-  const { yearOverYear, stateShare, evShareChange } = complete ? (data.comparisons ?? {}) : {};
+  const { yearOverYear, stateShare, evShareChange } = hasCompleteDashboardData(data) ? (data.comparisons ?? {}) : {};
   const monthRange = (from, to) => {
     if (![from, to].every((month) => /^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))) return null;
     return from === to ? displayMonth(from) : `${displayMonth(from)} – ${displayMonth(to)}`;
@@ -742,10 +787,14 @@ function render(data, query, requestId) {
   const sameRequest = latestResult?.requestId === requestId;
   const selectedMonth = sameRequest && data.trend?.some(({ month }) => month === selectedDistributionMonth)
     ? selectedDistributionMonth : null;
-  if (!sameRequest) showAllFuelLabels = false;
+  if (!sameRequest) {
+    showAllFuelLabels = false;
+    showPriorYearTrend = false;
+  }
   latestResult = Object.freeze({ query, data, requestId });
   persistLatestResult(latestResult);
   latestData = data;
+  document.querySelector("#compareThisResult").hidden = !dashboardCompareScope(data);
   setText("answerHeading", query);
   const status = data.dataStatus ?? "complete";
   if (chatStatusRequestId === requestId) {
@@ -920,7 +969,8 @@ function buildTrendLineChart(trend = [], options = {}) {
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const average = trend.reduce((sum, item) => sum + item.count, 0) / trend.length;
-  const rawMax = Math.max(1, average, ...trend.map((item) => item.count));
+  const priorTrend = compact ? (options.priorTrend ?? []) : [];
+  const rawMax = Math.max(1, average, ...trend.map((item) => item.count), ...priorTrend.map((item) => item.count));
   const max = Math.ceil(rawMax * 1.14);
   const monthIndex = (value) => {
     const [year, month] = value.split("-").map(Number);
@@ -929,7 +979,8 @@ function buildTrendLineChart(trend = [], options = {}) {
   const slots = trend.map(({ month }, i) => compact ? monthIndex(month) : i);
   const startSlot = slots[0];
   const span = slots.at(-1) - startSlot;
-  const xFor = (index) => padding.left + (span > 0 ? (slots[index] - startSlot) / span * plotWidth : plotWidth / 2);
+  const xForSlot = (slot) => padding.left + (span > 0 ? (slot - startSlot) / span * plotWidth : plotWidth / 2);
+  const xFor = (index) => xForSlot(slots[index]);
   const yFor = (count) => padding.top + plotHeight - (count / max) * plotHeight;
   const segmentIndexes = [];
   for (let i = 0; i < trend.length; i++) {
@@ -947,6 +998,21 @@ function buildTrendLineChart(trend = [], options = {}) {
     `<polygon points="${line.start},${baseline} ${line.points} ${line.end},${baseline}" class="line-area" />`).join("");
   const strokes = series.filter((line) => line.length > 1).map((line) =>
     `<polyline points="${line.points}" class="line-path" />`).join("");
+  const priorByMonth = new Map(priorTrend.map((item) => [item.month, item]));
+  const priorSegments = [];
+  for (const item of priorTrend) {
+    const slot = monthIndex(item.month);
+    const previous = priorSegments.at(-1)?.at(-1);
+    if (!previous || slot !== previous.slot + 1) priorSegments.push([]);
+    priorSegments.at(-1).push({ slot, count: item.count });
+  }
+  const priorMarks = priorSegments.map((segment) => {
+    if (segment.length === 1) {
+      const point = segment[0];
+      return `<circle cx="${xForSlot(point.slot)}" cy="${yFor(point.count)}" r="3" class="line-prior-point" />`;
+    }
+    return `<polyline points="${segment.map((point) => `${xForSlot(point.slot)},${yFor(point.count)}`).join(" ")}" class="line-prior-path" />`;
+  }).join("");
   const averageY = yFor(average);
   const importantIndexes = importantTrendIndexes(trend);
   const peakIndex = [...importantIndexes].reduce((highest, index) => (trend[index].count > trend[highest].count ? index : highest), 0);
@@ -995,8 +1061,10 @@ function buildTrendLineChart(trend = [], options = {}) {
     const showTick = index === lastIndex
       || (index % tickStep === 0 && xFor(lastIndex) - x >= (spansYears ? 44 : 28));
     const tickAnchor = compact && index === 0 ? "start" : compact && index === lastIndex ? "end" : "middle";
+    const previous = priorByMonth.get(item.month);
+    const pointDescription = `${fmt.format(item.count)} registrations${previous ? `; ${fmt.format(previous.count)} in ${displayMonth(previous.previousMonth)}` : ""}`;
     return `
-      <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-pressed="false" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}" aria-description="${fmt.format(item.count)} registrations">
+      <g class="trend-month-hit" data-month="${escapeAttribute(item.month)}" tabindex="0" role="button" aria-pressed="false" aria-label="Show fuel mix for ${escapeAttribute(displayMonth(item.month))}" aria-description="${escapeAttribute(pointDescription)}">
         <rect class="trend-month-hit-target" x="${x - Math.min(30, plotWidth / trend.length / 2)}" y="${padding.top}" width="${Math.min(60, plotWidth / trend.length)}" height="${plotHeight + 24}" fill="transparent" />
         <circle cx="${x}" cy="${y}" r="${index === peakIndex || index === lastIndex ? 5.5 : 4.5}" class="${pointClass}">
           <title>${escapeHtml(displayMonth(item.month))}: ${fmt.format(item.count)} registrations</title>
@@ -1009,9 +1077,9 @@ function buildTrendLineChart(trend = [], options = {}) {
 
   return `
     <p class="${compact ? "sr-only" : "chart-summary"}">${escapeHtml(chartSummary)}</p>
-    ${compact && segmentIndexes.length > 1 ? '<p class="trend-gap-note">Gaps are months without data, not zero registrations.</p>' : ""}
+    ${compact && (segmentIndexes.length > 1 || priorSegments.length > 1) ? '<p class="trend-gap-note">Gaps are months without data, not zero registrations.</p>' : ""}
     <div class="${compact ? "dashboard-line-chart-wrap" : "line-chart-wrap"}">
-      <svg class="line-chart" viewBox="0 0 ${width} ${height}" role="${compact ? 'group' : 'img'}" aria-label="Monthly registrations line chart">
+      <svg class="line-chart" viewBox="0 0 ${width} ${height}" role="${compact ? 'group' : 'img'}" aria-label="Monthly registrations line chart${priorTrend.length ? ", including prior year" : ""}">
         <rect x="0" y="0" width="${width}" height="${height}" rx="10" class="chart-bg" />
         ${fills}
         ${gridLines}
@@ -1022,6 +1090,7 @@ function buildTrendLineChart(trend = [], options = {}) {
           <text x="${averageChipWidth / 2}" y="16" text-anchor="middle">${escapeHtml(averageLabel)}</text>
         </g>
         ${strokes}
+        ${priorMarks ? `<g class="line-prior-series" aria-hidden="true">${priorMarks}</g>` : ""}
         ${labels}
       </svg>
     </div>
@@ -1379,6 +1448,35 @@ const editScope = (section) => VahanUI.openFilters({
 });
 document.querySelector('#openFilters').addEventListener('click', () => editScope());
 document.querySelector('#scopeSummary').addEventListener('click', (event) => { const button = event.target.closest('[data-filter-section]'); if (button) editScope(button.dataset.filterSection); });
+document.querySelector("#compareThisResult").addEventListener("click", (event) => {
+  const scope = dashboardCompareScope(latestData);
+  if (!scope) {
+    event.preventDefault();
+    renderWarnings(["Only a complete dashboard result can be carried into Compare."]);
+    return;
+  }
+  try {
+    sessionStorage.setItem("vahan:compare-from-dashboard:v1", JSON.stringify({
+      scope,
+      snapshot: {
+        summary: latestData.summary,
+        trend: latestData.trend,
+        fuelBreakdown: latestData.fuelBreakdown ?? [],
+        rowCount: latestData.rows.length,
+        dataStatus: latestData.dataStatus,
+      },
+    }));
+  } catch {
+    event.preventDefault();
+    renderWarnings(["Could not carry this result into Compare. You can open Compare and select the same filters manually."]);
+  }
+});
+document.querySelector("#togglePriorYear").addEventListener("click", () => {
+  if (!latestData) return;
+  showPriorYearTrend = !showPriorYearTrend;
+  renderTrend(latestData.trend);
+  setFuelMixSelection(selectedDistributionMonth);
+});
 document.querySelector("#fuelMonth").addEventListener("change", (event) => setFuelMixSelection(event.target.value || null));
 document.querySelector("#toggleFuelLabels").addEventListener("click", () => {
   showAllFuelLabels = !showAllFuelLabels;

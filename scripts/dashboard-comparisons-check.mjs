@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { buildDashboardComparisons } from "../lib/dashboard-comparisons.mjs";
-import { comparisonFixture, comparisonFixtureNow as now, comparisonFixtureRows, comparisonQuery } from "./fixtures/dashboard-comparison-data.mjs";
+import { comparisonFixture, comparisonFixtureNow as now, comparisonFixtureRows, comparisonPriorCounts, comparisonPriorQuery, comparisonQuery } from "./fixtures/dashboard-comparison-data.mjs";
 import { createFixtureServer } from "./fixtures/e-dashboard.mjs";
 
 const build = (answer = comparisonFixture, read = comparisonFixtureRows, clock = now) =>
   buildDashboardComparisons(answer, read, { now: clock });
 const expected = {
-  yearOverYear: { previousFrom: "2023-01", previousTo: "2023-12", previousTotal: 100_000, percentChange: 20 },
+  yearOverYear: { previousFrom: "2023-01", previousTo: "2023-12", previousTotal: 100_000, percentChange: 20,
+    previousTrend: comparisonPriorCounts.map((count, i) => ({ month: `2023-${String(i + 1).padStart(2, "0")}`, count })) },
   stateShare: { state: "Uttar Pradesh", stateTotal: 1_500_000, percent: 8 },
   evShareChange: { previousFrom: "2023-01", previousTo: "2023-12", currentPercent: 10, previousPercent: 6, percentagePointChange: 4 },
 };
@@ -24,7 +25,10 @@ const previousGap = await build(comparisonFixture, (scope) => comparisonFixtureR
 assert.deepEqual(previousGap, { stateShare: expected.stateShare });
 const zeroPrior = await build(comparisonFixture, (scope) => comparisonFixtureRows(scope)
   .map((row) => row.year === 2023 ? { ...row, vehicle_count: 0 } : row));
-assert.deepEqual(zeroPrior, { stateShare: expected.stateShare });
+assert.equal(zeroPrior.yearOverYear.percentChange, null);
+assert.ok(zeroPrior.yearOverYear.previousTrend.every(({ count }) => count === 0));
+assert.deepEqual(zeroPrior.stateShare, expected.stateShare);
+assert.equal(zeroPrior.evShareChange, undefined);
 const failedLookup = await build(comparisonFixture, (scope) => {
   if (!scope.rto) throw new Error("Fixture storage failure");
   return comparisonFixtureRows(scope);
@@ -56,12 +60,55 @@ try {
   assert.match(text, /4(?:\.0)? percentage points/);
   assert.equal(await page.locator("#total").innerText(), "1,20,000");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  const overlayToggle = page.getByRole("button", { name: "Prior year", exact: true });
+  assert.equal(await overlayToggle.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator("#trend .line-prior-path").count(), 0);
+  await overlayToggle.press("Space");
+  assert.equal(await overlayToggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#trend .line-prior-path").count(), 1);
+  assert.equal(await page.locator("#trendLegend").isVisible(), true);
+  const chart = await page.locator("#trend").evaluate((root) => {
+    const prior = root.querySelector(".line-prior-path");
+    const coordinates = [...prior.points].map(({ x, y }) => [x, y]);
+    const month = root.querySelector('[data-month="2024-12"] .line-point');
+    const dash = getComputedStyle(prior).strokeDasharray;
+    return { coordinates, x: Number(month.getAttribute("cx")), y: Number(month.getAttribute("cy")), dash };
+  });
+  assert.equal(chart.coordinates.length, 12);
+  assert.ok(Math.abs(chart.coordinates.at(-1)[0] - chart.x) < 0.01, "December points share the same x coordinate");
+  assert.ok(chart.coordinates.at(-1)[1] < chart.y, "The larger prior December value is higher on the shared y-axis");
+  assert.notEqual(chart.dash, "none");
+  await page.getByRole("button", { name: "Show fuel mix for Dec 2024", exact: true }).press("Enter");
+  assert.match(await page.locator("#trendSelection").innerText(), /10,000.*10,200.*Dec 2023/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await overlayToggle.press("Space");
+  assert.equal(await page.locator("#trend .line-prior-path").count(), 0);
+
+  const linked = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+  const queryRequests = [];
+  linked.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/query") queryRequests.push(request.postDataJSON());
+  });
+  await linked.goto(url);
+  await linked.getByRole("link", { name: "Compare this result" }).click();
+  await linked.waitForURL("**/compare.html?from=dashboard");
+  await linked.getByText("1,20,000", { exact: true }).first().waitFor();
+  assert.match(await linked.locator("#leftQuery").inputValue(), /Noida|UP16/i);
+  assert.equal(await linked.locator("#rightQuery").inputValue(), "");
+  assert.equal(queryRequests.length, 1, "Opening Compare must reuse the dashboard result and not query either side");
+  await linked.locator("#rightQuery").fill(comparisonPriorQuery);
+  await linked.getByRole("button", { name: "Compare", exact: true }).click();
+  await linked.getByText("1,00,000", { exact: true }).first().waitFor();
+  assert.deepEqual(queryRequests.slice(1), [{ query: comparisonPriorQuery }]);
+  await linked.close();
+
   await page.route("**/api/query", (route) => route.fulfill({ json: {
     ...comparisonFixture, dataStatus: "partial", comparisons: expected,
   } }));
   await page.reload();
   await page.getByText("Some requested months are missing.", { exact: true }).waitFor();
   assert.equal(await page.locator("#answerComparisons").isVisible(), false);
+  assert.equal(await overlayToggle.isVisible(), false);
   console.log("Comparison unit and Chromium checks passed.");
 } finally {
   await browser.close();

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
     <link rel="stylesheet" href="/query-chat.css?v=4" />
-    <link rel="stylesheet" href="/dashboard-overview.css" />
+    <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v2" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
@@ -48,7 +48,10 @@
         <section class="overview-answer" aria-labelledby="answerHeading">
           <header class="answer-context">
             <h2 id="answerHeading" tabindex="-1"></h2>
-            <section class="scope-bar" aria-label="Applied query scope"><div id="scopeSummary"></div></section>
+            <section class="scope-bar" aria-label="Applied query scope">
+              <div id="scopeSummary"></div>
+              <a id="compareThisResult" class="dashboard-compare-link" href="/compare.html?from=dashboard" hidden>Compare this result</a>
+            </section>
           </header>
           <section class="answer-summary" aria-label="Registration summary">
             <div class="cards" id="summaryCards">
@@ -83,7 +86,15 @@
           </section>
           <section id="dashboardLayout" class="dashboard-layout" aria-label="Registration breakdown">
             <article class="panel" id="trendPanel">
-              <header class="panel-head"><h2>Registrations over time</h2><p id="trendSelection" class="trend-selection" role="status" aria-atomic="true" hidden></p></header>
+              <header class="panel-head">
+                <h2>Registrations over time</h2>
+                <button type="button" id="togglePriorYear" class="secondary-action trend-compare-toggle" aria-pressed="false" aria-controls="trend" hidden>Prior year</button>
+              </header>
+              <div id="trendLegend" class="trend-legend" hidden>
+                <span><i class="trend-key" aria-hidden="true"></i> Selected period</span>
+                <span><i class="trend-key trend-key-prior" aria-hidden="true"></i> Prior year</span>
+              </div>
+              <p id="trendSelection" class="trend-selection" role="status" aria-atomic="true" hidden></p>
               <div id="trend" class="bars"></div>
             </article>
             <section class="panel" id="fuelPanel" aria-labelledby="fuelTitle">
@@ -151,6 +162,6 @@
       </section>
     </div>
     <script src="/system.js"></script>
-    <script src="/app.js?v=dashboard-overview-v1"></script>
+    <script src="/app.js?v=dashboard-overview-v2"></script>
   </body>
 </html>

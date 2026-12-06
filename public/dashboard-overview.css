@@ -19,8 +19,12 @@
 
 .overview-shell .answer-context { display: grid; gap: 8px; margin-bottom: 12px; }
 .overview-shell #answerHeading { max-width: 100%; overflow-wrap: anywhere; }
-.overview-shell .scope-bar { border: 0; padding: 0; margin: 0; }
+.overview-shell .scope-bar { flex-wrap: wrap; gap: 8px 16px; border: 0; padding: 0; margin: 0; }
 .overview-shell .scope-chip { text-align: left; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.overview-shell .dashboard-compare-link {
+  color: var(--accent-text); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
+.overview-shell .dashboard-compare-link:hover { color: var(--text-primary); }
 
 .overview-shell .answer-summary {
   --summary-pad: clamp(14px, 2.3vw, 26px);
@@ -157,3 +161,16 @@
   font-variant-numeric: tabular-nums; margin: 0; padding: 4px 8px; border-radius: 6px;
 }
 .overview-shell .overview-answer[data-single-month="true"] #dashboardLayout { grid-template-columns: minmax(0, 1fr); }
+
+
+.overview-shell #trendPanel > .panel-head { flex-wrap: wrap; gap: 8px; }
+.overview-shell .trend-compare-toggle { min-height: 32px; padding: 4px 9px; font-size: 13px; }
+.overview-shell .trend-compare-toggle[aria-pressed="true"] { border-color: var(--accent-text); color: var(--accent-text); background: var(--info-bg); }
+.overview-shell .trend-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; font-size: 12px; color: var(--text-secondary); }
+.overview-shell .trend-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.overview-shell .trend-key { width: 18px; border-top: 2px solid var(--accent-from); }
+.overview-shell .trend-key-prior { border-top: 3px dotted #137c73; }
+.overview-shell .trend-selection:not([hidden]) { margin-bottom: 8px; width: fit-content; }
+.overview-shell #trend .line-prior-series { pointer-events: none; }
+.overview-shell #trend .line-prior-path { fill: none; stroke: #137c73; stroke-width: 2.5; stroke-dasharray: 1 6; stroke-linecap: round; }
+.overview-shell #trend .line-prior-point { fill: white; stroke: #137c73; stroke-width: 2; }

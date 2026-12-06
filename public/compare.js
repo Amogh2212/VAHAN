@@ -1,5 +1,9 @@
 const comparisonScopes = {left:null, right:null};
 const comparisonResults = {left:null, right:null};
+const comparisonSnapshots = {left:null, right:null};
+const fromDashboard = new URLSearchParams(location.search).get("from") === "dashboard";
+const dashboardHandoffKey = "vahan:compare-from-dashboard:v1";
+const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const fmt = new Intl.NumberFormat("en-IN");
 
 const modeHelp = document.querySelector("#modeHelp");
@@ -40,6 +44,53 @@ let currentMode = "month";
 let leftDirty = false;
 let rightDirty = false;
 let activeCompareRun = 0;
+
+function readDashboardHandoff() {
+  let pending = null;
+  try {
+    pending = JSON.parse(sessionStorage.getItem(dashboardHandoffKey) ?? "null");
+    sessionStorage.removeItem(dashboardHandoffKey);
+  } catch {
+    // The option to build a comparison manually is always available.
+  }
+  const handoff = pending ?? history.state?.dashboardComparison;
+  const scope = handoff?.scope;
+  if (!scope || typeof scope !== "object" || !monthPattern.test(scope.from)
+    || !monthPattern.test(scope.to) || scope.from > scope.to) return null;
+
+  const snapshot = handoff.snapshot;
+  const validCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  const validMonthlyAverage = (value) => Number.isFinite(value) && value >= 0;
+  const validSnapshot = ["complete", "live"].includes(snapshot?.dataStatus)
+    && validCount(snapshot.summary?.total)
+    && validMonthlyAverage(snapshot.summary?.monthlyAverage)
+    && (snapshot.summary.peakMonth == null || monthPattern.test(snapshot.summary.peakMonth))
+    && validCount(snapshot.rowCount) && snapshot.rowCount > 0
+    && Array.isArray(snapshot.trend)
+    && snapshot.trend.every((item) => item && monthPattern.test(item.month) && validCount(item.count))
+    && Array.isArray(snapshot.fuelBreakdown)
+    && snapshot.fuelBreakdown.every((item) => item && typeof item.fuelType === "string" && validCount(item.count));
+  const selected = { scope, snapshot: validSnapshot ? { ...snapshot, filters: scope } : null };
+  if (pending) {
+    try { history.replaceState({ ...history.state, dashboardComparison: selected }, ""); } catch { /* Optional on reload. */ }
+  }
+  return selected;
+}
+
+function updateCompareReady() {
+  if (!fromDashboard) return;
+  const ready = Boolean(leftQuery.value.trim() && rightQuery.value.trim());
+  compareBtn.disabled = !ready;
+  if (swapQueriesBtn) swapQueriesBtn.disabled = !ready;
+}
+
+function showDashboardBaseline() {
+  for (const prefix of ["left", "right"]) {
+    const snapshot = comparisonSnapshots[prefix];
+    if (snapshot) renderSide(prefix, (prefix === "left" ? leftQuery : rightQuery).value.trim(), snapshot, "From dashboard");
+  }
+  updateCompareReady();
+}
 
 function setText(id, value) {
   const el = document.querySelector(`#${id}`);
@@ -104,7 +155,7 @@ function queryLabel(baseLabel, query) {
 }
 
 function setMode(nextMode) {
-  comparisonScopes.left = comparisonScopes.right = null;
+  if (!fromDashboard) comparisonScopes.left = comparisonScopes.right = null;
   activeCompareRun += 1;
   compareBtn.disabled = false;
   compareBtn.textContent = "Compare";
@@ -117,9 +168,16 @@ function setMode(nextMode) {
   compareHint.textContent = modeConfig[nextMode].hint;
   leftQuery.placeholder = modeConfig[nextMode].left;
   rightQuery.placeholder = modeConfig[nextMode].right;
-  if (!leftDirty) leftQuery.value = modeConfig[nextMode].left;
-  if (!rightDirty) rightQuery.value = modeConfig[nextMode].right;
-  resetCompareState("Press Compare to run this view.");
+  if (!fromDashboard) {
+    if (!leftDirty) leftQuery.value = modeConfig[nextMode].left;
+    if (!rightDirty) rightQuery.value = modeConfig[nextMode].right;
+  } else {
+    leftQuery.placeholder = "Choose baseline filters";
+    rightQuery.placeholder = "Choose filters or enter a query";
+    compareHint.textContent = "Use Edit right filters to choose a period or location, then press Compare.";
+  }
+  resetCompareState(fromDashboard ? "Choose what to compare against your baseline." : "Press Compare to run this view.");
+  if (fromDashboard) showDashboardBaseline();
 }
 
 function formatChange(value) {
@@ -253,7 +311,7 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   setText(`${prefix}Total`, trusted ? fmt.format(data.summary.total) : "—");
   setText(`${prefix}Average`, trusted ? fmt.format(Math.round(data.summary.monthlyAverage)) : "—");
   setText(`${prefix}Peak`, data.summary.peakMonth ? `${data.summary.peakMonth}` : "-");
-  setText(`${prefix}Rows`, fmt.format(data.rows.length));
+  setText(`${prefix}Rows`, fmt.format(data.rowCount ?? data.rows.length));
   renderSideWarnings(prefix, data);
   const emptyText = data.dataStatus === "fetch_failed"
     ? "Could not fetch fresh data for this query."
@@ -335,6 +393,7 @@ async function refreshPendingCompare(runId, leftQueryText, rightQueryText, leftD
 
 async function runCompare(event, { throwOnError = false } = {}) {
   event.preventDefault();
+  if (fromDashboard && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
   const runId = ++activeCompareRun;
   ComparisonChart.clear();
   compareBtn.disabled = true;
@@ -354,7 +413,9 @@ async function runCompare(event, { throwOnError = false } = {}) {
     if (!left || !right) {
       throw new Error("Enter both queries before comparing.");
     }
-    const [leftData, rightData] = await Promise.all([fetchQuery(comparisonScopes.left ? {filters:comparisonScopes.left} : left), fetchQuery(comparisonScopes.right ? {filters:comparisonScopes.right} : right)]);
+    const getSide = (side, query) => comparisonSnapshots[side]
+      ?? fetchQuery(comparisonScopes[side] ? { filters: comparisonScopes[side] } : query);
+    const [leftData, rightData] = await Promise.all([getSide("left", left), getSide("right", right)]);
     if (activeCompareRun !== runId) return;
     renderSide("left", left, leftData);
     renderSide("right", right, rightData);
@@ -386,6 +447,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
     if (activeCompareRun !== runId) return;
     compareBtn.disabled = false;
     compareBtn.textContent = "Compare";
+    updateCompareReady();
   }
 }
 
@@ -401,17 +463,26 @@ swapQueriesBtn?.addEventListener("click", () => {
   const leftScope = comparisonScopes.left;
   comparisonScopes.left = comparisonScopes.right;
   comparisonScopes.right = leftScope;
+  [comparisonSnapshots.left, comparisonSnapshots.right] = [comparisonSnapshots.right, comparisonSnapshots.left];
   leftDirty = rightDirty = true;
   runCompare(new Event("submit"));
 });
-leftQuery.addEventListener("input", () => {
-  comparisonScopes.left = null;
-  leftDirty = true;
-});
-rightQuery.addEventListener("input", () => {
-  comparisonScopes.right = null;
-  rightDirty = true;
-});
+function onCompareInput(prefix) {
+  comparisonScopes[prefix] = comparisonSnapshots[prefix] = null;
+  if (prefix === "left") leftDirty = true;
+  else rightDirty = true;
+  if (!fromDashboard) return;
+  if (comparisonResults[prefix] || compareBtn.textContent === "Comparing...") {
+    activeCompareRun += 1;
+    compareBtn.textContent = "Compare";
+    resetCompareState("Press Compare to use the new selection.");
+    showDashboardBaseline();
+  } else {
+    updateCompareReady();
+  }
+}
+leftQuery.addEventListener("input", () => onCompareInput("left"));
+rightQuery.addEventListener("input", () => onCompareInput("right"));
 compareForm.addEventListener("submit", runCompare);
 
 if (appFrame && sidebarTrigger && featureSidebar) {
@@ -448,8 +519,15 @@ if (appFrame && sidebarTrigger && featureSidebar) {
   featureSidebar.addEventListener("focusout", closeSidebar);
 }
 
+if (fromDashboard) {
+  const handoff = readDashboardHandoff();
+  comparisonScopes.left = handoff?.scope ?? null;
+  comparisonSnapshots.left = handoff?.snapshot ?? null;
+  leftQuery.value = handoff ? VahanUI.describeScope(handoff.scope) : "";
+  rightQuery.value = "";
+}
 setMode("month");
-runCompare(new Event("submit"));
+if (!fromDashboard) runCompare(new Event("submit"));
 
 for (const prefix of ['left','right']) {
   const input = document.querySelector(`#${prefix}Query`);
@@ -459,7 +537,21 @@ for (const prefix of ['left','right']) {
   input.parentElement.before(wrapper);
   wrapper.append(input.parentElement,button);
   button.addEventListener('click', () => VahanUI.openFilters({
-    title:`Edit ${prefix} comparison scope`, filters:comparisonScopes[prefix] ?? comparisonResults[prefix]?.filters ?? {},
-    onApply:async (filters) => { comparisonScopes[prefix] = filters; input.value = VahanUI.describeScope(filters); await runCompare(new Event('submit'), {throwOnError:true}); },
+    title:`Edit ${prefix} comparison scope`,
+    filters:comparisonScopes[prefix] ?? comparisonResults[prefix]?.filters
+      ?? (fromDashboard && prefix === "right" && !rightQuery.value.trim() ? comparisonScopes.left : null) ?? {},
+    onApply:async (filters) => {
+      comparisonScopes[prefix] = filters;
+      comparisonSnapshots[prefix] = null;
+      input.value = VahanUI.describeScope(filters);
+      if (fromDashboard) {
+        activeCompareRun += 1;
+        compareBtn.textContent = "Compare";
+        resetCompareState("Filters are set. Press Compare when both sides are ready.");
+        showDashboardBaseline();
+      } else {
+        await runCompare(new Event("submit"), { throwOnError: true });
+      }
+    },
   }));
 }

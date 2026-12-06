@@ -28,3 +28,7 @@ The overview requests saved comparisons without starting any extra VAHAN fetches
 Benchmarks use completed months only, with matching saved evidence captured after each month's close in India time. Open or incomplete periods, missing fuel labels, incompatible data, and zero denominators leave the relevant comparison out. Optional lookups time out without blocking the normal answer.
 
 For a local UI-only demonstration, use the fixture query “Vehicle registrations in Noida in 2024”. The preview shows illustrative data, not live VAHAN figures.
+
+The **Prior year** toggle overlays a dotted line on the same registration chart using the matched saved months. The horizontal axis aligns months a year apart, and both lines use the same vertical scale. It stays off by default and does not fetch new data.
+
+**Compare this result** opens the existing Compare page with the exact dashboard filters and a supported result on the left. The right starts blank; no comparison query runs just by opening the page. In the local preview, try “Vehicle registrations in Noida in 2023” on the right.
