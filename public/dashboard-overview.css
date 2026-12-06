@@ -131,3 +131,11 @@
   .editorial-home .query-chat { --chat-offset: 10px; }
   .editorial-home .query-chat-launcher img { width: 46px; height: 60px; }
 }
+.overview-shell .answer-notes {
+  margin: 0 var(--summary-pad) 12px; padding: 8px 12px;
+  background: var(--warning-bg); color: var(--warning-text); border-radius: 7px;
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.overview-shell .answer-notes p { margin: 0; }
+.overview-shell .answer-notes summary { cursor: pointer; padding: 4px 0 0; }
+.overview-shell .answer-notes ul { margin: 4px 0 0; padding-inline-start: 20px; }

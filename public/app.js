@@ -565,6 +565,38 @@ function renderAnswerData(data) {
     .join("");
 }
 
+// These backend messages repeat what the answer state or storage detail already says.
+const duplicateAnswerMessages = [
+  /^Showing saved data now\. Missing or latest months/i,
+  /^Resolved .+ using the VAHAN RTO catalog\.$/i,
+  /^Fetching \d+ missing\/latest months? from the Public Dashboard\./i,
+  /^Public Dashboard refresh did not complete\./i,
+  /^Public Dashboard fetch failed for this query\./i,
+  /^Showing last known matching local data because the live fetch failed\./i,
+  /^Some requested months are missing from local data\./i,
+  /^This answer is missing one or more requested months from the local dataset\./i,
+  /^Saved rows are being shown because the VAHAN refresh failed\./i,
+  /^The saved total does not cover the full requested period\./i,
+  /^Fresh Public Dashboard data is displayed now and is being saved/i,
+];
+
+function renderAnswerNotes(items = []) {
+  const notes = [...new Set(items.filter(Boolean)
+    .filter((item) => !duplicateAnswerMessages.some((pattern) => pattern.test(item)))
+    .map((item) => item.replace(/ Counts come from VAHAN data\.$/i, "")))];
+  document.querySelector("#answerNotes").hidden = !notes.length;
+  setText("answerNote", notes[0] ?? "");
+  const more = document.querySelector("#answerMoreNotes");
+  more.hidden = notes.length < 2;
+  if (more.hidden) more.open = false;
+  const list = document.querySelector("#answerNoteList");
+  list.replaceChildren(...notes.slice(1).map((note) => {
+    const item = document.createElement("li");
+    item.textContent = note;
+    return item;
+  }));
+}
+
 function renderWarnings(items) {
   const uniqueItems = [...new Set((items ?? []).filter(Boolean))]
     .filter((item) => !/^Showing saved data now\. Missing or latest months/i.test(item))
@@ -676,18 +708,9 @@ function render(data, query, requestId) {
   peakCount.hidden = !showMetricNumbers || !data.summary.peakMonth || data.summary.peakMonthCount == null;
   peakCount.textContent = peakCount.hidden ? "" : fmt.format(data.summary.peakMonthCount);
 
-  // Keep distinct validation warnings but do not repeat the persistent answer state.
-  renderWarnings((data.warnings ?? []).filter((warning) => ![
-    /^Fetching \d+ missing\/latest months? from the Public Dashboard\./i,
-    /^Public Dashboard refresh did not complete\./i,
-    /^Public Dashboard fetch failed for this query\./i,
-    /^Showing last known matching local data because the live fetch failed\./i,
-    /^Some requested months are missing from local data\./i,
-    /^This answer is missing one or more requested months from the local dataset\./i,
-    /^Saved rows are being shown because the VAHAN refresh failed\./i,
-    /^The saved total does not cover the full requested period\./i,
-    /^Fresh Public Dashboard data is displayed now and is being saved/i,
-  ].some((pattern) => pattern.test(warning))));
+  // Result notes stay with these numbers, while transient action errors remain toasts.
+  renderWarnings([]);
+  renderAnswerNotes(data.warnings);
   renderAnswerData(data);
   renderFilters(data.filters);
   renderTrend(data.trend);

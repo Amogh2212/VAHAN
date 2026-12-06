@@ -97,7 +97,7 @@ try {
   gapped.rows = gapped.trend.map(({ month, count }) => ({ ...fixture.rows[0], month: Number(month.slice(-2)), fuel_type: "ALL", vehicle_count: count }));
   gapped.fuelBreakdown = [];
   gapped.summary = { total: 70, monthlyAverage: 70/3, peakMonth: "2024-04", peakMonthCount: 40 };
-  gapped.warnings = ["Some requested months are missing from local data.", "Confirm the repaired vehicle category."];
+  gapped.warnings = ["Some requested months are missing from local data.", "Confirm the repaired vehicle category.", "Some filters were inferred."];
   const sparse = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: "reduce" });
   sparse.on("pageerror", (error) => errors.push(error.message));
   await sparse.route("**/api/query", (route) => route.fulfill({ json: gapped }));
@@ -105,6 +105,11 @@ try {
   await sparse.getByText("Some requested months are missing.", { exact: true }).waitFor();
   assert.equal(await sparse.getByText("Some requested months are missing from local data.", { exact: true }).count(), 0);
   assert.equal(await sparse.getByText("Confirm the repaired vehicle category.", { exact: true }).isVisible(), true);
+  assert.equal(await sparse.locator(".warning-toast").count(), 0);
+  const extraNote = sparse.getByText("Some filters were inferred.", { exact: true });
+  assert.equal(await extraNote.isVisible(), false);
+  await sparse.getByText("More data notes", { exact: true }).click();
+  assert.equal(await extraNote.isVisible(), true);
   assert.equal(await sparse.locator("#trend .line-path").count(), 1, "Jan has a point but no line across missing February");
   assert.equal(await sparse.locator('.trend-month-hit[data-month="2024-01"]').count(), 1);
   assert.equal(await sparse.locator('.trend-month-hit[data-month="2024-02"]').count(), 0);
