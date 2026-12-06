@@ -1,6 +1,7 @@
 /* Shared-scale charts. Missing observations are deliberately never zero-filled. */
 window.ComparisonChart = (() => {
   const number = new Intl.NumberFormat('en-IN');
+  const compactNumber = new Intl.NumberFormat('en-IN',{notation:'compact',maximumFractionDigits:1});
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const escape = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   let saved = null;
@@ -15,7 +16,14 @@ window.ComparisonChart = (() => {
     const aligned = years.every(items => items.length === 1) && years[0][0] !== years[1][0];
     const maps = trends.map(items => new Map(items.map(item => [aligned ? item.month.slice(5) : item.month, item.count])));
     let keys;
-    if (aligned) keys = months.map((_,index) => String(index+1).padStart(2,'0'));
+    if (aligned) {
+      const selected = [...maps.flatMap(map => [...map.keys()]),
+        ...[left,right].flatMap(({filters}) => [filters?.from, filters?.to]
+          .filter(value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value ?? ''))
+          .map(value => value.slice(5)))].map(Number);
+      const start = Math.min(...selected), end = Math.max(...selected);
+      keys = selected.length ? Array.from({length:end-start+1},(_,i) => String(start+i).padStart(2,'0')) : [];
+    }
     else {
       keys = [...new Set(trends.flatMap(items => items.map(item => item.month)))].sort();
       if (keys.length) {
@@ -27,16 +35,33 @@ window.ComparisonChart = (() => {
     return {aligned,years,maps,keys};
   }
   function clear() { saved = null; }
+  function scopeLabel(data, fallback) {
+    const filters = data.filters ?? {};
+    const office = filters.rto && !/^all\b/i.test(filters.rto) ? filters.rto : "";
+    const geography = office || filters.state || "";
+    const vehicle = filters.selectedVehicleClasses?.length ? filters.selectedVehicleClasses
+      : filters.selectedVehicleCategories ?? [];
+    const fuel = filters.selectedFuelTypes ?? [];
+    return [geography, ...vehicle, ...fuel].filter(Boolean).join(" · ") || fallback;
+  }
+
+  function plotWidth(targetWidth, count) {
+    return targetWidth <= 620
+      ? Math.max(280, targetWidth, count * 29 + 56)
+      : Math.max(640, targetWidth, count * 54 + 90);
+  }
   function render(left, right, leftQuery, rightQuery) {
     saved = [left,right,leftQuery,rightQuery];
     const target = document.querySelector('#doubleBarChart');
     const {aligned,years,maps,keys} = model(left,right);
     if (!keys.length) { target.innerHTML = '<p class="compare-empty">No monthly comparison data is available for these queries.</p>'; return; }
-    const labels = [leftQuery || 'Left query',rightQuery || 'Right query'];
+    const labels = [scopeLabel(left,leftQuery || 'Baseline'),scopeLabel(right,rightQuery || 'Comparison')];
     const max = Math.max(1,...maps.flatMap(map => [...map.values()]));
     const ceiling = Math.ceil(max / 4 / (10 ** Math.floor(Math.log10(max/4)))) * (10 ** Math.floor(Math.log10(max/4))) * 4;
-    const width = Math.max(760,target.clientWidth,keys.length * 54 + 90), height = 260;
-    const x0 = 70, y0 = 26, bottom = 218, step = (width-x0-20)/keys.length;
+    const narrow = target.clientWidth <= 620;
+    const width = plotWidth(target.clientWidth, keys.length), height = 260;
+    const x0 = narrow ? 42 : 70, endPadding = narrow ? 12 : 20, y0 = 26, bottom = 218;
+    const step = (width-x0-endPadding)/keys.length;
     const x = i => x0+step*(i+.5), y = value => bottom-value/ceiling*(bottom-y0);
     const monthLabel = key => aligned ? months[Number(key)-1] : `${months[Number(key.slice(5))-1]} ${key.slice(0,4)}`;
     const valueText = value => value === undefined ? 'Unavailable' : number.format(value);
@@ -48,7 +73,7 @@ window.ComparisonChart = (() => {
     });
     let svg = Array.from({length:5},(_,i) => {
       const value=ceiling*i/4, pos=y(value);
-      return `<line class="comparison-grid" x1="${x0}" x2="${width-20}" y1="${pos}" y2="${pos}"/><text class="comparison-axis" x="${x0-10}" y="${pos+4}" text-anchor="end">${number.format(value)}</text>`;
+      return `<line class="comparison-grid" x1="${x0}" x2="${width-endPadding}" y1="${pos}" y2="${pos}"/><text class="comparison-axis" x="${x0-10}" y="${pos+4}" text-anchor="end">${narrow ? compactNumber.format(value) : number.format(value)}</text>`;
     }).join('');
     if (mode === 'line') maps.forEach((map,side) => {
       let segment=[];
@@ -63,14 +88,30 @@ window.ComparisonChart = (() => {
         if(mode === 'bar') { const barWidth=Math.min(17,step*.28); svg+=`<rect class="comparison-mark ${color}" x="${x(i)+(side?2:-barWidth-2)}" y="${y(value)}" width="${barWidth}" height="${Math.max(value===0?1:0,bottom-y(value))}" rx="2"/>`; }
         else svg+=`<circle class="comparison-mark ${color}" cx="${x(i)}" cy="${y(value)}" r="4"/>`;
       });
-      svg+=`<text class="comparison-axis" x="${x(i)}" y="${bottom+25}" text-anchor="middle">${escape(row.label)}</text></g>`;
+      if (!narrow || aligned || rows.length <= 4 || i % 2 === 0) {
+        const shortLabel = narrow && !aligned && rows.length > 4
+          ? row.label.replace(/ (\d{2})(\d{2})$/, " ’$2") : row.label;
+        svg+=`<text class="comparison-axis" x="${x(i)}" y="${bottom+25}" text-anchor="middle">${escape(shortLabel)}</text>`;
+      }
+      svg+="</g>";
     });
-    target.innerHTML = `<div class="comparison-legend"><span><i class="legend-swatch left"></i><strong>A${aligned?` · ${years[0][0]}`:''}</strong> ${escape(labels[0])}</span><span><i class="legend-swatch right"></i><strong>B${aligned?` · ${years[1][0]}`:''}</strong> ${escape(labels[1])}</span></div><p class="comparison-note">${aligned?'Calendar months aligned across years.':'Months shown on their actual dates.'} Missing observations are gaps. Partial months remain subject to each query’s source warnings.</p><div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Hover, focus or tap a month to compare its values.</p><details class="comparison-data"><summary>View monthly values and differences</summary><div class="comparison-table-scroll"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${valueText(row.a)}</td><td>${valueText(row.b)}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
+    const incomplete = [left,right].some(data => !available(data) || ['partial','refreshing','stale'].includes(data.dataStatus));
+    const axisNote = aligned ? 'Calendar months aligned across years.' : '';
+    const coverageNote = incomplete ? 'Gaps mean no verified reading.' : '';
+    const chartNote = [axisNote,coverageNote].filter(Boolean).join(' ');
+    target.innerHTML = `<div class="comparison-legend"><span><i class="legend-swatch left"></i><strong>A${aligned?` · ${years[0][0]}`:''}</strong> ${escape(labels[0])}</span><span><i class="legend-swatch right"></i><strong>B${aligned?` · ${years[1][0]}`:''}</strong> ${escape(labels[1])}</span></div>${chartNote ? `<p class="comparison-note">${chartNote}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${valueText(row.a)}</td><td>${valueText(row.b)}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
     const detail=target.querySelector('.comparison-detail');
-    target.querySelectorAll('.comparison-month').forEach(item => {
+    const monthControls = [...target.querySelectorAll('.comparison-month')];
+    monthControls.forEach((item,index) => {
       const show=()=> {detail.textContent=item.dataset.detail;};
       ['mouseenter','focus','click'].forEach(event=>item.addEventListener(event,show));
-      item.addEventListener('keydown',event=> {if(['Enter',' '].includes(event.key)){event.preventDefault();show();}});
+      item.addEventListener('keydown',event=> {
+        if(['Enter',' '].includes(event.key)){ event.preventDefault(); show(); return; }
+        const next = { ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:monthControls.length-1 }[event.key];
+        if(next === undefined) return;
+        event.preventDefault();
+        monthControls[Math.min(monthControls.length-1,Math.max(0,next))]?.focus();
+      });
     });
   }
   function setMode(next) {

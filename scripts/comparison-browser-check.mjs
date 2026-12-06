@@ -45,7 +45,7 @@ const server=http.createServer(async(req,res)=>{
 await fs.mkdir(out,{recursive:true});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base=`http://127.0.0.1:${server.address().port}`;
-const browser=await chromium.launch({headless:true,...(process.env.COMPARISON_BROWSER_CHANNEL?{channel:process.env.COMPARISON_BROWSER_CHANNEL}:{})});
+const browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM,...(process.env.COMPARISON_BROWSER_CHANNEL?{channel:process.env.COMPARISON_BROWSER_CHANNEL}:{})});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 page.on('pageerror',error=>errors.push(error.message));
 await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
@@ -60,8 +60,9 @@ try{
     assert.equal(await page.locator('#doubleBarChart svg').count(),1);
     assert.ok(await page.locator('#doubleBarChart svg text').allTextContents().then(texts=>texts.some(text=>/Jan/.test(text))));
     assert.match(await page.locator('.comparison-note').innerText(),/Calendar months aligned across years/);
-    assert.equal(await page.locator('.comparison-month').count(),12);
+    assert.equal(await page.locator('.comparison-month').count(),4,"Unrequested months should not appear");
     await page.locator('.comparison-month').nth(1).focus();await page.keyboard.press('Enter');assert.match(await page.locator('.comparison-detail').innerText(),/A: 100 · B: 200 · Difference \(B − A\): \+100/);
+    await page.keyboard.press('ArrowRight');assert.match(await page.locator('.comparison-detail').innerText(),/A: 200 · B: 400/);
   });
   await check('Line toggle is keyboard operable, retained and does not issue requests',async()=>{
     const count=requests.length;await page.locator('#lineChartMode').focus();await page.keyboard.press('Enter');assert.equal(await page.locator('#lineChartMode').getAttribute('aria-pressed'),'true');assert.equal(requests.length,count);
@@ -76,7 +77,7 @@ try{
     await compare('missing 2025','right 2026');assert.match(await page.locator('#leftTotal').innerText(),/—/);assert.match(await page.locator('#deltaSummary').innerText(),/available|unavailable/i);
   });
   await check('Missing middle month breaks line; partial scope is labelled',async()=>{
-    await compare('gap 2025','right 2026');assert.equal((await page.locator('#leftStatus').innerText()).toLowerCase(),'partial');assert.match(await page.locator('#chartPanel').innerText(),/partial|missing|unavailable/i);assert.equal(await page.locator('polyline.left').count(),1);assert.equal(await page.locator('circle.left').count(),3);await page.locator('.comparison-month').nth(1).focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: Unavailable/);
+    await compare('gap 2025','right 2026');assert.equal((await page.locator('#leftStatus').innerText()).toLowerCase(),'partial');assert.match(await page.locator('#chartPanel').innerText(),/gaps|partial|missing|unavailable/i);assert.equal(await page.locator('polyline.left').count(),1);assert.equal(await page.locator('circle.left').count(),3);await page.locator('.comparison-month').nth(1).focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: Unavailable/);
   });
   await check('Date models retain same-year dates, multiple years, gaps and invalid values',async()=>{
     const model=await page.evaluate(()=>{
@@ -93,20 +94,35 @@ try{
       ComparisonChart.setMode('line');ComparisonChart.render(data,{...data,trend:[{month:'2025-01',count:5}]},'A single','B single');
     });assert.equal(await page.locator('.comparison-mark').count(),2);assert.equal(await page.locator('.comparison-series').count(),0);assert.doesNotMatch(await page.locator('#doubleBarChart').innerHTML(),/NaN|Infinity/);await page.locator('.comparison-month').focus();assert.match(await page.locator('.comparison-detail').innerText(),/A: 0 · B: 5/);
   });
-  await check('HTTP errors are escaped and Compare recovers',async()=>{
-    await compare('error 2025','right 2026');assert.match(await page.locator('#deltaSummary').innerText(),/Fixture source failed <unsafe>/);assert.equal(await page.locator('unsafe').count(),0);await page.locator('#barChartMode').click();assert.equal(await page.locator('#doubleBarChart svg').count(),0);await page.locator('#lineChartMode').click();await compare('left 2025','right 2026');assert.equal(await page.locator('#leftTotal').innerText(),'600');
+  await check('A failed query preserves the other result and keeps error wording in source details',async()=>{
+    await compare('error 2025','right 2026');
+    assert.match(await page.locator('#deltaSummary').innerText(),/unavailable/i);
+    assert.equal(await page.locator('#rightTotal').innerText(),'1,200');
+    assert.equal(await page.locator('#chartPanel').isVisible(),true);
+    assert.equal(await page.locator('#compareEvidence').getAttribute('open'),null);
+    await page.getByText('Source & coverage',{exact:true}).click();
+    assert.match(await page.locator('#leftWarnings').innerText(),/Fixture source failed <unsafe>/);
+    assert.equal(await page.locator('unsafe').count(),0);
+    await compare('left 2025','right 2026');assert.equal(await page.locator('#leftTotal').innerText(),'600');
   });
   await check('Modes preserve edited queries and unlock abandoned loading runs',async()=>{
-    await page.locator('#leftQuery').fill('slow left 2025');await page.locator('#compareBtn').click();await page.locator('#barChartMode').click();assert.equal(await page.locator('#doubleBarChart svg').count(),0);await page.locator('#locationMode').click();assert.equal(await page.locator('#locationMode').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#leftQuery').inputValue(),'slow left 2025');assert.equal(await page.locator('#compareBtn').isEnabled(),true);await delay(750);assert.match(await page.locator('#leftTotal').innerText(),/-|—/);await page.locator('#monthMode').click();
+    await page.locator('#leftQuery').fill('slow left 2025');await page.locator('#compareBtn').click();
+    assert.equal(await page.locator('#chartPanel').isVisible(),false);
+    assert.equal(await page.locator('#doubleBarChart svg').count(),0);
+    await page.locator('#locationMode').click();assert.equal(await page.locator('#locationMode').getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#leftQuery').inputValue(),'slow left 2025');
+    assert.equal(await page.locator('#compareBtn').isEnabled(),true);
+    await delay(750);assert.equal(await page.locator('#compareQuickTotals').isVisible(),false);
+    assert.match(await page.locator('#leftTotal').textContent(),/-|—/);await page.locator('#monthMode').click();
   });
   await check('Successful refresh retains cached values then atomically replaces',async()=>{
     await compare('pending left 2025','right 2026');assert.equal(await page.locator('#leftTotal').innerText(),'600');await page.waitForFunction(()=>document.querySelector('#leftTotal').textContent==='999');assert.notEqual(await page.locator('#leftStatus').innerText(),'Refreshing');
   });
   await check('Refresh failure preserves values and labels stale evidence',async()=>{
-    await compare('pending failure 2025','right 2026');await page.waitForFunction(()=>document.querySelector('#leftStatus').textContent==='Stale',null,{timeout:8000});assert.equal(await page.locator('#leftTotal').innerText(),'600');assert.match(await page.locator('#leftWarnings').innerText(),/fail|saved/i);
+    await compare('pending failure 2025','right 2026');await page.waitForFunction(()=>document.querySelector('#leftStatus').textContent==='Stale',null,{timeout:8000});assert.equal(await page.locator('#leftTotal').innerText(),'600');assert.match(await page.locator('#leftWarnings').textContent(),/fail|saved/i);
   });
   await check('Old refresh cannot overwrite a new submitted comparison',async()=>{
-    await compare('pending left 2025','right 2026');await compare('zero 2025','right 2026');await delay(3100);assert.equal(await page.locator('#leftTotal').innerText(),'0');assert.equal(await page.locator('#leftQueryLabel').innerText(),'zero 2025');
+    await compare('pending left 2025','right 2026');await compare('zero 2025','right 2026');await delay(3100);assert.equal(await page.locator('#leftTotal').innerText(),'0');assert.equal(await page.locator('#leftQueryLabel').textContent(),'zero 2025');
   });
   await check('Filter editor cancel makes no request; apply sends structured scope',async()=>{
     await compare('left 2025','right 2026');let count=requests.length;await page.getByRole('button',{name:'Edit left filters',exact:true}).click();await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(requests.length,count);
@@ -127,7 +143,7 @@ try{
         const plot=document.querySelector('.comparison-plot'),target=document.querySelector('#doubleBarChart');
         return {height:Number.parseFloat(getComputedStyle(plot).height),viewBoxWidth:plot.viewBox.baseVal.width,viewBoxHeight:plot.viewBox.baseVal.height,targetWidth:target.clientWidth,buttonHeight:Number.parseFloat(getComputedStyle(document.querySelector('#barChartMode')).height),panelHeight:document.querySelector('#chartPanel').offsetHeight};
       });
-      const size=await measure();assert.ok(Math.abs(size.height-260)<.1,`Plot height at ${width}: ${size.height}`);assert.equal(size.viewBoxHeight,260);assert.equal(size.viewBoxWidth,Math.max(760,size.targetWidth,12*54+90));assert.ok(size.buttonHeight >= (width<=600?43.9:35.9));
+      const size=await measure();assert.ok(Math.abs(size.height-260)<.1,`Plot height at ${width}: ${size.height}`);assert.equal(size.viewBoxHeight,260);assert.equal(size.viewBoxWidth,size.targetWidth<=620?Math.max(280,size.targetWidth,4*29+56):Math.max(640,size.targetWidth,4*54+90));assert.ok(size.buttonHeight >= (width<=600?43.9:35.9));
       await delay(150);assert.deepEqual(await measure(),size,`Stable ResizeObserver layout at ${width}`);
     }
   });

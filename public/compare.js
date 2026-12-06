@@ -1,6 +1,7 @@
 const comparisonScopes = {left:null, right:null};
 const comparisonResults = {left:null, right:null};
 const comparisonSnapshots = {left:null, right:null};
+const comparisonEvidence = {left:null, right:null};
 const fromDashboard = new URLSearchParams(location.search).get("from") === "dashboard";
 const dashboardHandoffKey = "vahan:compare-from-dashboard:v1";
 const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
@@ -20,6 +21,10 @@ const compareInsight = document.querySelector("#compareInsight");
 const leftResultMeta = document.querySelector("#leftResultMeta");
 const rightResultMeta = document.querySelector("#rightResultMeta");
 const verticalBarChart = document.querySelector("#verticalBarChart");
+const chartPanel = document.querySelector("#chartPanel");
+const evidencePanel = document.querySelector("#compareEvidence");
+const sideDetails = document.querySelector("#compareSideDetails");
+const quickTotals = document.querySelector("#compareQuickTotals");
 const doubleBarChart = document.querySelector("#doubleBarChart");
 const appFrame = document.querySelector(".app-frame");
 const sidebarTrigger = document.querySelector("#sidebarTrigger");
@@ -27,14 +32,12 @@ const featureSidebar = document.querySelector("#featureSidebar");
 
 const modeConfig = {
   month: {
-    help: "Use the same state or RTO in both queries and change only the month or date range.",
-    hint: "Example: compare Maharashtra fork lift diesel registrations for Jan 2024 and Feb 2024.",
+    help: "Same place, different periods.",
     left: "Light Motor Vehicle registrations in Maharashtra in Jan 2026",
     right: "light motor vehicle registrations in Maharashtra in Feb 2026",
   },
   location: {
-    help: "Use two different states or RTOs for the same month, so the location difference is obvious.",
-    hint: "Example: compare e-rickshaw registrations in Delhi and Haryana for Jan 2025.",
+    help: "Same period, different places.",
     left: "e-rickshaw registrations in Delhi from Jan 2025 to Jan 2025",
     right: "e-rickshaw registrations in Haryana from Jan 2025 to Jan 2025",
   },
@@ -105,7 +108,8 @@ function resetSide(prefix, query, status = "Waiting") {
   }
   setText(`${prefix}QueryLabel`, query || `${prefix === "left" ? "Left" : "Right"} query`);
   setText(`${prefix}ResultMeta`, "");
-  setText(`${prefix}Total`, "-");
+  setText(`${prefix}Total`, "—");
+  document.querySelector(`#${prefix}QuickTotal`).hidden = true;
   setText(`${prefix}Average`, "-");
   setText(`${prefix}Peak`, "-");
   setText(`${prefix}Rows`, "-");
@@ -114,17 +118,21 @@ function resetSide(prefix, query, status = "Waiting") {
     warningsEl.hidden = true;
     warningsEl.innerHTML = "";
   }
-  renderBars(`#${prefix}Trend`, [], "Run this query to see its monthly trend.");
-  renderFuel(`#${prefix}Fuel`, [], "Run this query to see its fuel breakdown.");
+  comparisonEvidence[prefix] = null;
+  document.querySelector(`#${prefix}Evidence`).hidden = true;
+  document.querySelector(`#${prefix}Trend`).replaceChildren();
+  document.querySelector(`#${prefix}Fuel`).replaceChildren();
 }
 
-function resetCompareState(message = "Run two queries to see the difference in totals, average, and peak month.") {
+function resetCompareState(message = "Run both queries to compare totals.") {
   ComparisonChart.clear();
   comparisonResults.left = comparisonResults.right = null;
   deltaSummary.textContent = message;
-  if (compareInsight) compareInsight.textContent = "Your comparison insight will appear here after both queries load.";
-  verticalBarChart.innerHTML = '<p class="compare-empty">Run two queries to compare monthly totals as vertical bars.</p>';
-  doubleBarChart.innerHTML = '<p class="compare-empty">Run two queries to compare monthly totals side by side.</p>';
+  compareInsight.hidden = true;
+  chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = true;
+  evidencePanel.open = sideDetails.open = false;
+  verticalBarChart.replaceChildren();
+  doubleBarChart.replaceChildren();
   resetSide("left", leftQuery.value.trim());
   resetSide("right", rightQuery.value.trim());
 }
@@ -144,16 +152,6 @@ function extractBracketMeta(query) {
   return ` [${location.trim()} | ${from.trim()} - ${to.trim()}]`;
 }
 
-function extractQueryLocation(query) {
-  const match = query.match(/in\s+(.+?)\s+from\s+.+?\s+to\s+.+/i);
-  return match ? match[1].trim() : "";
-}
-
-function queryLabel(baseLabel, query) {
-  const location = extractQueryLocation(query);
-  return location ? `${baseLabel} (${location})` : baseLabel;
-}
-
 function setMode(nextMode) {
   if (!fromDashboard) comparisonScopes.left = comparisonScopes.right = null;
   activeCompareRun += 1;
@@ -165,7 +163,7 @@ function setMode(nextMode) {
   monthModeBtn.setAttribute("aria-pressed", String(nextMode === "month"));
   locationModeBtn.setAttribute("aria-pressed", String(nextMode === "location"));
   modeHelp.textContent = modeConfig[nextMode].help;
-  compareHint.textContent = modeConfig[nextMode].hint;
+  compareHint.hidden = true;
   leftQuery.placeholder = modeConfig[nextMode].left;
   rightQuery.placeholder = modeConfig[nextMode].right;
   if (!fromDashboard) {
@@ -174,7 +172,8 @@ function setMode(nextMode) {
   } else {
     leftQuery.placeholder = "Choose baseline filters";
     rightQuery.placeholder = "Choose filters or enter a query";
-    compareHint.textContent = "Use Edit right filters to choose a period or location, then press Compare.";
+    compareHint.hidden = false;
+    compareHint.textContent = "Choose filters for B or enter a query.";
   }
   resetCompareState(fromDashboard ? "Choose what to compare against your baseline." : "Press Compare to run this view.");
   if (fromDashboard) showDashboardBaseline();
@@ -290,12 +289,29 @@ function renderFuel(target, items, emptyText) {
 }
 
 function renderDoubleBars(leftData, rightData, leftQueryText = "", rightQueryText = "") {
-  const labels = [queryLabel("Left query", leftQueryText), queryLabel("Right query", rightQueryText)];
-  verticalBarChart.innerHTML = `<div class="scope-total-comparison" aria-label="Total registrations by scope">${[leftData,rightData].map((data,index) => {
-    const available = !['missing','fetch_failed'].includes(data.dataStatus) && !(data.dataStatus === 'refreshing' && !data.rows?.length);
-    return `<div><span>${index ? 'B' : 'A'} · ${escapeHtml(labels[index])}</span><strong>${available ? fmt.format(data.summary.total) : '—'}</strong></div>`;
-  }).join('')}</div>`;
-  ComparisonChart.render(leftData, rightData, leftQueryText, rightQueryText);
+  chartPanel.hidden = !(leftData.trend?.length || rightData.trend?.length);
+  if (!chartPanel.hidden) ComparisonChart.render(leftData, rightData, leftQueryText, rightQueryText);
+}
+
+function renderEvidence(prefix, data, status) {
+  evidencePanel.hidden = false;
+  document.querySelector(`#${prefix}Evidence`).hidden = false;
+  const refreshedAt = Date.parse(data.freshness?.lastFetchedAt);
+  const time = Number.isFinite(refreshedAt)
+    ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(refreshedAt)
+    : null;
+  comparisonEvidence[prefix] = { status, source: data.freshness?.source, time };
+  const { left, right } = comparisonEvidence;
+  const sharedSource = left?.source && left.source === right?.source ? left.source : "";
+  const shared = document.querySelector("#compareSharedSource");
+  shared.hidden = !sharedSource;
+  shared.textContent = sharedSource;
+  for (const side of ["left", "right"]) {
+    const entry = comparisonEvidence[side];
+    if (!entry) continue;
+    setText(`${side}Source`, [entry.status, !sharedSource && entry.source, entry.time && `Fetched ${entry.time}`].filter(Boolean).join(" · "));
+  }
+  renderSideWarnings(prefix, data);
 }
 
 function renderSide(prefix, query, data, status = statusLabel(data)) {
@@ -304,15 +320,19 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   if (statusEl) {
     statusEl.textContent = status;
     statusEl.className = `status-pill ${statusClass(data)}`;
+    statusEl.hidden = status === "Loaded" || status === "Live";
   }
   setText(`${prefix}QueryLabel`, query);
   setText(`${prefix}ResultMeta`, extractBracketMeta(query));
-  const trusted = !["missing","fetch_failed"].includes(data.dataStatus) && !(data.dataStatus === "refreshing" && !data.rows.length);
+  const trusted = !["missing","fetch_failed"].includes(data.dataStatus) && !(data.dataStatus === "refreshing" && !data.rows?.length);
   setText(`${prefix}Total`, trusted ? fmt.format(data.summary.total) : "—");
+  quickTotals.hidden = false;
+  document.querySelector(`#${prefix}QuickTotal`).hidden = false;
   setText(`${prefix}Average`, trusted ? fmt.format(Math.round(data.summary.monthlyAverage)) : "—");
   setText(`${prefix}Peak`, data.summary.peakMonth ? `${data.summary.peakMonth}` : "-");
-  setText(`${prefix}Rows`, fmt.format(data.rowCount ?? data.rows.length));
-  renderSideWarnings(prefix, data);
+  setText(`${prefix}Rows`, fmt.format(data.rowCount ?? data.rows?.length ?? 0));
+  renderEvidence(prefix, data, status);
+  sideDetails.hidden = false;
   const emptyText = data.dataStatus === "fetch_failed"
     ? "Could not fetch fresh data for this query."
     : "No monthly trend for this query.";
@@ -354,24 +374,24 @@ function computeDelta(left, right) {
 }
 
 function renderDelta(leftData, rightData) {
-  if ([leftData,rightData].some((data) => ['missing','fetch_failed'].includes(data.dataStatus) || (data.dataStatus === 'refreshing' && !data.rows?.length))) {
-    deltaSummary.textContent = 'A comparison needs available data for both scopes. Review the source status above.';
-    if (compareInsight) compareInsight.textContent = "Resolve the unavailable scope before interpreting the difference.";
+  const sides = [leftData, rightData];
+  const unavailable = (data) => ["missing", "fetch_failed"].includes(data.dataStatus)
+    || (data.dataStatus === "refreshing" && !data.rows?.length);
+  compareInsight.hidden = true;
+  if (sides.some(unavailable)) {
+    deltaSummary.textContent = "Difference unavailable until both results have data.";
     return;
   }
   const { diff, pct } = computeDelta(leftData, rightData);
-  const direction = diff > 0 ? "higher" : diff < 0 ? "lower" : "the same as";
-  const magnitude = Math.abs(diff);
+  const provisional = sides.some((data) => ["partial", "stale", "refreshing"].includes(data.dataStatus) || data.liveRefresh?.status === "pending");
   deltaSummary.innerHTML = `
-    <div class="compare-verdict"><strong>B is ${direction}${diff === 0 ? "" : " than"} A</strong><span>${formatChange(diff)} registrations · ${formatPct(pct)}</span></div>
-    <div class="compare-delta-details"><span><strong>A:</strong> ${fmt.format(leftData.summary.total)}</span><span><strong>B:</strong> ${fmt.format(rightData.summary.total)}</span></div>
-  `;
-  if (compareInsight) {
-    const peakA = leftData.summary.peakMonth ? `A peaks in ${leftData.summary.peakMonth}` : "A has no peak month";
-    const peakB = rightData.summary.peakMonth ? `B peaks in ${rightData.summary.peakMonth}` : "B has no peak month";
-    compareInsight.textContent = magnitude === 0
-      ? `Both scopes return the same total. ${peakA}; ${peakB}.`
-      : `${magnitude.toLocaleString("en-IN")} registrations separate the scopes. ${peakA}; ${peakB}. Explore the chart or monthly values below to see where it comes from.`;
+    <div class="compare-verdict">
+      <strong>${provisional ? "Difference in available data" : diff ? `${formatChange(diff)} registrations` : "Same total"}</strong>
+      <span>${provisional ? formatChange(diff) : pct === null ? "Percentage unavailable (A is zero)" : `${formatPct(pct)} vs A`}</span>
+    </div>`;
+  if (provisional) {
+    compareInsight.hidden = false;
+    compareInsight.textContent = "A result is incomplete or updating. Check Source & coverage before using this difference.";
   }
 }
 
@@ -391,6 +411,16 @@ async function refreshPendingCompare(runId, leftQueryText, rightQueryText, leftD
   renderDelta(leftFinal,rightFinal);
 }
 
+function unavailableSide(message) {
+  return {
+    dataStatus: "fetch_failed",
+    warnings: [message],
+    scraper: { failedRuns: [] },
+    summary: { total: 0, monthlyAverage: 0 },
+    rows: [], trend: [], fuelBreakdown: [],
+  };
+}
+
 async function runCompare(event, { throwOnError = false } = {}) {
   event.preventDefault();
   if (fromDashboard && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
@@ -398,9 +428,11 @@ async function runCompare(event, { throwOnError = false } = {}) {
   ComparisonChart.clear();
   compareBtn.disabled = true;
   compareBtn.textContent = "Comparing...";
-  deltaSummary.textContent = "Loading both queries...";
-  verticalBarChart.innerHTML = '<p class="compare-empty">Building vertical comparison chart...</p>';
-  doubleBarChart.innerHTML = '<p class="compare-empty">Building comparison chart...</p>';
+  deltaSummary.textContent = "Comparing registrations…";
+  compareInsight.hidden = true;
+  chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = true;
+  verticalBarChart.replaceChildren();
+  doubleBarChart.replaceChildren();
 
   const left = leftQuery.value.trim();
   const right = rightQuery.value.trim();
@@ -415,8 +447,10 @@ async function runCompare(event, { throwOnError = false } = {}) {
     }
     const getSide = (side, query) => comparisonSnapshots[side]
       ?? fetchQuery(comparisonScopes[side] ? { filters: comparisonScopes[side] } : query);
-    const [leftData, rightData] = await Promise.all([getSide("left", left), getSide("right", right)]);
+    const outcomes = await Promise.allSettled([getSide("left", left), getSide("right", right)]);
     if (activeCompareRun !== runId) return;
+    const [leftData, rightData] = outcomes.map((entry) => entry.status === "fulfilled"
+      ? entry.value : unavailableSide(entry.reason?.message ?? "The query could not be loaded."));
     renderSide("left", left, leftData);
     renderSide("right", right, rightData);
     renderDoubleBars(leftData, rightData, left, right);
@@ -428,20 +462,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
   } catch (error) {
     if (activeCompareRun !== runId) return;
     deltaSummary.textContent = error.message;
-    const message = escapeHtml(error.message);
-    verticalBarChart.innerHTML = `<p class="compare-empty">${message}</p>`;
-    doubleBarChart.innerHTML = `<p class="compare-empty">${message}</p>`;
-    const fallbackData = {
-      dataStatus: "fetch_failed",
-      warnings: [error.message],
-      scraper: { failedRuns: [] },
-      summary: { total: 0, monthlyAverage: 0 },
-      rows: [],
-      trend: [],
-      fuelBreakdown: [],
-    };
-    renderSide("left", left || "Left query", fallbackData, "Error");
-    renderSide("right", right || "Right query", fallbackData, "Error");
+    chartPanel.hidden = true;
     if (throwOnError) throw error;
   } finally {
     if (activeCompareRun !== runId) return;

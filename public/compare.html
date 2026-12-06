@@ -9,7 +9,8 @@
     <link rel="stylesheet" href="/styles.css" />
 
   <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v1" />
+    <link rel="stylesheet" href="/compare-workspace.css" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -20,19 +21,17 @@
         <div class="compare-intro">
           <div class="hero-title-row compare-title-row">
             <div>
-              <p class="eyebrow">VAHAN Compare View</p>
-              <h1>Compare two data slices</h1>
+              <h1>Compare registrations</h1>
               <p class="compare-empty" id="modeHelp">
-                Compare the same place across two months, or two places in the same month.
+                Same place, different periods.
               </p>
             </div>
           </div>
         </div>
         <div class="compare-actions">
-          <a class="back-link" href="/">Back to dashboard</a>
           <div class="mode-toggle" role="group" aria-label="Compare mode">
-            <button type="button" id="monthMode" class="active" aria-pressed="true">Month vs month</button>
-            <button type="button" id="locationMode" aria-pressed="false">Location vs location</button>
+            <button type="button" id="monthMode" class="active" aria-pressed="true">By period</button>
+            <button type="button" id="locationMode" aria-pressed="false">By location</button>
           </div>
         </div>
       </section>
@@ -61,23 +60,49 @@
           </div>
           <div class="compare-actions">
             <button type="submit" id="compareBtn">Compare</button>
-            <button type="button" class="button-secondary" id="swapQueries">Swap A and B</button>
-            <p class="compare-empty" id="compareHint">Use two natural-language queries and compare the returned totals.</p>
+            <button type="button" class="button-secondary" id="swapQueries" aria-label="Swap A and B">Swap</button>
+            <p class="compare-empty" id="compareHint" hidden></p>
           </div>
         </form>
       </section>
 
       <section class="panel compare-panel" id="summaryPanel">
         <div class="panel-head">
-          <h2>Comparison Summary</h2>
+          <h2>Difference</h2>
         </div>
-        <div class="compare-delta" id="deltaSummary">
-          Run two queries to see the difference in totals, average, and peak month.
+        <div class="compare-delta" id="deltaSummary" role="status" aria-atomic="true">
+          Run both queries to compare totals.
         </div>
-        <p class="compare-insight" id="compareInsight">Your comparison insight will appear here after both queries load.</p>
+        <div class="compare-quick-totals" id="compareQuickTotals" hidden aria-label="Registration totals">
+          <div class="compare-quick-total" id="leftQuickTotal" hidden>
+            <span class="compare-scope-key left">A · Baseline</span>
+            <strong id="leftTotal">—</strong><span class="status-pill" id="leftStatus" hidden></span>
+          </div>
+          <div class="compare-quick-total" id="rightQuickTotal" hidden>
+            <span class="compare-scope-key right">B · Comparison</span>
+            <strong id="rightTotal">—</strong><span class="status-pill" id="rightStatus" hidden></span>
+          </div>
+        </div>
+        <p class="compare-insight" id="compareInsight" hidden></p>
+        <details class="compare-evidence" id="compareEvidence" hidden>
+          <summary>Source &amp; coverage</summary>
+          <p id="compareSharedSource" class="compare-shared-source" hidden></p>
+          <div class="compare-evidence-grid">
+            <section id="leftEvidence" hidden>
+              <h3>A · Baseline</h3>
+              <p id="leftSource"></p>
+              <div class="compare-warnings" id="leftWarnings" hidden></div>
+            </section>
+            <section id="rightEvidence" hidden>
+              <h3>B · Comparison</h3>
+              <p id="rightSource"></p>
+              <div class="compare-warnings" id="rightWarnings" hidden></div>
+            </section>
+          </div>
+        </details>
       </section>
 
-      <section class="panel compare-panel" id="chartPanel">
+      <section class="panel compare-panel" id="chartPanel" hidden>
         <div class="panel-head">
           <h2>Monthly comparison</h2>
           <div class="comparison-chart-toggle" role="group" aria-label="Comparison chart type">
@@ -86,23 +111,22 @@
           </div>
         </div>
         <div class="vertical-bar-chart" id="verticalBarChart">
-          <p class="compare-empty">Run two queries to compare monthly totals as vertical bars.</p>
+
         </div>
         <div class="double-bar-chart" id="doubleBarChart">
-          <p class="compare-empty">Run two queries to compare monthly totals side by side.</p>
+
         </div>
       </section>
 
-      <section class="compare-grid">
+      <details class="compare-side-details" id="compareSideDetails" hidden>
+        <summary>Breakdowns by query</summary>
+        <div class="compare-grid">
         <article class="panel compare-panel" id="leftPanel">
           <div class="panel-head">
-            <h2>Left result <span id="leftResultMeta"></span></h2>
-            <span class="status-pill" id="leftStatus">Waiting</span>
+            <h2>A · Baseline <span id="leftResultMeta"></span></h2>
           </div>
           <p class="compare-empty" id="leftQueryLabel">No query run yet.</p>
-          <div class="compare-warnings" id="leftWarnings" hidden></div>
           <div class="result-meta">
-            <div class="metric"><span>Total</span><strong id="leftTotal">-</strong></div>
             <div class="metric"><span>Average</span><strong id="leftAverage">-</strong></div>
             <div class="metric"><span>Peak month</span><strong id="leftPeak">-</strong></div>
             <div class="metric"><span>Rows</span><strong id="leftRows">-</strong></div>
@@ -121,13 +145,10 @@
 
         <article class="panel compare-panel" id="rightPanel">
           <div class="panel-head">
-            <h2>Right result <span id="rightResultMeta"></span></h2>
-            <span class="status-pill" id="rightStatus">Waiting</span>
+            <h2>B · Comparison <span id="rightResultMeta"></span></h2>
           </div>
           <p class="compare-empty" id="rightQueryLabel">No query run yet.</p>
-          <div class="compare-warnings" id="rightWarnings" hidden></div>
           <div class="result-meta">
-            <div class="metric"><span>Total</span><strong id="rightTotal">-</strong></div>
             <div class="metric"><span>Average</span><strong id="rightAverage">-</strong></div>
             <div class="metric"><span>Peak month</span><strong id="rightPeak">-</strong></div>
             <div class="metric"><span>Rows</span><strong id="rightRows">-</strong></div>
@@ -143,11 +164,12 @@
             </div>
           </div>
         </article>
-      </section>
+        </div>
+      </details>
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js"></script>
-    <script src="/compare.js?v=dashboard-handoff-v1"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v1"></script>
+    <script src="/compare.js?v=compare-workspace-v1"></script>
   </body>
 </html>
