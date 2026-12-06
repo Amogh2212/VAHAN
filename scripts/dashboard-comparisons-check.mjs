@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { buildDashboardComparisons } from "../lib/dashboard-comparisons.mjs";
-import { comparisonFixture, comparisonFixtureNow as now, comparisonFixtureRows, comparisonPriorCounts, comparisonPriorQuery, comparisonQuery } from "./fixtures/dashboard-comparison-data.mjs";
+import { buildDashboardComparisons, dashboardComparisonEvidence } from "../lib/dashboard-comparisons.mjs";
+import { comparisonFixture, comparisonFixtureNow as now, comparisonFixtureRows, comparisonPriorCounts, comparisonPriorQuery, comparisonQuery, comparisonPriorFixture } from "./fixtures/dashboard-comparison-data.mjs";
 import { createFixtureServer } from "./fixtures/e-dashboard.mjs";
 
 const build = (answer = comparisonFixture, read = comparisonFixtureRows, clock = now) =>
@@ -45,6 +45,20 @@ assert.equal(await build({ ...comparisonFixture, rows: comparisonFixture.rows.ma
 assert.deepEqual(await build({ ...comparisonFixture, rows: comparisonFixture.rows.map((row) =>
   row.month === 12 ? { ...row, scraped_at: "2024-12-31T18:30:00Z" } : row) }), expected);
 assert.equal(await build({ ...comparisonFixture, rows: [...comparisonFixture.rows, comparisonFixture.rows[0]] }), null);
+
+const evidence = (answer) => dashboardComparisonEvidence(answer.filters, answer.rows, now);
+assert.deepEqual(evidence(comparisonFixture).trend, comparisonFixture.trend);
+assert.deepEqual(evidence(comparisonPriorFixture).trend, expected.yearOverYear.previousTrend);
+const partialRows = comparisonPriorFixture.rows.map((row) => row.month === 2 ? { ...row, explicit_zero: true }
+  : row.month === 5 ? { ...row, scraped_at: "2023-05-10T00:00:00Z" } : row);
+assert.deepEqual(evidence({ ...comparisonPriorFixture, rows: partialRows }).trend.map(({ month }) => month),
+  expected.yearOverYear.previousTrend.map(({ month }) => month).filter((month) => !["2023-02", "2023-05"].includes(month)));
+assert.equal(dashboardComparisonEvidence(comparisonFixture.filters, comparisonFixture.rows, new Date("2024-12-20Z")).closed, false);
+const evFuels = ["ELECTRIC(BOV)", "PURE EV"];
+const evScope = { ...comparisonPriorFixture.filters, selectedFuelTypes: evFuels, fuelSegment: "EV" };
+const evRows = comparisonFixtureRows(evScope);
+assert.equal(dashboardComparisonEvidence(evScope, evRows, now).trend.length, 12);
+assert.equal(dashboardComparisonEvidence(evScope, evRows.filter((row) => row.month !== 2 || row.fuel_type !== "PURE EV"), now).trend.length, 11);
 
 const server = createFixtureServer();
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -128,6 +142,80 @@ try {
   await linked.getByText("1,00,000", { exact: true }).first().waitFor();
   assert.deepEqual(queryRequests.slice(1), [{ query: comparisonPriorQuery }]);
   await linked.close();
+
+  const current = { ...comparisonFixture, comparisonEvidence: evidence(comparisonFixture) };
+  for (const mode of ["complete", "partial", "open", "wrong-scope", "error", "superseded"]) {
+    const review = await browser.newPage({ viewport: { width: 320, height: 900 } });
+    const calls = [];
+    let requested;
+    const requestStarted = new Promise((resolve) => { requested = resolve; });
+    await review.route("**/api/query", async (route) => {
+      const input = route.request().postDataJSON();
+      calls.push(input);
+      if (!input.includePriorYearEvidence) return route.fulfill({ json: mode === "open"
+        ? { ...current, comparisonEvidence: { ...current.comparisonEvidence, closed: false } } : current });
+      requested();
+      if (mode === "superseded") {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return route.fulfill({ json: { ...comparisonPriorFixture, comparisonEvidence: evidence(comparisonPriorFixture) } }).catch(() => {});
+      }
+      if (mode === "error") return route.fulfill({ status: 503, json: { error: "Unavailable" } });
+      if (mode === "complete") return route.fulfill({ json: { ...comparisonPriorFixture, comparisonEvidence: evidence(comparisonPriorFixture),
+        liveRefresh: { status: "pending", jobId: "test-prior" } } });
+      return route.fulfill({ json: {
+        ...comparisonPriorFixture,
+        filters: mode === "wrong-scope" ? { ...comparisonPriorFixture.filters, rto: "Different RTO" } : comparisonPriorFixture.filters,
+        comparisonEvidence: evidence({ ...comparisonPriorFixture, rows: partialRows }),
+        dataStatus: "partial",
+      } });
+    });
+    await review.route("**/api/query-refresh/test-prior", (route) => route.fulfill({
+      json: { ...comparisonPriorFixture, comparisonEvidence: evidence(comparisonPriorFixture), liveRefresh: { status: "complete" } },
+    }));
+    await review.goto(url);
+    await review.locator("#total").getByText("1,20,000", { exact: true }).waitFor();
+    assert.equal(calls.length, 1, "No historical request before the user clicks");
+    const button = review.getByRole("button", { name: "Prior year", exact: true });
+    await button.click();
+    if (mode === "superseded") {
+      await requestStarted;
+      const launch = review.getByRole("button", { name: "Open Ask Vahan chat" });
+      if (await launch.isVisible()) await launch.click();
+      await review.getByRole("textbox", { name: "Registration query" }).fill("Registrations in Delhi in 2024");
+      await review.getByRole("button", { name: "Run query" }).click();
+      await review.getByRole("heading", { name: "Registrations in Delhi in 2024", exact: true }).waitFor();
+      assert.equal(await button.getAttribute("aria-pressed"), "false");
+      assert.equal(await review.locator(".line-prior-path").count(), 0);
+    } else if (mode === "complete") {
+      await review.getByText("Year over year", { exact: true }).waitFor();
+      assert.match(await review.locator("#answerComparisons").innerText(), /20(?:\.0)?%/);
+      assert.equal(await review.locator(".line-prior-path").count(), 1);
+      assert.match(await review.locator(".trend-yoy-highlight").innerText(), /3,000 more registrations/);
+      await button.click();
+      await button.click();
+      assert.equal(calls.length, 2, "Turning the loaded overlay off and on must not refetch");
+    } else if (mode === "partial") {
+      await review.getByText(/Unverified prior-year months: Feb 2023, May 2023/).waitFor();
+      assert.equal(await review.locator(".line-prior-path").count(), 2, "Missing months break the chart line");
+      assert.equal(await review.locator("#answerComparisons").isVisible(), false);
+      assert.equal(await review.locator(".trend-yoy-marker").count(), 0);
+    } else if (mode === "open") {
+      await review.getByText("Choose only completed months to compare with the prior year.").waitFor();
+      assert.equal(calls.length, 1);
+    } else {
+      await review.getByText(/Couldn’t load matching prior-year data/).waitFor();
+      assert.equal(await review.locator(".line-prior-path").count(), 0);
+    }
+    if (mode !== "open") {
+      const historical = calls.find((call) => call.includePriorYearEvidence);
+      for (const key of ["state", "rto", "from", "to"]) assert.equal(historical.filters[key], comparisonPriorFixture.filters[key]);
+      assert.equal(historical.query, undefined);
+      assert.notEqual(historical.includeComparisons, true);
+    }
+    assert.equal(await review.locator("#total").innerText(), "1,20,000");
+    assert.equal(await review.evaluate(() => document.documentElement.scrollWidth), 320);
+    await review.close();
+  }
 
   await page.route("**/api/query", (route) => route.fulfill({ json: {
     ...comparisonFixture, dataStatus: "partial", comparisons: expected,

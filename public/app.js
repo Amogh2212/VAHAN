@@ -118,6 +118,9 @@ let latestData = null;
 let latestResult = null;
 let selectedDistributionMonth = null;
 let showPriorYearTrend = false;
+let priorYearController = null;
+let priorYearAnswer = null;
+let priorYearMessage = "";
 let showAllFuelLabels = false;
 let warningToastTimers = [];
 const DASHBOARD_STATE_KEY = "vahan-dashboard:last-answer:v2";
@@ -382,7 +385,8 @@ function hasCompleteDashboardData(data) {
 
 function alignPriorTrend(data) {
   if (!hasCompleteDashboardData(data) || (data.trend?.length ?? 0) < 2) return [];
-  const previousTrend = data.comparisons?.yearOverYear?.previousTrend;
+  const previousTrend = priorYearAnswer?.data === data
+    ? priorYearAnswer.trend : data.comparisons?.yearOverYear?.previousTrend;
   if (!Array.isArray(previousTrend)) return [];
   const start = data.trend[0].month;
   const end = data.trend.at(-1).month;
@@ -400,15 +404,22 @@ function renderTrend(trend, data = latestData) {
   const el = document.querySelector("#trend");
   const prior = alignPriorTrend(data);
   const toggle = document.querySelector("#togglePriorYear");
-  toggle.hidden = !prior.length;
+  toggle.hidden = !prior.length && !(hasCompleteDashboardData(data) && trend.length >= 2 && priorYearScope(data.filters) && data.comparisonEvidence);
+  toggle.disabled = Boolean(priorYearController);
+  toggle.textContent = priorYearController ? "Loading prior year…" : "Prior year";
   if (toggle.hidden) showPriorYearTrend = false;
+  const status = document.querySelector("#priorYearStatus");
+  status.hidden = toggle.hidden || !priorYearMessage;
+  if (status.textContent !== priorYearMessage) status.textContent = priorYearMessage;
   toggle.setAttribute("aria-pressed", String(showPriorYearTrend));
-  document.querySelector("#trendLegend").hidden = !showPriorYearTrend;
+  document.querySelector("#trendLegend").hidden = !showPriorYearTrend || !prior.length;
   if (!trend.length) {
     el.innerHTML = `<p style="color:var(--text-muted)">No trend data for these filters.</p>`;
     return;
   }
-  el.innerHTML = buildTrendLineChart(trend, { compact: true, priorTrend: showPriorYearTrend ? prior : [] });
+  el.innerHTML = buildTrendLineChart(trend, {
+    compact: true, priorTrend: showPriorYearTrend ? prior : [], omitBiggestGap: priorYearAnswer?.data === data && !priorYearAnswer.yearOverYear,
+  });
   el.querySelectorAll('.trend-month-hit').forEach((point) => point.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -589,9 +600,100 @@ function dashboardCompareScope(data) {
   return scope;
 }
 
+function priorYearScope(filters) {
+  if (!filters || filters.unresolvedLocation || filters.ambiguousRtos?.length || (!filters.rto && filters.rtoSearch)) return null;
+  const scope = VahanUI.editableScope({ ...filters, fuelType: /^all$/i.test(filters.fuelType ?? "") ? null : filters.fuelType });
+  if (/^(?:all vahan4 running office|all rtos?)$/i.test(scope.rto ?? "")) scope.rto = null;
+  if (/^india total$/i.test(scope.state ?? "")) scope.state = null;
+  if (scope.fuelSegment === "ICE") scope.fuelSegment = "NON_EV";
+  if (scope.fuelSegment && !["EV", "NON_EV"].includes(scope.fuelSegment)) return null;
+  if (scope.rto && !scope.state) return null;
+  for (const key of Object.keys(scope)) if (Array.isArray(scope[key])) scope[key].sort();
+  return scope;
+}
+
+function precedingYear(month) {
+  return `${String(Number(month.slice(0, 4)) - 1).padStart(4, "0")}${month.slice(4)}`;
+}
+
+function resetPriorYear() {
+  priorYearController?.abort();
+  priorYearController = null;
+  priorYearAnswer = null;
+  priorYearMessage = "";
+  showPriorYearTrend = false;
+}
+
+function updatePriorYearView() {
+  if (!latestData) return;
+  renderAnswerComparisons(latestData);
+  renderTrend(latestData.trend);
+  setFuelMixSelection(selectedDistributionMonth);
+}
+
+async function fetchPriorYear(filters, signal) {
+  const fetchJson = async (url, options) => {
+    const response = await fetch(url, { ...options, signal, cache: "no-store" });
+    if (!response.ok) throw new Error("Couldn’t load the prior year.");
+    return response.json();
+  };
+  const initial = await fetchJson("/api/query", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ filters, includePriorYearEvidence: true }),
+  });
+  const jobId = initial.liveRefresh?.jobId;
+  if (initial.liveRefresh?.status !== "pending" || !jobId) return initial;
+  for (let attempt = 0; attempt < 48; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    if (signal.aborted) throw signal.reason;
+    try {
+      const result = await fetchJson(`/api/query-refresh/${encodeURIComponent(jobId)}`);
+      if (result.liveRefresh?.status !== "pending") return result;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      break;
+    }
+  }
+  return { ...initial, liveRefresh: { status: "failed" } };
+}
+
+function compareLoadedPriorYear(data, historical, requestedScope) {
+  const negotiatedScope = priorYearScope(historical.filters);
+  if (JSON.stringify(negotiatedScope) !== JSON.stringify(requestedScope)) {
+    throw new Error("VAHAN returned different filters for the prior year.");
+  }
+  const evidence = data.comparisonEvidence;
+  const expectedPrior = evidence.months.map(precedingYear);
+  const allowed = new Set(expectedPrior);
+  const historicalEvidence = historical.comparisonEvidence;
+  const trend = historicalEvidence?.closed
+    ? historicalEvidence.trend.filter(({ month, count }) => allowed.has(month) && Number.isSafeInteger(count) && count >= 0)
+    : [];
+  const priorMonths = new Set(trend.map(({ month }) => month));
+  const currentTrend = new Map(data.trend.map(({ month, count }) => [month, count]));
+  const currentMonths = new Set(evidence.trend.filter(({ month, count }) => currentTrend.get(month) === count).map(({ month }) => month));
+  const priorMissing = expectedPrior.filter((month) => !priorMonths.has(month));
+  const currentMissing = evidence.months.filter((month) => !currentMonths.has(month));
+  const refreshFailed = historical.liveRefresh?.status === "failed";
+  const notes = [];
+  if (refreshFailed) notes.push("VAHAN couldn’t refresh the prior year. Showing any verified saved months.");
+  if (priorMissing.length) notes.push(`Unverified prior-year months: ${priorMissing.map(displayMonth).join(", ")}.`);
+  if (currentMissing.length) notes.push(`Unverified selected-period months: ${currentMissing.map(displayMonth).join(", ")}.`);
+  const previousTotal = trend.reduce((sum, { count }) => sum + count, 0);
+  const currentTotal = evidence.trend.reduce((sum, { count }) => sum + count, 0);
+  const yearOverYear = !refreshFailed && !priorMissing.length && !currentMissing.length
+    && Number.isSafeInteger(previousTotal) && currentTotal === data.summary.total ? {
+      previousFrom: requestedScope.from, previousTo: requestedScope.to, previousTotal,
+      percentChange: previousTotal > 0 ? 100 * (currentTotal - previousTotal) / previousTotal : null,
+    } : null;
+  return { data, trend, yearOverYear, message: notes.join(" ") };
+}
+
 function renderAnswerComparisons(data) {
   const container = document.querySelector("#answerComparisons");
-  const { yearOverYear, stateShare, evShareChange } = hasCompleteDashboardData(data) ? (data.comparisons ?? {}) : {};
+  const comparisons = hasCompleteDashboardData(data) ? (data.comparisons ?? {}) : {};
+  const { stateShare, evShareChange } = comparisons;
+  const yearOverYear = priorYearAnswer?.data === data ? priorYearAnswer.yearOverYear : comparisons.yearOverYear;
   const monthRange = (from, to) => {
     if (![from, to].every((month) => /^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))) return null;
     return from === to ? displayMonth(from) : `${displayMonth(from)} – ${displayMonth(to)}`;
@@ -789,7 +891,7 @@ function render(data, query, requestId) {
     ? selectedDistributionMonth : null;
   if (!sameRequest) {
     showAllFuelLabels = false;
-    showPriorYearTrend = false;
+    resetPriorYear();
   }
   latestResult = Object.freeze({ query, data, requestId });
   persistLatestResult(latestResult);
@@ -1002,7 +1104,7 @@ function buildTrendLineChart(trend = [], options = {}) {
   let biggestGap = null;
   trend.forEach((item, index) => {
     const prior = priorByMonth.get(item.month);
-    if (!prior || !Number.isSafeInteger(item.count) || item.count < 0) return;
+    if (options.omitBiggestGap || !prior || !Number.isSafeInteger(item.count) || item.count < 0) return;
     const delta = item.count - prior.count;
     // Only compare matching observations. On a tie, keep the first month.
     if (delta !== 0 && (!biggestGap || Math.abs(delta) > Math.abs(biggestGap.delta))) {
@@ -1293,6 +1395,8 @@ function showQueryClarification(body, payload, label) {
 
 async function runQuery(query, payload = { query }) {
   clearQueryClarification();
+  resetPriorYear();
+  if (latestData) updatePriorYearView();
   activeRefreshJobId = null;
   activeQueryController?.abort();
   const requestId = ++activeQueryRequestId;
@@ -1493,11 +1597,43 @@ document.querySelector("#compareThisResult").addEventListener("click", (event) =
     renderWarnings(["Could not carry this result into Compare. You can open Compare and select the same filters manually."]);
   }
 });
-document.querySelector("#togglePriorYear").addEventListener("click", () => {
-  if (!latestData) return;
-  showPriorYearTrend = !showPriorYearTrend;
-  renderTrend(latestData.trend);
-  setFuelMixSelection(selectedDistributionMonth);
+document.querySelector("#togglePriorYear").addEventListener("click", async () => {
+  const data = latestData;
+  if (!data || latestResult?.requestId !== activeQueryRequestId || priorYearController) return;
+  if (alignPriorTrend(data).length) {
+    showPriorYearTrend = !showPriorYearTrend;
+    priorYearMessage = showPriorYearTrend ? (priorYearAnswer?.message ?? "") : "";
+    updatePriorYearView();
+    return;
+  }
+  const evidence = data.comparisonEvidence;
+  const scope = priorYearScope(data.filters);
+  if (!evidence || !scope) return;
+  if (!evidence.closed) {
+    priorYearMessage = "Choose only completed months to compare with the prior year.";
+    updatePriorYearView();
+    return;
+  }
+  const filters = { ...scope, from: precedingYear(scope.from), to: precedingYear(scope.to) };
+  const controller = new AbortController();
+  priorYearController = controller;
+  priorYearMessage = `Checking ${displayMonth(filters.from)} – ${displayMonth(filters.to)} with the same filters…`;
+  updatePriorYearView();
+  try {
+    const result = await fetchPriorYear(filters, controller.signal);
+    if (priorYearController !== controller || latestData !== data) return;
+    priorYearAnswer = compareLoadedPriorYear(data, result, filters);
+    showPriorYearTrend = priorYearAnswer.trend.length > 0;
+    priorYearMessage = priorYearAnswer.message;
+  } catch {
+    if (priorYearController !== controller || latestData !== data) return;
+    priorYearMessage = "Couldn’t load matching prior-year data. Select Prior year to try again.";
+  } finally {
+    if (priorYearController === controller) {
+      priorYearController = null;
+      updatePriorYearView();
+    }
+  }
 });
 document.querySelector("#fuelMonth").addEventListener("change", (event) => setFuelMixSelection(event.target.value || null));
 document.querySelector("#toggleFuelLabels").addEventListener("click", () => {

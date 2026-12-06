@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
-import { buildDashboardComparisons } from "./lib/dashboard-comparisons.mjs";
+import { buildDashboardComparisons, dashboardComparisonEvidence } from "./lib/dashboard-comparisons.mjs";
 import { registrationFuelBreakdown, selectRegistrationAnswerRows } from "./lib/registration-answer-evidence.mjs";
 import {
   configuredQueryAgentMode,
@@ -5601,6 +5601,7 @@ export function dashboardPayload({
       peakMonthCount: summary.peakMonthCount,
     },
     trend: summary.trend,
+    comparisonEvidence: dashboardComparisonEvidence(filters, resultRows),
     fuelBreakdown: registrationFuelBreakdown(resultRows, fuelDistribution),
     rows: resultRows,
     freshness: freshnessInfo ?? freshness(rows),
@@ -6354,7 +6355,7 @@ export async function queryData(input, {
   cacheAcceptedRepair?.();
   // Read persisted rows first so an upstream failure cannot erase a saved answer.
   const queryUsesDatabase = useDatabaseStorage();
-  const rolling = ROLLING_QUERY_REFRESH;
+  const rolling = ROLLING_QUERY_REFRESH || (structured && input.includePriorYearEvidence === true);
   let coverageRows = rolling
     ? answerFilterVariants(filters).flatMap((variant) => queryScopeRows(variant, rows))
       .filter((row) => monthKey(row.year, row.month) >= filters.from && monthKey(row.year, row.month) <= filters.to)
