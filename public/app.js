@@ -999,6 +999,26 @@ function buildTrendLineChart(trend = [], options = {}) {
   const strokes = series.filter((line) => line.length > 1).map((line) =>
     `<polyline points="${line.points}" class="line-path" />`).join("");
   const priorByMonth = new Map(priorTrend.map((item) => [item.month, item]));
+  let biggestGap = null;
+  trend.forEach((item, index) => {
+    const prior = priorByMonth.get(item.month);
+    if (!prior || !Number.isSafeInteger(item.count) || item.count < 0) return;
+    const delta = item.count - prior.count;
+    // Only compare matching observations. On a tie, keep the first month.
+    if (delta !== 0 && (!biggestGap || Math.abs(delta) > Math.abs(biggestGap.delta))) {
+      biggestGap = { item, prior, delta, index };
+    }
+  });
+  const gapNote = biggestGap
+    ? `<p class="trend-yoy-highlight"><strong>Biggest year-over-year difference</strong><span>${escapeHtml(displayMonth(biggestGap.item.month))}: ${fmt.format(Math.abs(biggestGap.delta))} ${biggestGap.delta > 0 ? "more" : "fewer"} registrations than ${escapeHtml(displayMonth(biggestGap.prior.previousMonth))}.</span></p>`
+    : "";
+  const gapMarker = biggestGap
+    ? `<g class="trend-yoy-marker" aria-hidden="true" data-month="${escapeAttribute(biggestGap.item.month)}">
+        <line x1="${xFor(biggestGap.index)}" x2="${xFor(biggestGap.index)}" y1="${yFor(biggestGap.item.count)}" y2="${yFor(biggestGap.prior.count)}" />
+        <circle cx="${xFor(biggestGap.index)}" cy="${yFor(biggestGap.item.count)}" r="7" />
+        <circle cx="${xFor(biggestGap.index)}" cy="${yFor(biggestGap.prior.count)}" r="4" />
+      </g>`
+    : "";
   const priorSegments = [];
   for (const item of priorTrend) {
     const slot = monthIndex(item.month);
@@ -1078,6 +1098,7 @@ function buildTrendLineChart(trend = [], options = {}) {
   return `
     <p class="${compact ? "sr-only" : "chart-summary"}">${escapeHtml(chartSummary)}</p>
     ${compact && (segmentIndexes.length > 1 || priorSegments.length > 1) ? '<p class="trend-gap-note">Gaps are months without data, not zero registrations.</p>' : ""}
+    ${gapNote}
     <div class="${compact ? "dashboard-line-chart-wrap" : "line-chart-wrap"}">
       <svg class="line-chart" viewBox="0 0 ${width} ${height}" role="${compact ? 'group' : 'img'}" aria-label="Monthly registrations line chart${priorTrend.length ? ", including prior year" : ""}">
         <rect x="0" y="0" width="${width}" height="${height}" rx="10" class="chart-bg" />
@@ -1092,6 +1113,7 @@ function buildTrendLineChart(trend = [], options = {}) {
         ${strokes}
         ${priorMarks ? `<g class="line-prior-series" aria-hidden="true">${priorMarks}</g>` : ""}
         ${labels}
+        ${gapMarker}
       </svg>
     </div>
   `;

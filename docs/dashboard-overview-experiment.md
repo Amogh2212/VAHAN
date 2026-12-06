@@ -32,3 +32,5 @@ For a local UI-only demonstration, use the fixture query “Vehicle registration
 The **Prior year** toggle overlays a dotted line on the same registration chart using the matched saved months. The horizontal axis aligns months a year apart, and both lines use the same vertical scale. It stays off by default and does not fetch new data.
 
 **Compare this result** opens the existing Compare page with the exact dashboard filters and a supported result on the left. The right starts blank; no comparison query runs just by opening the page. In the local preview, try “Vehicle registrations in Noida in 2023” on the right.
+
+With **Prior year** on, the chart marks one month: the biggest absolute registration difference from the same month last year. The callout says whether registrations rose or fell. Unmatched months and no-change ties do not produce a highlight; if two nonzero differences tie, the earlier month is shown. It uses the existing overlay data without a new request.

@@ -63,10 +63,13 @@ try {
   const overlayToggle = page.getByRole("button", { name: "Prior year", exact: true });
   assert.equal(await overlayToggle.getAttribute("aria-pressed"), "false");
   assert.equal(await page.locator("#trend .line-prior-path").count(), 0);
+  assert.equal(await page.locator(".trend-yoy-highlight").count(), 0);
   await overlayToggle.press("Space");
   assert.equal(await overlayToggle.getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("#trend .line-prior-path").count(), 1);
   assert.equal(await page.locator("#trendLegend").isVisible(), true);
+  assert.match(await page.locator(".trend-yoy-highlight").innerText(), /Jan 2024: 3,000 more registrations than Jan 2023/);
+  assert.equal(await page.locator(".trend-yoy-marker[data-month='2024-01']").count(), 1);
   const chart = await page.locator("#trend").evaluate((root) => {
     const prior = root.querySelector(".line-prior-path");
     const coordinates = [...prior.points].map(({ x, y }) => [x, y]);
@@ -83,6 +86,30 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await overlayToggle.press("Space");
   assert.equal(await page.locator("#trend .line-prior-path").count(), 0);
+
+  assert.equal(await page.locator(".trend-yoy-highlight").count(), 0);
+  const gapCases = [
+    { counts: [10_000, 14_000, 6_000, 10_000], month: "2024-02", label: /Feb 2024: 4,000 fewer/ },
+    { counts: [null, 7_000, 10_000, 10_000], month: "2024-02", label: /Feb 2024: 3,000 more/ },
+    { counts: [0, 10_000, 10_000, 10_000], month: "2024-01", label: /Jan 2024: 10,000 more/ },
+    { counts: [10_000, 10_000, 10_000, 10_000], month: null },
+  ];
+  for (const { counts, month, label } of gapCases) {
+    const edge = await browser.newPage({ viewport: { width: 320, height: 900 } });
+    const previousTrend = counts.flatMap((count, i) => count === null ? [] : [{ count, month: `2023-0${i + 1}` }]);
+    await edge.route("**/api/query", (route) => route.fulfill({ json: {
+      ...comparisonFixture, comparisons: { yearOverYear: { ...expected.yearOverYear, previousTrend } },
+    } }));
+    await edge.goto(url);
+    await edge.getByRole("button", { name: "Prior year", exact: true }).click();
+    assert.equal(await edge.locator(".trend-yoy-marker").count(), month ? 1 : 0);
+    if (month) {
+      assert.equal(await edge.locator(".trend-yoy-marker").getAttribute("data-month"), month);
+      assert.match(await edge.locator(".trend-yoy-highlight").innerText(), label);
+    }
+    assert.equal(await edge.evaluate(() => document.documentElement.scrollWidth), 320);
+    await edge.close();
+  }
 
   const linked = await browser.newPage({ viewport: { width: 1440, height: 950 } });
   const queryRequests = [];
