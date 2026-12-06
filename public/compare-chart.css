@@ -14,7 +14,7 @@
 .comparison-axis { fill: var(--text-secondary); font: 12px 'Segoe UI',sans-serif; }
 .comparison-hit { fill: transparent; }
 .comparison-month { cursor: pointer; }
-.comparison-month:hover .comparison-hit, .comparison-month:focus .comparison-hit { fill: var(--chart-track); fill-opacity: .45; }
+.comparison-month[aria-pressed="true"] .comparison-hit, .comparison-month:hover .comparison-hit, .comparison-month:focus .comparison-hit { fill: var(--chart-track); fill-opacity: .45; }
 .comparison-month:focus-visible { outline: none; }
 .comparison-month:focus-visible .comparison-hit { stroke: var(--comparison-left); stroke-width: 2; }
 .comparison-mark.left { fill: var(--comparison-left); }

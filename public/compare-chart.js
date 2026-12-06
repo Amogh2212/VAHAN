@@ -1,11 +1,12 @@
 /* Shared-scale charts. Missing observations are deliberately never zero-filled. */
 window.ComparisonChart = (() => {
   const number = new Intl.NumberFormat('en-IN');
-  const compactNumber = new Intl.NumberFormat('en-IN',{notation:'compact',maximumFractionDigits:1});
+  const compactNumber = new Intl.NumberFormat('en-GB',{notation:'compact',maximumFractionDigits:1});
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const escape = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   let saved = null;
   let mode = 'bar';
+  let selectedKey = null;
   const available = data => !['missing','fetch_failed'].includes(data.dataStatus) && !(data.dataStatus === 'refreshing' && !data.rows?.length);
   function observations(data) {
     return available(data) ? (data.trend ?? []).filter(item => /^\d{4}-(0[1-9]|1[0-2])$/.test(item.month) && Number.isFinite(item.count) && item.count >= 0) : [];
@@ -34,7 +35,7 @@ window.ComparisonChart = (() => {
     }
     return {aligned,years,maps,keys};
   }
-  function clear() { saved = null; }
+  function clear() { saved = null; selectedKey = null; }
   function scopeLabel(data, fallback) {
     const filters = data.filters ?? {};
     const office = filters.rto && !/^all\b/i.test(filters.rto) ? filters.rto : "";
@@ -47,13 +48,15 @@ window.ComparisonChart = (() => {
 
   function plotWidth(targetWidth, count) {
     return targetWidth <= 620
-      ? Math.max(280, targetWidth, count * 29 + 56)
+      ? Math.max(280, targetWidth, count * 22 + 56)
       : Math.max(640, targetWidth, count * 54 + 90);
   }
   function render(left, right, leftQuery, rightQuery) {
     saved = [left,right,leftQuery,rightQuery];
     const target = document.querySelector('#doubleBarChart');
+    const focusedKey = target.contains(document.activeElement) ? document.activeElement.dataset.monthKey : null;
     const {aligned,years,maps,keys} = model(left,right);
+    if (!keys.includes(selectedKey)) selectedKey = null;
     if (!keys.length) { target.innerHTML = '<p class="compare-empty">No monthly comparison data is available for these queries.</p>'; return; }
     const labels = [scopeLabel(left,leftQuery || 'Baseline'),scopeLabel(right,rightQuery || 'Comparison')];
     const max = Math.max(1,...maps.flatMap(map => [...map.values()]));
@@ -81,7 +84,7 @@ window.ComparisonChart = (() => {
       keys.forEach((key,i) => { const value=map.get(key); if(value === undefined) flush(); else segment.push(`${x(i)},${y(value)}`); }); flush();
     });
     rows.forEach((row,i) => {
-      svg += `<g tabindex="0" role="button" class="comparison-month" aria-label="${escape(row.detail)}" data-detail="${escape(row.detail)}"><title>${escape(row.detail)}</title><rect class="comparison-hit" x="${x0+step*i}" y="${y0}" width="${step}" height="${bottom-y0+40}"/>`;
+      svg += `<g tabindex="${row.key === (selectedKey ?? keys[0]) ? 0 : -1}" role="button" class="comparison-month" aria-pressed="${row.key === selectedKey}" aria-label="${escape(row.detail)}" data-detail="${escape(row.detail)}" data-month-key="${escape(row.key)}"><title>${escape(row.detail)}</title><rect class="comparison-hit" x="${x0+step*i}" y="${y0}" width="${step}" height="${bottom-y0+40}"/>`;
       [row.a,row.b].forEach((value,side) => {
         if(value === undefined) return;
         const color=side?'right':'left';
@@ -102,17 +105,45 @@ window.ComparisonChart = (() => {
     target.innerHTML = `<div class="comparison-legend"><span><i class="legend-swatch left"></i><strong>A${aligned?` · ${years[0][0]}`:''}</strong> ${escape(labels[0])}</span><span><i class="legend-swatch right"></i><strong>B${aligned?` · ${years[1][0]}`:''}</strong> ${escape(labels[1])}</span></div>${chartNote ? `<p class="comparison-note">${chartNote}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${valueText(row.a)}</td><td>${valueText(row.b)}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
     const detail=target.querySelector('.comparison-detail');
     const monthControls = [...target.querySelectorAll('.comparison-month')];
+    const selected = monthControls.find(item => item.dataset.monthKey === selectedKey);
+    const show = (item) => {
+      const value = item?.dataset.detail ?? "Select a month to see exact counts.";
+      if (detail.textContent !== value) detail.textContent = value;
+    };
+    const select = item => {
+      selectedKey = item.dataset.monthKey;
+      for (const control of monthControls) {
+        control.tabIndex = control === item ? 0 : -1;
+        control.setAttribute("aria-pressed", String(control === item));
+      }
+      show(item);
+    };
+    show(selected);
     monthControls.forEach((item,index) => {
-      const show=()=> {detail.textContent=item.dataset.detail;};
-      ['mouseenter','focus','click'].forEach(event=>item.addEventListener(event,show));
+      ['mouseenter','focus'].forEach(event => item.addEventListener(event,()=>show(item)));
+      ['mouseleave','blur'].forEach(event => item.addEventListener(event,()=>show(monthControls.find(control => control.dataset.monthKey === selectedKey))));
+      item.addEventListener('click',()=>select(item));
       item.addEventListener('keydown',event=> {
-        if(['Enter',' '].includes(event.key)){ event.preventDefault(); show(); return; }
+        if(['Enter',' '].includes(event.key)){ event.preventDefault(); select(item); return; }
         const next = { ArrowLeft:index-1, ArrowRight:index+1, Home:0, End:monthControls.length-1 }[event.key];
         if(next === undefined) return;
         event.preventDefault();
-        monthControls[Math.min(monthControls.length-1,Math.max(0,next))]?.focus();
+        const nextControl = monthControls[Math.min(monthControls.length-1,Math.max(0,next))];
+        const previousTabStop = monthControls.find(control => control.tabIndex === 0);
+        if (previousTabStop) previousTabStop.tabIndex = -1;
+        nextControl.tabIndex = 0;
+        nextControl.focus();
       });
     });
+    if (focusedKey) {
+      const restored = monthControls.find(item => item.dataset.monthKey === focusedKey);
+      if (restored) {
+        const previousTabStop = monthControls.find(control => control.tabIndex === 0);
+        if (previousTabStop) previousTabStop.tabIndex = -1;
+        restored.tabIndex = 0;
+        restored.focus({ preventScroll: true });
+      }
+    }
   }
   function setMode(next) {
     mode=next;

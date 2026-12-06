@@ -8,8 +8,8 @@
     <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
 
-  <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v1" />
+    <link rel="stylesheet" href="/atlas.css" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v4" />
     <link rel="stylesheet" href="/compare-workspace.css" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
@@ -61,8 +61,9 @@
           <div class="compare-actions">
             <button type="submit" id="compareBtn">Compare</button>
             <button type="button" class="button-secondary" id="swapQueries" aria-label="Swap A and B">Swap</button>
-            <p class="compare-empty" id="compareHint" hidden></p>
+            <button type="button" class="text-action" id="suggestPriorPeriod" hidden>Use same months last year</button>
           </div>
+          <p id="compareDraftNote" class="compare-draft-note" role="status" hidden></p>
         </form>
       </section>
 
@@ -73,14 +74,16 @@
         <div class="compare-delta" id="deltaSummary" role="status" aria-atomic="true">
           Run both queries to compare totals.
         </div>
-        <div class="compare-quick-totals" id="compareQuickTotals" hidden aria-label="Registration totals">
+        <div class="compare-quick-totals" id="compareQuickTotals" role="group" hidden aria-label="Registration totals">
           <div class="compare-quick-total" id="leftQuickTotal" hidden>
             <span class="compare-scope-key left">A · Baseline</span>
             <strong id="leftTotal">—</strong><span class="status-pill" id="leftStatus" hidden></span>
+            <small id="leftQuickScope"></small>
           </div>
           <div class="compare-quick-total" id="rightQuickTotal" hidden>
             <span class="compare-scope-key right">B · Comparison</span>
             <strong id="rightTotal">—</strong><span class="status-pill" id="rightStatus" hidden></span>
+            <small id="rightQuickScope"></small>
           </div>
         </div>
         <p class="compare-insight" id="compareInsight" hidden></p>
@@ -110,66 +113,61 @@
             <button type="button" id="lineChartMode" aria-pressed="false">Line</button>
           </div>
         </div>
-        <div class="vertical-bar-chart" id="verticalBarChart">
-
-        </div>
-        <div class="double-bar-chart" id="doubleBarChart">
-
-        </div>
+        <div class="double-bar-chart" id="doubleBarChart"></div>
       </section>
 
       <details class="compare-side-details" id="compareSideDetails" hidden>
         <summary>Breakdowns by query</summary>
         <div class="compare-grid">
-        <article class="panel compare-panel" id="leftPanel">
-          <div class="panel-head">
-            <h2>A · Baseline <span id="leftResultMeta"></span></h2>
-          </div>
-          <p class="compare-empty" id="leftQueryLabel">No query run yet.</p>
-          <div class="result-meta">
-            <div class="metric"><span>Average</span><strong id="leftAverage">-</strong></div>
-            <div class="metric"><span>Peak month</span><strong id="leftPeak">-</strong></div>
-            <div class="metric"><span>Rows</span><strong id="leftRows">-</strong></div>
-          </div>
-          <div class="compare-section">
-            <div>
-              <h2>Monthly trend</h2>
-              <div class="compare-mini-bars" id="leftTrend"></div>
+          <article class="panel compare-panel" id="leftPanel">
+            <div class="panel-head">
+              <h2>A · Baseline <span id="leftResultMeta"></span></h2>
             </div>
-            <div>
-              <h2>Fuel breakdown</h2>
-              <div class="fuel-list" id="leftFuel"></div>
+            <p class="compare-empty" id="leftQueryLabel">No query run yet.</p>
+            <div class="result-meta">
+              <div class="metric"><span>Average</span><strong id="leftAverage">-</strong></div>
+              <div class="metric"><span>Peak month</span><strong id="leftPeak">-</strong></div>
+              <div class="metric"><span>Rows</span><strong id="leftRows">-</strong></div>
             </div>
-          </div>
-        </article>
+            <div class="compare-section">
+              <div>
+                <h2>Monthly trend</h2>
+                <div class="compare-mini-bars" id="leftTrend"></div>
+              </div>
+              <div>
+                <h2>Fuel breakdown</h2>
+                <div class="fuel-list" id="leftFuel"></div>
+              </div>
+            </div>
+          </article>
 
-        <article class="panel compare-panel" id="rightPanel">
-          <div class="panel-head">
-            <h2>B · Comparison <span id="rightResultMeta"></span></h2>
-          </div>
-          <p class="compare-empty" id="rightQueryLabel">No query run yet.</p>
-          <div class="result-meta">
-            <div class="metric"><span>Average</span><strong id="rightAverage">-</strong></div>
-            <div class="metric"><span>Peak month</span><strong id="rightPeak">-</strong></div>
-            <div class="metric"><span>Rows</span><strong id="rightRows">-</strong></div>
-          </div>
-          <div class="compare-section">
-            <div>
-              <h2>Monthly trend</h2>
-              <div class="compare-mini-bars" id="rightTrend"></div>
+          <article class="panel compare-panel" id="rightPanel">
+            <div class="panel-head">
+              <h2>B · Comparison <span id="rightResultMeta"></span></h2>
             </div>
-            <div>
-              <h2>Fuel breakdown</h2>
-              <div class="fuel-list" id="rightFuel"></div>
+            <p class="compare-empty" id="rightQueryLabel">No query run yet.</p>
+            <div class="result-meta">
+              <div class="metric"><span>Average</span><strong id="rightAverage">-</strong></div>
+              <div class="metric"><span>Peak month</span><strong id="rightPeak">-</strong></div>
+              <div class="metric"><span>Rows</span><strong id="rightRows">-</strong></div>
             </div>
-          </div>
-        </article>
+            <div class="compare-section">
+              <div>
+                <h2>Monthly trend</h2>
+                <div class="compare-mini-bars" id="rightTrend"></div>
+              </div>
+              <div>
+                <h2>Fuel breakdown</h2>
+                <div class="fuel-list" id="rightFuel"></div>
+              </div>
+            </div>
+          </article>
         </div>
       </details>
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js?v=compare-workspace-v1"></script>
-    <script src="/compare.js?v=compare-workspace-v1"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v4"></script>
+    <script src="/compare.js?v=compare-workspace-v4"></script>
   </body>
 </html>

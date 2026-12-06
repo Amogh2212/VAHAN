@@ -18,8 +18,11 @@
 .compare-page .mode-toggle button { white-space: nowrap; }
 .compare-page .compare-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .compare-page .compare-form input, .compare-page .compare-panel, .compare-page .compare-form .compare-grid > div { min-width: 0; }
-.compare-page .compare-form .compare-empty { min-width: 0; }
-.compare-page .compare-form .compare-filters { min-height: 36px; }
+.compare-page .compare-scope-field { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 3px 8px; }
+.compare-page .compare-scope-field input { grid-column: 1 / -1; }
+.compare-page .compare-form .compare-filters { min-height: 36px; padding-inline: 0; justify-self: end; }
+.compare-page #suggestPriorPeriod { white-space: normal; text-align: left; }
+.compare-page .mode-toggle button { min-height: 44px; }
 .compare-page #summaryPanel .panel-head { margin-bottom: 8px; }
 .compare-page .compare-delta {
   background: transparent;
@@ -31,6 +34,9 @@
 .compare-page .compare-verdict strong { font-size: clamp(1.1rem, 2.4vw, 1.75rem); overflow-wrap: anywhere; }
 .compare-page .compare-quick-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin-top: 12px; }
 .compare-page .compare-quick-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; padding: 9px 0; border-top: 1px solid var(--border-subtle); }
+.compare-page .compare-quick-total small { flex: 0 0 100%; color: var(--text-secondary); font-size: .78rem; overflow-wrap: anywhere; }
+.compare-page .compare-quick-total small:empty { display: none; }
+.compare-page .compare-draft-note { margin: 0; color: var(--text-secondary); font-size: .82rem; }
 .compare-page .compare-quick-total strong { font-size: clamp(1.02rem, 2vw, 1.35rem); overflow-wrap: anywhere; }
 .compare-page .compare-scope-key { flex: 0 0 100%; font-size: .8rem; font-weight: 650; }
 .compare-page .compare-scope-key.left { color: var(--comparison-left); }

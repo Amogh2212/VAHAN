@@ -1,0 +1,27 @@
+# Compare workspace experiment
+
+This branch changes the Compare page, not data retrieval or scheduled collection.
+
+- Start with two scopes and one difference. The A and B totals are kept next to the difference and labelled with their resolved periods. Different-length periods get a short note, rather than silently implying equal coverage.
+- The result has one **Source & coverage** disclosure. A shared provider name appears once; each scope still shows its own status, fetched date and warnings. If a request fails, the other side remains visible. A missing answer is not zero.
+- The shared chart uses the requested calendar window, preserves missing-month gaps and keeps bar/line values on a common scale. Narrow screens get tighter axes. Tab into the months, move with arrow keys, and select with Enter or Space. The exact monthly values and the detailed breakdowns are available on demand.
+- **Compare this result** carries the existing dashboard result into A. **Use same months last year** stages B with the same filters and dates shifted back one year, without fetching until Compare is pressed. A manual text edit does not quietly relabel an older result.
+
+## Example review
+
+1. Run “Vehicle registrations in Noida from January to November 2025” on the dashboard.
+2. Choose **Compare this result**, then **Use same months last year**, then **Compare**.
+3. Check A and B have the same scope and months but different years; review the difference, switch chart type, and expand Source & coverage.
+
+Fixture counts used for the screenshots and automated tests are examples, not a current live VAHAN verification.
+
+## Local browser checks
+
+With the repository's dependencies and a Playwright Chromium installation:
+
+```sh
+node scripts/comparison-browser-check.mjs
+node scripts/dashboard-comparisons-check.mjs
+```
+
+Set `VAHAN_TEST_CHROMIUM` to a specific Chromium executable when needed.

@@ -63,9 +63,12 @@ try{
     assert.equal(await page.locator('.comparison-month').count(),4,"Unrequested months should not appear");
     await page.locator('.comparison-month').nth(1).focus();await page.keyboard.press('Enter');assert.match(await page.locator('.comparison-detail').innerText(),/A: 100 · B: 200 · Difference \(B − A\): \+100/);
     await page.keyboard.press('ArrowRight');assert.match(await page.locator('.comparison-detail').innerText(),/A: 200 · B: 400/);
+    await page.keyboard.press('Space');assert.equal(await page.locator('.comparison-month[aria-pressed="true"]').getAttribute('data-month-key'),'03');
+    assert.equal(await page.locator('.comparison-month[tabindex="0"]').count(),1);
   });
   await check('Line toggle is keyboard operable, retained and does not issue requests',async()=>{
     const count=requests.length;await page.locator('#lineChartMode').focus();await page.keyboard.press('Enter');assert.equal(await page.locator('#lineChartMode').getAttribute('aria-pressed'),'true');assert.equal(requests.length,count);
+    assert.match(await page.locator('.comparison-detail').innerText(),/A: 200 · B: 400/, 'Selected month survives changing chart type');
     assert.equal(await page.locator('#doubleBarChart svg polyline').count(),2);await page.screenshot({path:path.join(out,'line-desktop.png'),fullPage:true});
     await compare('left 2025','right 2026');assert.equal(await page.locator('#lineChartMode').getAttribute('aria-pressed'),'true');
   });
@@ -124,6 +127,17 @@ try{
   await check('Old refresh cannot overwrite a new submitted comparison',async()=>{
     await compare('pending left 2025','right 2026');await compare('zero 2025','right 2026');await delay(3100);assert.equal(await page.locator('#leftTotal').innerText(),'0');assert.equal(await page.locator('#leftQueryLabel').textContent(),'zero 2025');
   });
+  await check('Unsubmitted edits leave the previous scoped answer intact',async()=>{
+    await compare('left 2025','right 2026');
+    const count=requests.length;
+    await page.locator('#leftQuery').fill('a different query');
+    assert.equal(requests.length,count);
+    assert.match(await page.locator('#compareDraftNote').innerText(),/previous result/i);
+    assert.equal(await page.locator('#leftTotal').innerText(),'600');
+    assert.match(await page.locator('#leftQuickScope').innerText(),/Maharashtra.*2025/);
+    await compare('zero 2025','right 2026');
+    assert.equal(await page.locator('#compareDraftNote').isVisible(),false);
+  });
   await check('Filter editor cancel makes no request; apply sends structured scope',async()=>{
     await compare('left 2025','right 2026');let count=requests.length;await page.getByRole('button',{name:'Edit left filters',exact:true}).click();await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(requests.length,count);
     await page.getByRole('button',{name:'Edit left filters',exact:true}).click();await page.getByRole('combobox',{name:'State',exact:true}).selectOption('Delhi');await page.getByRole('button',{name:'Apply filters',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});assert.ok(requests.slice(count).some(body=>body.filters?.state==='Delhi'));
@@ -143,7 +157,7 @@ try{
         const plot=document.querySelector('.comparison-plot'),target=document.querySelector('#doubleBarChart');
         return {height:Number.parseFloat(getComputedStyle(plot).height),viewBoxWidth:plot.viewBox.baseVal.width,viewBoxHeight:plot.viewBox.baseVal.height,targetWidth:target.clientWidth,buttonHeight:Number.parseFloat(getComputedStyle(document.querySelector('#barChartMode')).height),panelHeight:document.querySelector('#chartPanel').offsetHeight};
       });
-      const size=await measure();assert.ok(Math.abs(size.height-260)<.1,`Plot height at ${width}: ${size.height}`);assert.equal(size.viewBoxHeight,260);assert.equal(size.viewBoxWidth,size.targetWidth<=620?Math.max(280,size.targetWidth,4*29+56):Math.max(640,size.targetWidth,4*54+90));assert.ok(size.buttonHeight >= (width<=600?43.9:35.9));
+      const size=await measure();assert.ok(Math.abs(size.height-260)<.1,`Plot height at ${width}: ${size.height}`);assert.equal(size.viewBoxHeight,260);assert.equal(size.viewBoxWidth,size.targetWidth<=620?Math.max(280,size.targetWidth,4*22+56):Math.max(640,size.targetWidth,4*54+90));assert.ok(size.buttonHeight >= (width<=600?43.9:35.9));
       await delay(150);assert.deepEqual(await measure(),size,`Stable ResizeObserver layout at ${width}`);
     }
   });

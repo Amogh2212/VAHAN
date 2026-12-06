@@ -8,7 +8,7 @@ const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const fmt = new Intl.NumberFormat("en-IN");
 
 const modeHelp = document.querySelector("#modeHelp");
-const compareHint = document.querySelector("#compareHint");
+const suggestPriorPeriod = document.querySelector("#suggestPriorPeriod");
 const compareForm = document.querySelector("#compareForm");
 const compareBtn = document.querySelector("#compareBtn");
 const swapQueriesBtn = document.querySelector("#swapQueries");
@@ -20,11 +20,12 @@ const deltaSummary = document.querySelector("#deltaSummary");
 const compareInsight = document.querySelector("#compareInsight");
 const leftResultMeta = document.querySelector("#leftResultMeta");
 const rightResultMeta = document.querySelector("#rightResultMeta");
-const verticalBarChart = document.querySelector("#verticalBarChart");
 const chartPanel = document.querySelector("#chartPanel");
 const evidencePanel = document.querySelector("#compareEvidence");
 const sideDetails = document.querySelector("#compareSideDetails");
 const quickTotals = document.querySelector("#compareQuickTotals");
+const draftNote = document.querySelector("#compareDraftNote");
+const monthNames = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
 const doubleBarChart = document.querySelector("#doubleBarChart");
 const appFrame = document.querySelector(".app-frame");
 const sidebarTrigger = document.querySelector("#sidebarTrigger");
@@ -80,11 +81,20 @@ function readDashboardHandoff() {
   return selected;
 }
 
+function previousPeriodScope() {
+  const from = comparisonScopes.left?.from, to = comparisonScopes.left?.to;
+  if (!fromDashboard || currentMode !== "month" || rightQuery.value.trim()
+      || !monthPattern.test(from) || !monthPattern.test(to) || from > to || Number(from.slice(0, 4)) < 2) return null;
+  const shifted = (month) => `${String(Number(month.slice(0, 4)) - 1).padStart(4, "0")}${month.slice(4)}`;
+  return { ...comparisonScopes.left, from: shifted(from), to: shifted(to) };
+}
+
 function updateCompareReady() {
   if (!fromDashboard) return;
   const ready = Boolean(leftQuery.value.trim() && rightQuery.value.trim());
   compareBtn.disabled = !ready;
   if (swapQueriesBtn) swapQueriesBtn.disabled = !ready;
+  suggestPriorPeriod.hidden = !previousPeriodScope();
 }
 
 function showDashboardBaseline() {
@@ -124,14 +134,19 @@ function resetSide(prefix, query, status = "Waiting") {
   document.querySelector(`#${prefix}Fuel`).replaceChildren();
 }
 
+function setDraftNote(message = "") {
+  draftNote.hidden = !message;
+  draftNote.textContent = message;
+}
+
 function resetCompareState(message = "Run both queries to compare totals.") {
   ComparisonChart.clear();
+  setDraftNote();
   comparisonResults.left = comparisonResults.right = null;
   deltaSummary.textContent = message;
   compareInsight.hidden = true;
   chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = true;
   evidencePanel.open = sideDetails.open = false;
-  verticalBarChart.replaceChildren();
   doubleBarChart.replaceChildren();
   resetSide("left", leftQuery.value.trim());
   resetSide("right", rightQuery.value.trim());
@@ -163,7 +178,6 @@ function setMode(nextMode) {
   monthModeBtn.setAttribute("aria-pressed", String(nextMode === "month"));
   locationModeBtn.setAttribute("aria-pressed", String(nextMode === "location"));
   modeHelp.textContent = modeConfig[nextMode].help;
-  compareHint.hidden = true;
   leftQuery.placeholder = modeConfig[nextMode].left;
   rightQuery.placeholder = modeConfig[nextMode].right;
   if (!fromDashboard) {
@@ -172,8 +186,6 @@ function setMode(nextMode) {
   } else {
     leftQuery.placeholder = "Choose baseline filters";
     rightQuery.placeholder = "Choose filters or enter a query";
-    compareHint.hidden = false;
-    compareHint.textContent = "Choose filters for B or enter a query.";
   }
   resetCompareState(fromDashboard ? "Choose what to compare against your baseline." : "Press Compare to run this view.");
   if (fromDashboard) showDashboardBaseline();
@@ -314,6 +326,18 @@ function renderEvidence(prefix, data, status) {
   renderSideWarnings(prefix, data);
 }
 
+function periodLabel(filters = {}) {
+  if (![filters.from, filters.to].every((value)=>monthPattern.test(value))) return "";
+  const month = (value) => monthNames.format(new Date(`${value}-01T00:00:00Z`));
+  return filters.from === filters.to ? month(filters.from) : `${month(filters.from)} – ${month(filters.to)}`;
+}
+
+function monthsInScope(filters = {}) {
+  if (!monthPattern.test(filters.from) || !monthPattern.test(filters.to) || filters.from > filters.to) return null;
+  const index = (value) => Number(value.slice(0,4)) * 12 + Number(value.slice(5));
+  return index(filters.to) - index(filters.from) + 1;
+}
+
 function renderSide(prefix, query, data, status = statusLabel(data)) {
   comparisonResults[prefix] = data;
   const statusEl = document.querySelector(`#${prefix}Status`);
@@ -326,6 +350,9 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   setText(`${prefix}ResultMeta`, extractBracketMeta(query));
   const trusted = !["missing","fetch_failed"].includes(data.dataStatus) && !(data.dataStatus === "refreshing" && !data.rows?.length);
   setText(`${prefix}Total`, trusted ? fmt.format(data.summary.total) : "—");
+  const scope = data.filters ?? {};
+  const location = scope.rto && !/^all\b/i.test(scope.rto) ? scope.rto : scope.state;
+  setText(`${prefix}QuickScope`, [location, periodLabel(scope)].filter(Boolean).join(" · "));
   quickTotals.hidden = false;
   document.querySelector(`#${prefix}QuickTotal`).hidden = false;
   setText(`${prefix}Average`, trusted ? fmt.format(Math.round(data.summary.monthlyAverage)) : "—");
@@ -389,9 +416,12 @@ function renderDelta(leftData, rightData) {
       <strong>${provisional ? "Difference in available data" : diff ? `${formatChange(diff)} registrations` : "Same total"}</strong>
       <span>${provisional ? formatChange(diff) : pct === null ? "Percentage unavailable (A is zero)" : `${formatPct(pct)} vs A`}</span>
     </div>`;
-  if (provisional) {
+  const [leftMonths,rightMonths] = sides.map(({ filters }) => monthsInScope(filters));
+  if (provisional || (leftMonths && rightMonths && leftMonths !== rightMonths)) {
     compareInsight.hidden = false;
-    compareInsight.textContent = "A result is incomplete or updating. Check Source & coverage before using this difference.";
+    compareInsight.textContent = provisional
+      ? "A result is incomplete or updating. Check Source & coverage before using this difference."
+      : `Different periods: A covers ${leftMonths} month${leftMonths === 1 ? "" : "s"}, B covers ${rightMonths} month${rightMonths === 1 ? "" : "s"}.`;
   }
 }
 
@@ -425,13 +455,13 @@ async function runCompare(event, { throwOnError = false } = {}) {
   event.preventDefault();
   if (fromDashboard && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
   const runId = ++activeCompareRun;
+  setDraftNote();
   ComparisonChart.clear();
   compareBtn.disabled = true;
   compareBtn.textContent = "Comparing...";
   deltaSummary.textContent = "Comparing registrations…";
   compareInsight.hidden = true;
   chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = true;
-  verticalBarChart.replaceChildren();
   doubleBarChart.replaceChildren();
 
   const left = leftQuery.value.trim();
@@ -492,7 +522,19 @@ function onCompareInput(prefix) {
   comparisonScopes[prefix] = comparisonSnapshots[prefix] = null;
   if (prefix === "left") leftDirty = true;
   else rightDirty = true;
-  if (!fromDashboard) return;
+  if (!fromDashboard) {
+    if (compareBtn.disabled) {
+      activeCompareRun += 1;
+      compareBtn.disabled = false;
+      compareBtn.textContent = "Compare";
+      resetCompareState("Press Compare to run the updated queries.");
+    } else if (comparisonResults.left || comparisonResults.right) {
+      // Keep the previous evidence and its chart together; draft text is not a result.
+      activeCompareRun += 1;
+      setDraftNote("Showing the previous result. Press Compare to apply your edits.");
+    }
+    return;
+  }
   if (comparisonResults[prefix] || compareBtn.textContent === "Comparing...") {
     activeCompareRun += 1;
     compareBtn.textContent = "Compare";
@@ -502,6 +544,17 @@ function onCompareInput(prefix) {
     updateCompareReady();
   }
 }
+suggestPriorPeriod.addEventListener("click", () => {
+  const scope = previousPeriodScope();
+  if (!scope) return;
+  comparisonScopes.right = scope;
+  comparisonSnapshots.right = null;
+  rightDirty = true;
+  rightQuery.value = VahanUI.describeScope(scope);
+  updateCompareReady();
+  compareBtn.focus();
+});
+
 leftQuery.addEventListener("input", () => onCompareInput("left"));
 rightQuery.addEventListener("input", () => onCompareInput("right"));
 compareForm.addEventListener("submit", runCompare);
@@ -553,10 +606,15 @@ if (!fromDashboard) runCompare(new Event("submit"));
 for (const prefix of ['left','right']) {
   const input = document.querySelector(`#${prefix}Query`);
   const button = document.createElement('button');
-  button.type = 'button'; button.className = 'text-action compare-filters'; button.textContent = `Edit ${prefix} filters`;
-  const wrapper = document.createElement('div');
-  input.parentElement.before(wrapper);
-  wrapper.append(input.parentElement,button);
+  button.type = 'button'; button.className = 'text-action compare-filters';
+  button.textContent = "Edit filters";
+  button.setAttribute("aria-label", `Edit ${prefix} filters`);
+  const label = input.parentElement;
+  const wrapper = document.createElement("div");
+  wrapper.className = "compare-scope-field";
+  label.htmlFor = input.id;
+  label.before(wrapper);
+  wrapper.append(label, button, input);
   button.addEventListener('click', () => VahanUI.openFilters({
     title:`Edit ${prefix} comparison scope`,
     filters:comparisonScopes[prefix] ?? comparisonResults[prefix]?.filters
