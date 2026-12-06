@@ -47,6 +47,112 @@ let currentMode = "month";
 let leftDirty = false;
 let rightDirty = false;
 let activeCompareRun = 0;
+const driversPanel = document.querySelector("#compareDrivers");
+const driversButton = document.querySelector("#loadCompareDrivers");
+const driversTable = document.querySelector("#compareDriversTable");
+let driversController = null;
+
+function resetDrivers() {
+  driversController?.abort();
+  driversController = null;
+  driversPanel.hidden = driversTable.hidden = true;
+  document.querySelector("#compareDriversBasis").hidden = document.querySelector("#compareDriversSample").hidden = true;
+  driversButton.hidden = false;
+  driversButton.disabled = false;
+  driversButton.textContent = "Load vehicle breakdown";
+  setText("compareDriversNote", "See which vehicle segments account for the change.");
+}
+
+function driverScope(data) {
+  const filters = data?.filters;
+  if (!filters || !["complete","live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending"
+    || filters.unresolvedLocation || filters.ambiguousRtos?.length || (!filters.rto && filters.rtoSearch)
+    || filters.cappedFutureDateRange || !Number.isSafeInteger(data.summary?.total)
+    || !monthPattern.test(filters.from) || !monthPattern.test(filters.to) || !Array.isArray(data.trend) || data.trend.length > 24
+    || filters.excludedVehicleGroups?.length
+    || (filters.fuelFilters?.length && !filters.selectedFuelTypes?.length)) return null;
+  const scope = VahanUI.editableScope({...filters, fuelType:/^all$/i.test(filters.fuelType ?? "") ? null : filters.fuelType});
+  if (/^(?:all vahan4 running office|all rtos?)$/i.test(scope.rto ?? "")) scope.rto = null;
+  if (/^india total$/i.test(scope.state ?? "")) scope.state = null;
+  if (scope.fuelSegment === "ICE") scope.fuelSegment = "NON_EV";
+  if (scope.fuelSegment && !["EV","NON_EV"].includes(scope.fuelSegment)) return null;
+  if ((scope.rto && !scope.state) || [
+    "selectedVehicleGroups","selectedVehicleCategories","selectedVehicleClasses",
+    "excludedFuelTypes","excludedVehicleCategories","excludedVehicleClasses","excludedNorms",
+  ].some(key => scope[key]?.length)) return null;
+  return {scope, total:data.summary.total, trend:data.trend.map(({month,count})=>({month,count}))};
+}
+
+function showDriverOption() {
+  const {left,right} = comparisonResults;
+  if (!left || !right) return;
+  driversPanel.hidden = false;
+  if (!driverScope(left) || !driverScope(right)) {
+    driversButton.hidden = true;
+    setText("compareDriversNote", "This breakdown needs two complete results without vehicle segment filters.");
+  } else if (!driversController && driversTable.hidden) {
+    driversButton.hidden = false;
+    setText("compareDriversNote", "See which vehicle segments account for the change.");
+  }
+}
+
+function renderDrivers(data, totals) {
+  if (!Array.isArray(data.rows) || data.rows.length !== 4 || new Set(data.rows.map(row=>row?.label)).size !== 4
+    || data.rows.some(row => !row || typeof row.label !== "string" || ![row.a,row.b].every(n=>Number.isSafeInteger(n) && n>=0))
+    || ["a","b"].some((key,i)=>data.rows.reduce((sum,row)=>sum+row[key],0)!==totals[i])) return false;
+  const rows = data.rows.map(row=>({...row, change:row.b-row.a})).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
+  const body = document.querySelector("#compareDriversRows"), foot = document.querySelector("#compareDriversTotal");
+  body.replaceChildren();
+  foot.replaceChildren();
+  function addRow(section, {label,a,b,change}) {
+    const row = section.insertRow(), heading = document.createElement("th");
+    heading.scope = "row"; heading.textContent = label; row.append(heading);
+    row.insertCell().textContent = fmt.format(a);
+    row.insertCell().textContent = fmt.format(b);
+    const changeCell = row.insertCell();
+    changeCell.textContent = formatChange(change);
+    changeCell.className = change < 0 ? "drivers-down" : change > 0 ? "drivers-up" : "";
+  }
+  for (const row of rows) addRow(body,row);
+  addRow(foot,{label:"Total",a:totals[0],b:totals[1],change:totals[1]-totals[0]});
+  const [lead] = rows;
+  const offset = rows.find(row=>row.change && Math.sign(row.change)!==Math.sign(lead.change));
+  setText("compareDriversNote", !lead.change ? "The totals match across all vehicle segments."
+    : `${lead.label} ${lead.change < 0 ? "fell" : "rose"} by ${fmt.format(Math.abs(lead.change))}.${offset ? ` ${offset.label} moved the other way by ${fmt.format(Math.abs(offset.change))}.` : ""}`);
+  document.querySelector("#compareDriversSample").hidden = data.basis !== "fixture";
+  document.querySelector("#compareDriversBasis").hidden = false;
+  driversTable.hidden = false;
+  driversButton.hidden = true;
+  return true;
+}
+
+driversButton.addEventListener("click", async () => {
+  const sides = [driverScope(comparisonResults.left),driverScope(comparisonResults.right)];
+  if (sides.some(side=>!side) || driversController) return;
+  const controller = new AbortController();
+  driversController = controller;
+  driversButton.disabled = true;
+  setText("compareDriversNote", "Checking saved registrations…");
+  try {
+    const response = await fetch("/api/compare/segment-drivers", {
+      method:"POST",cache:"no-store",headers:{"content-type":"application/json"},
+      body:JSON.stringify({sides}),signal:controller.signal,
+    });
+    const data = await response.json();
+    if (driversController !== controller) return;
+    if (!response.ok) throw new Error("Breakdown unavailable");
+    if (data.status !== "ready" || !renderDrivers(data,sides.map(side=>side.total))) {
+      setText("compareDriversNote", "No saved breakdown matches both totals and date ranges.");
+      driversButton.hidden = true;
+    }
+  } catch {
+    if (driversController !== controller) return;
+    setText("compareDriversNote", "Couldn’t load the breakdown. Try again.");
+    driversButton.textContent = "Try again";
+  } finally {
+    if (driversController === controller) { driversController = null; driversButton.disabled = false; }
+  }
+});
 
 function readDashboardHandoff() {
   let pending = null;
@@ -135,6 +241,7 @@ function setDraftNote(message = "") {
 
 function resetCompareState(message = "Run both queries to compare totals.") {
   ComparisonChart.clear();
+  resetDrivers();
   setDraftNote();
   comparisonResults.left = comparisonResults.right = null;
   deltaSummary.textContent = message;
@@ -368,6 +475,7 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   document.querySelector(`#${prefix}QuickTotal`).hidden = false;
   renderEvidence(prefix, data, status);
   renderFuelComparison();
+  showDriverOption();
 
 }
 
@@ -463,6 +571,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
   comparisonResults.left = comparisonResults.right = null;
   setDraftNote();
   ComparisonChart.clear();
+  resetDrivers();
   compareBtn.disabled = true;
   compareBtn.textContent = "Comparing...";
   deltaSummary.textContent = "Comparing registrations…";

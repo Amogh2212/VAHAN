@@ -40,6 +40,19 @@ return http.createServer(async(req,res)=>{
    if(body.query?.includes('missing')){data.dataStatus='missing';data.rows=[];data.trend=[];data.fuelBreakdown=[];data.summary={total:0,monthlyAverage:0};}
    if(body.query?.includes('failed')){status=503;data={error:'Fixture: source unavailable. Try again later.'};}
    if(body.query?.includes('slow'))await new Promise(r=>setTimeout(r,1400));
+ }else if(url.pathname==='/api/compare/segment-drivers' && req.method==='POST'){
+   let text='';for await(const part of req)text+=part;
+   const body=JSON.parse(text);requests.push({segmentDrivers:body.sides});
+   const scopes = [comparisonFixture,comparisonPriorFixture];
+   const fixtureSegments = [[42000,70000,5000,3000],[20000,73000,4000,3000]];
+   const picks = Array.isArray(body.sides) && body.sides.length===2 ? body.sides.map(side=>scopes.findIndex(item=>
+     side?.total===item.summary.total && side?.scope?.from===item.filters.from && side?.scope?.to===item.filters.to
+     && side?.scope?.state===item.filters.state && side?.scope?.rto===item.filters.rto)) : [];
+   data = picks.length===2 && picks.every(i=>i>=0) ? {
+     status:'ready',basis:'fixture',rows:['4-wheelers (light)','2-wheelers','3-wheelers','Other'].map((label,i)=>({
+       label,a:fixtureSegments[picks[0]][i],b:fixtureSegments[picks[1]][i],
+     })),
+   } : {status:'unavailable',reason:'no-matching-saved-split'};
  }else if(url.pathname==='/api/metadata/query-filters') data=metadata;
  else if(url.pathname==='/api/metadata/rtos')data={rtos:url.searchParams.get('state')==='Uttar Pradesh'?['NOIDA - UP16']:['PUNE - MH12','MUMBAI CENTRAL - MH01']};
  else if(url.pathname==='/api/me')data={user:null};

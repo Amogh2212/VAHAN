@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
+import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
 import { buildDashboardComparisons, dashboardComparisonEvidence } from "./lib/dashboard-comparisons.mjs";
 import { registrationFuelBreakdown, selectRegistrationAnswerRows } from "./lib/registration-answer-evidence.mjs";
 import {
@@ -8003,6 +8004,31 @@ const server = http.createServer(async (request, response) => {
         ...link,
         deepLink: telegramDeepLink(link.code),
       });
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/compare/segment-drivers") {
+      const user = await currentUser(request);
+      await enforceRateLimit(request, "dashboard-query", user?.id ?? null);
+      const body = await readBody(request);
+      if (!Array.isArray(body?.sides) || body.sides.length !== 2) {
+        sendJson(response, 400, { error: "Send two complete comparison scopes." });
+        return;
+      }
+      const result = await withExpensiveSlot(async () => {
+        const { rows, catalog } = await loadQueryMetadata();
+        const vocabulary = buildSemanticVocabulary(rows);
+        const sides = body.sides.map(side => ({
+          filters: normalizeStructuredDashboardFilters(side?.scope, vocabulary, rows, catalog),
+          total: side?.total,
+          trend: side?.trend,
+        }));
+        const database = useDatabaseStorage();
+        return buildSegmentDrivers(sides, async (filters) => {
+          const candidates = database ? await queryRegistrationRows({ ...filters, state: filters.state ?? INDIA_TOTAL }) : rows;
+          return filterRows(candidates, filters);
+        });
+      });
+      sendJson(response, 200, result);
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/query") {

@@ -89,3 +89,24 @@
 .compare-page #compareFuelTable th, .compare-page #compareFuelTable td { padding: .65rem; border-bottom: 1px solid var(--border-subtle); text-align: right; }
 .compare-page #compareFuelTable th:first-child { text-align: left; }
 .compare-page .compare-evidence-query { color: var(--text-primary); }
+
+.compare-drivers-head { display:flex; align-items:center; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; }
+.compare-drivers-head h2 { margin:0; font-size:1.2rem; }
+.compare-drivers-head button { min-height:40px; }
+.compare-drivers-note { margin:6px 0 13px; color:var(--text-secondary); font-size:.88rem; }
+.compare-drivers-basis { margin:10px 0 0; }
+.compare-drivers-badge { background:var(--chart-track); color:var(--comparison-left); font-size:.72rem; font-weight:700; border-radius:999px; padding:5px 10px; }
+.compare-drivers-table { width:100%; border-collapse:collapse; font-size:.87rem; font-variant-numeric:tabular-nums; }
+.compare-drivers-table th,.compare-drivers-table td { text-align:right; padding:9px 8px; border-bottom:1px solid var(--border-subtle); }
+.compare-drivers-table th:first-child { text-align:left; }
+.compare-drivers-table thead th { color:var(--text-secondary); font-size:.78rem; }
+.compare-drivers-table tbody tr:first-child { background:var(--chart-track); }
+.compare-drivers-table tfoot { font-weight:750; }
+.compare-drivers-table .drivers-down { color:var(--error-text, #9e343d); font-weight:700; }
+.compare-drivers-table .drivers-up { color:var(--success-text, #176454); font-weight:700; }
+@media(max-width:600px) {
+  .compare-drivers-head h2 { font-size:1.1rem; }
+  .compare-drivers-table { font-size:.76rem; }
+  .compare-drivers-table th,.compare-drivers-table td { padding:8px 4px; }
+  .compare-drivers-table thead th { font-size:.72rem; }
+}

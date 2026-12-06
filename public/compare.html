@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="/styles.css" />
 
     <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v10" />
-    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v10" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v11" />
+    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v11" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -122,6 +122,23 @@
         <div class="double-bar-chart" id="doubleBarChart"></div>
       </section>
 
+      <section class="panel compare-panel" id="compareDrivers" aria-labelledby="compareDriversTitle" hidden>
+        <div class="compare-drivers-head">
+          <h2 id="compareDriversTitle">What drove the difference?</h2>
+          <span class="compare-drivers-badge" id="compareDriversSample" hidden>Sample data</span>
+          <button type="button" id="loadCompareDrivers">Load vehicle breakdown</button>
+        </div>
+        <p class="compare-drivers-note" id="compareDriversNote" role="status">See which vehicle segments account for the change.</p>
+        <div class="compare-fuel-scroll">
+          <table class="compare-drivers-table" id="compareDriversTable" aria-label="Registration change by vehicle segment" hidden>
+            <thead><tr><th scope="col">Vehicle segment</th><th scope="col">A · Baseline</th><th scope="col">B · Comparison</th><th scope="col">Change (B − A)</th></tr></thead>
+            <tbody id="compareDriversRows"></tbody>
+            <tfoot id="compareDriversTotal"></tfoot>
+          </table>
+        </div>
+        <p class="compare-drivers-note compare-drivers-basis" id="compareDriversBasis" hidden>Other is the remainder after the known categories. Light 4-wheelers include light motor and light passenger vehicles.</p>
+      </section>
+
       <details class="compare-side-details panel compare-panel" id="compareSideDetails" hidden>
         <summary>Fuel mix comparison</summary>
         <p id="fuelCoverageNote" class="compare-empty"></p>
@@ -135,7 +152,7 @@
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js?v=compare-workspace-v10"></script>
-    <script src="/compare.js?v=compare-workspace-v10"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v11"></script>
+    <script src="/compare.js?v=compare-workspace-v11"></script>
   </body>
 </html>
