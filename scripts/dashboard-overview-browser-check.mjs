@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { chromium } from "playwright";
+import { createFixtureServer, fixture } from "./fixtures/e-dashboard.mjs";
+
+const server = createFixtureServer();
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const url = `http://127.0.0.1:${server.address().port}/`;
+const capture = process.env.VAHAN_DASHBOARD_CAPTURE_DIR;
+const browser = await chromium.launch({ headless: true, executablePath: process.env.VAHAN_TEST_CHROMIUM });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(url);
+  assert.equal(await page.locator(".overview-start").isVisible(), true);
+  assert.equal(await page.locator(".overview-answer").isVisible(), false);
+  assert.equal(await page.locator("#downloadMenuBtn").isEnabled(), false);
+  if (capture) {
+    await fs.mkdir(capture, { recursive: true });
+    await page.screenshot({ path: `${capture}/dashboard-start.png` });
+  }
+  await page.getByRole("button", { name: /Two-wheelers in Maharashtra/ }).click();
+  assert.match(await page.locator("#queryInput").inputValue(), /Maharashtra in October 2026/);
+  await page.locator("#queryInput").fill("Two wheeler registrations in Maharashtra in 2024");
+  await page.getByRole("button", { name: "Run query", exact: true }).click();
+  await page.getByRole("button", { name: "View on dashboard" }).click();
+  await page.waitForFunction(() => document.querySelector("#total").textContent === "20,51,429");
+  assert.equal(await page.locator(".overview-start").isVisible(), false);
+  assert.equal(await page.locator("#downloadMenuBtn").isEnabled(), true);
+  assert.deepEqual(await page.locator("#scopeSummary button").allTextContents(), [
+    "Maharashtra", "Jan 2024 – Dec 2024", "Two-wheelers",
+  ]);
+  const source = page.getByText(fixture.freshness.source, { exact: true });
+  assert.equal(await source.count(), 1);
+  assert.equal(await source.isVisible(), false);
+  await page.getByText("Source & coverage", { exact: true }).click();
+  assert.equal(await source.isVisible(), true);
+  await page.getByText("Exact filters", { exact: true }).click();
+  assert.match(await page.locator("#filters").innerText(), /TWO WHEELER/);
+  await page.getByText("Source & coverage", { exact: true }).click();
+
+  const select = page.getByRole("combobox", { name: "Fuel distribution period" });
+  const month = page.getByRole("button", { name: "Show fuel mix for Nov 2024", exact: true });
+  await month.press("Enter");
+  assert.equal(await select.inputValue(), "2024-11");
+  assert.equal(await month.getAttribute("aria-pressed"), "true");
+  await select.selectOption("");
+  assert.equal(await month.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator("#fuelBreakdown .fuel-item").count(), 5);
+  await page.getByRole("button", { name: "Show all 6 fuels" }).click();
+  assert.equal(await page.locator("#fuelBreakdown .fuel-item").count(), 6);
+  await page.getByRole("button", { name: "Show fewer fuels" }).click();
+  await page.getByRole("button", { name: "Fuel breakdown for Nov 2024", exact: true }).press("Space");
+  assert.equal(await select.inputValue(), "2024-11");
+  await select.selectOption("");
+  assert.equal(await page.locator(".monthly-summary tbody tr:visible").count(), 3);
+  await page.getByRole("button", { name: "View all months" }).click();
+  assert.equal(await page.locator(".monthly-summary tbody tr:visible").count(), 12);
+  assert.equal(await page.locator("#rowChart").isVisible(), false);
+  await page.getByText("Detailed rows", { exact: true }).click();
+  assert.equal(await page.locator("#rowChart").isVisible(), true);
+  await page.getByText("Detailed rows", { exact: true }).click();
+  await page.getByRole("button", { name: "Show fewer months" }).click();
+
+  for (const width of [1536, 1024, 768, 480, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForFunction(() => {
+      const plot = document.querySelector("#trend");
+      const svg = plot.querySelector("svg");
+      return Math.abs(Number(svg.getAttribute("viewBox").split(" ")[2]) - Math.max(250, plot.clientWidth)) <= 1;
+    });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `Unexpected horizontal page overflow at ${width}px`);
+    assert.equal(await page.locator("#total").isVisible(), true);
+    if (width < 481) {
+      const tableFits = await page.locator("#monthlySummary").evaluate((element) => element.scrollWidth <= element.clientWidth);
+      assert.equal(tableFits, true, `Monthly columns do not fit at ${width}px`);
+    }
+    if (capture && [1536, 390].includes(width)) {
+      await page.locator("#answerHeading").evaluate((element) => element.blur());
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: `${capture}/dashboard-${width}.png`, fullPage: true });
+    }
+  }
+
+  // Deliberately separate unavailable evidence from a real explicit zero.
+  const gapped = structuredClone(fixture);
+  gapped.dataStatus = "partial";
+  gapped.filters.from = "2024-01";
+  gapped.filters.to = "2024-04";
+  gapped.trend = [{ month: "2024-01", count: 0 }, { month: "2024-03", count: 30 }, { month: "2024-04", count: 40 }];
+  gapped.rows = gapped.trend.map(({ month, count }) => ({ ...fixture.rows[0], month: Number(month.slice(-2)), fuel_type: "ALL", vehicle_count: count }));
+  gapped.fuelBreakdown = [];
+  gapped.summary = { total: 70, monthlyAverage: 70/3, peakMonth: "2024-04", peakMonthCount: 40 };
+  gapped.warnings = ["Some requested months are missing from local data.", "Confirm the repaired vehicle category."];
+  const sparse = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: "reduce" });
+  sparse.on("pageerror", (error) => errors.push(error.message));
+  await sparse.route("**/api/query", (route) => route.fulfill({ json: gapped }));
+  await sparse.goto(url + "?query=" + encodeURIComponent("January to April registrations"));
+  await sparse.getByText("Some requested months are missing.", { exact: true }).waitFor();
+  assert.equal(await sparse.getByText("Some requested months are missing from local data.", { exact: true }).count(), 0);
+  assert.equal(await sparse.getByText("Confirm the repaired vehicle category.", { exact: true }).isVisible(), true);
+  assert.equal(await sparse.locator("#trend .line-path").count(), 1, "Jan has a point but no line across missing February");
+  assert.equal(await sparse.locator('.trend-month-hit[data-month="2024-01"]').count(), 1);
+  assert.equal(await sparse.locator('.trend-month-hit[data-month="2024-02"]').count(), 0);
+  assert.equal(await sparse.getByText("Gaps are months without data, not zero registrations.", { exact: true }).isVisible(), true);
+  assert.match(await sparse.locator("#fuelBreakdown").innerText(), /unavailable/);
+  assert.equal(await sparse.locator("#toggleEvidence").isVisible(), false);
+  assert.equal(await sparse.locator("#rawBreakdown > summary").isVisible(), true);
+  assert.deepEqual(errors, []);
+  console.log("Dashboard checks passed: starter, scope, single source, keyboard fuel drill-down, disclosure, missing vs zero, six viewport widths.");
+} finally {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+}
