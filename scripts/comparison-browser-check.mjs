@@ -14,12 +14,19 @@ function payload(query='',filters=null){
   const right=/2026|right|Delhi/i.test(query),year=right?2026:2025;
   let trend=[0,100,200,300].map((count,i)=>({month:`${year}-${String(i+1).padStart(2,'0')}`,count:right?count*2:count}));
   if(/full/i.test(query))trend=[1412,1419,1368,1107,1211,1225,1545,1250,1328,1561,1862,1428].slice(0,right?10:12).map((count,i)=>({month:`${year}-${String(i+1).padStart(2,'0')}`,count:right?Math.round(count*1.2):count}));
+  if(/large/i.test(query))trend=trend.map(item=>({...item,count:item.count*1234567}));
   if(/gap/i.test(query))trend=trend.filter((_,i)=>i!==1);
   if(/zero/i.test(query))trend=trend.map(item=>({...item,count:0}));
   if(/invalid/i.test(query))trend=[{month:`${year}-01`,count:null},{month:`${year}-02`,count:'bad'},{month:`${year}-03`,count:0}];
   const missing=/missing/i.test(query); if(missing)trend=[];
   const total=trend.reduce((sum,item)=>sum+(typeof item.count==='number'?item.count:0),0);
-  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-04`},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:'2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
+  const richScope = /scoped/i.test(query) ? {
+    rto: right ? 'BENGALURU ELECTRONIC CITY - KA51' : 'GREATER NOIDA GAUTAM BUDDHA NAGAR - UP16',
+    selectedVehicleClasses:['LIGHT PASSENGER MOTOR VEHICLE'],
+    selectedFuelTypes:[right ? 'DIESEL' : 'PETROL'],
+    excludedNorms: right ? ['BHARAT STAGE III'] : [],
+  } : {};
+  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-04`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:[{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
 }
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://fixture');
@@ -137,10 +144,39 @@ try{
     if (!await evidence.getAttribute('open') && !await page.locator('#compareSharedSource').isVisible()) {
       await page.getByText('Source & coverage',{exact:true}).click();
     }
-    assert.equal(await page.getByText('Fixture archive',{exact:true}).count(),1);
+    assert.equal(await page.getByText(/Fixture archive/).count(),1);
+    assert.match(await page.locator('#compareSharedSource').innerText(), /Fetched.*IST/);
+    assert.doesNotMatch(await page.locator('#leftSource').innerText(), /Fetched/);
+    assert.doesNotMatch(await page.locator('#rightSource').innerText(), /Fetched/);
     assert.equal(await page.getByText('A common coverage note.',{exact:true}).count(),1);
     assert.match(await page.locator('#leftWarnings').innerText(),/Scope A note/);
     assert.match(await page.locator('#rightWarnings').innerText(),/Scope B note/);
+  });
+  await check('Shared applied filters are shown once; different fetch times and filters stay on the right scope',async()=>{
+    await compare('scoped large shared-warning left 2025','scoped different-time large shared-warning right 2026');
+    assert.equal(await page.locator('#compareSharedFilters').innerText(),'Both · Class: LIGHT PASSENGER MOTOR VEHICLE');
+    assert.equal(await page.locator('#leftQuickFilters').innerText(),'Fuel: PETROL');
+    assert.match(await page.locator('#rightQuickFilters').innerText(),/Fuel: DIESEL · Exclude norm: BHARAT STAGE III/);
+    assert.match(await page.locator('#leftQuickScope').innerText(),/GREATER NOIDA/);
+    assert.match(await page.locator('#rightQuickScope').innerText(),/BENGALURU ELECTRONIC CITY/);
+    if (!await page.locator('#compareEvidence').getAttribute('open') && !await page.locator('#compareSharedSource').isVisible()) {
+      await page.getByText('Source & coverage',{exact:true}).click();
+    }
+    assert.equal(await page.locator('#compareSharedSource').innerText(),'Fixture archive');
+    assert.match(await page.locator('#leftSource').innerText(),/5:30.*IST/);
+    assert.match(await page.locator('#rightSource').innerText(),/3:30.*IST/);
+    await page.setViewportSize({width:320,height:900});
+    const enlarge = await page.addStyleTag({content:'html { font-size: 200% !important; }'});
+    try {
+      await page.locator('#compareSideDetails > summary').click();
+      const screen = await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
+      assert.equal(screen.scroll,screen.width,'Long labels or large counts overflow the page');
+      assert.match(await page.locator('#leftTotal').innerText(),/74,07,40,200/);
+      await page.screenshot({path:path.join(out,'long-scopes-narrow-200pct.png'),fullPage:true});
+    } finally {
+      await enlarge.evaluate(el=>el.remove());
+      await page.setViewportSize({width:1440,height:1000});
+    }
   });
   await check('Unsubmitted edits leave the previous scoped answer intact',async()=>{
     await compare('left 2025','right 2026');

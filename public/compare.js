@@ -25,6 +25,7 @@ const evidencePanel = document.querySelector("#compareEvidence");
 const sideDetails = document.querySelector("#compareSideDetails");
 const quickTotals = document.querySelector("#compareQuickTotals");
 const draftNote = document.querySelector("#compareDraftNote");
+const sharedFilters = document.querySelector("#compareSharedFilters");
 const monthNames = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
 const doubleBarChart = document.querySelector("#doubleBarChart");
 const appFrame = document.querySelector(".app-frame");
@@ -120,6 +121,7 @@ function resetSide(prefix, query, status = "Waiting") {
   setText(`${prefix}ResultMeta`, "");
   setText(`${prefix}Total`, "—");
   document.querySelector(`#${prefix}QuickTotal`).hidden = true;
+  setText(`${prefix}QuickFilters`, "");
   setText(`${prefix}Average`, "-");
   setText(`${prefix}Peak`, "-");
   setText(`${prefix}Rows`, "-");
@@ -145,7 +147,7 @@ function resetCompareState(message = "Run both queries to compare totals.") {
   comparisonResults.left = comparisonResults.right = null;
   deltaSummary.textContent = message;
   compareInsight.hidden = true;
-  chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = true;
+  chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = sharedFilters.hidden = true;
   evidencePanel.open = sideDetails.open = false;
   doubleBarChart.replaceChildren();
   resetSide("left", leftQuery.value.trim());
@@ -310,21 +312,23 @@ function renderEvidence(prefix, data, status) {
   evidencePanel.hidden = false;
   document.querySelector(`#${prefix}Evidence`).hidden = false;
   const refreshedAt = Date.parse(data.freshness?.lastFetchedAt);
-  const time = Number.isFinite(refreshedAt)
-    ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(refreshedAt)
-    : null;
+  const time = Number.isFinite(refreshedAt) ? refreshedAt : null;
+  const when = (timestamp) => new Intl.DateTimeFormat("en-IN", {
+    day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata",
+  }).format(timestamp) + " IST";
   comparisonEvidence[prefix] = { status, source: data.freshness?.source, time, warnings: dataWarnings(data) };
   const { left, right } = comparisonEvidence;
   const sharedSource = left?.source && left.source === right?.source ? left.source : "";
   const shared = document.querySelector("#compareSharedSource");
-  shared.hidden = !sharedSource;
-  shared.textContent = sharedSource;
+  const sharedTime = left?.time != null && left.time === right?.time ? left.time : null;
+  shared.textContent = [sharedSource, sharedTime != null && `Fetched ${when(sharedTime)}`].filter(Boolean).join(" · ");
+  shared.hidden = !shared.textContent;
   const sharedWarnings = left?.warnings.filter((warning) => right?.warnings.includes(warning)) ?? [];
   renderEvidenceWarnings(document.querySelector("#compareSharedWarnings"), sharedWarnings, "li");
   for (const side of ["left", "right"]) {
     const entry = comparisonEvidence[side];
     if (!entry) continue;
-    setText(`${side}Source`, [entry.status, !sharedSource && entry.source, entry.time && `Fetched ${entry.time}`].filter(Boolean).join(" · "));
+    setText(`${side}Source`, [entry.status, !sharedSource && entry.source, sharedTime == null && entry.time != null && `Fetched ${when(entry.time)}`].filter(Boolean).join(" · "));
     renderEvidenceWarnings(document.querySelector(`#${side}Warnings`),
       entry.warnings.filter((warning) => !sharedWarnings.includes(warning)), "div");
   }
@@ -342,6 +346,41 @@ function monthsInScope(filters = {}) {
   return index(filters.to) - index(filters.from) + 1;
 }
 
+const scopeQualifierGroups = [
+  ["Fuel", ["selectedFuelTypes", "fuelFilters", "fuelType", "fuelSegment"], "excludedFuelTypes"],
+  ["Group", ["selectedVehicleGroups"], "excludedVehicleGroups"],
+  ["Class", ["selectedVehicleClasses", "vehicleClasses"], "excludedVehicleClasses"],
+  ["Category", ["selectedVehicleCategories", "vehicleCategories"], "excludedVehicleCategories"],
+  ["Norm", ["selectedNorms", "norms"], "excludedNorms"],
+];
+
+function scopeQualifiers(filters) {
+  if (!filters) return null;
+  const labels = (value) => (Array.isArray(value) ? value : [value])
+    .filter((item) => typeof item === "string" && item.trim() && !/^(all|any|none)$/i.test(item.trim()))
+    .map(item => item.trim()).sort();
+  return scopeQualifierGroups.flatMap(([label, included, excluded]) => {
+    const include = included.map((key) => labels(filters[key])).find((values) => values.length);
+    const exclude = labels(filters[excluded]);
+    return [
+      include && `${label}: ${include.join(", ")}`,
+      exclude.length && `Exclude ${label.toLowerCase()}: ${exclude.join(", ")}`,
+    ].filter(Boolean);
+  });
+}
+
+function renderScopeQualifiers() {
+  const a = scopeQualifiers(comparisonResults.left?.filters);
+  const b = scopeQualifiers(comparisonResults.right?.filters);
+  const common = a && b ? a.filter(label => b.includes(label)) : [];
+  sharedFilters.hidden = !common.length;
+  sharedFilters.textContent = common.length ? `Both · ${common.join(" · ")}` : "";
+  for (const [side, values, other] of [["left", a, b], ["right", b, a]]) {
+    const specific = values?.filter(label => !common.includes(label));
+    setText(`${side}QuickFilters`, specific?.join(" · ") || (values?.length === 0 && other?.length ? "No additional filters" : ""));
+  }
+}
+
 function renderSide(prefix, query, data, status = statusLabel(data)) {
   comparisonResults[prefix] = data;
   const statusEl = document.querySelector(`#${prefix}Status`);
@@ -357,6 +396,7 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   const scope = data.filters ?? {};
   const location = scope.rto && !/^all\b/i.test(scope.rto) ? scope.rto : scope.state;
   setText(`${prefix}QuickScope`, [location, periodLabel(scope)].filter(Boolean).join(" · "));
+  renderScopeQualifiers();
   quickTotals.hidden = false;
   document.querySelector(`#${prefix}QuickTotal`).hidden = false;
   setText(`${prefix}Average`, trusted ? fmt.format(Math.round(data.summary.monthlyAverage)) : "—");
@@ -465,7 +505,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
   compareBtn.textContent = "Comparing...";
   deltaSummary.textContent = "Comparing registrations…";
   compareInsight.hidden = true;
-  chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = true;
+  chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = sharedFilters.hidden = true;
   doubleBarChart.replaceChildren();
 
   const left = leftQuery.value.trim();

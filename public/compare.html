@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="/styles.css" />
 
     <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v5" />
-    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v5" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v6" />
+    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v6" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -79,13 +79,16 @@
             <span class="compare-scope-key left">A · Baseline</span>
             <strong id="leftTotal">—</strong><span class="status-pill" id="leftStatus" hidden></span>
             <small id="leftQuickScope"></small>
+            <small id="leftQuickFilters"></small>
           </div>
           <div class="compare-quick-total" id="rightQuickTotal" hidden>
             <span class="compare-scope-key right">B · Comparison</span>
             <strong id="rightTotal">—</strong><span class="status-pill" id="rightStatus" hidden></span>
             <small id="rightQuickScope"></small>
+            <small id="rightQuickFilters"></small>
           </div>
         </div>
+        <p class="compare-qualifiers" id="compareSharedFilters" hidden></p>
         <p class="compare-insight" id="compareInsight" hidden></p>
         <details class="compare-evidence" id="compareEvidence" hidden>
           <summary>Source &amp; coverage</summary>
@@ -168,7 +171,7 @@
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js?v=compare-workspace-v5"></script>
-    <script src="/compare.js?v=compare-workspace-v5"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v6"></script>
+    <script src="/compare.js?v=compare-workspace-v6"></script>
   </body>
 </html>
