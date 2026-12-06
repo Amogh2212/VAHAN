@@ -76,6 +76,19 @@ return http.createServer(async(req,res)=>{
    if(body.query?.includes('missing')){data.dataStatus='missing';data.rows=[];data.trend=[];data.fuelBreakdown=[];data.summary={total:0,monthlyAverage:0};}
    if(body.query?.includes('failed')){status=503;data={error:'Fixture: source unavailable. Try again later.'};}
    if(body.query?.includes('slow'))await new Promise(r=>setTimeout(r,1400));
+ }else if(url.pathname==='/api/compare/maker-search' && req.method==='GET'){
+   const q=url.searchParams.get('q')?.trim().toLowerCase() ?? '';
+   requests.push({makerSearch:q});
+   data={makers:['BMW INDIA PVT LTD','MARUTI SUZUKI INDIA LTD'].filter(name=>q.length>=2 && name.toLowerCase().includes(q))};
+ }else if(url.pathname==='/api/compare/makers' && req.method==='POST'){
+   let text='';for await(const part of req)text+=part;
+   const body=JSON.parse(text);requests.push({makerComparison:body});
+   data={maker:body.maker,sides:(body.sides ?? []).map(({scope,total})=>{
+     if (!noidaSlice(scope)) return {status:'unavailable',count:null,share:null};
+     const rates=body.maker==='BMW INDIA PVT LTD'?[.004,.003]:[.12,.13];
+     const count=Math.round(total*rates[scope.from.startsWith('2024')?0:1]);
+     return {status:'ready',count,share:total>0?count/total*100:null};
+   })};
  }else if(url.pathname==='/api/compare/segment-drivers' && req.method==='POST'){
    let text='';for await(const part of req)text+=part;
    const body=JSON.parse(text);requests.push({segmentDrivers:body.sides});

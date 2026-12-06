@@ -34,3 +34,9 @@ The **Prior year** toggle overlays a dotted line on the same registration chart 
 **Compare this result** opens the existing Compare page with the exact dashboard filters and a supported result on the left. The right starts blank; no comparison query runs just by opening the page. In the local preview, try “Vehicle registrations in Noida in 2023” on the right.
 
 With **Prior year** on, the chart marks one month: the biggest absolute registration difference from the same month last year. The callout says whether registrations rose or fell. Unmatched months and no-change ties do not produce a highlight; if two nonzero differences tie, the earlier month is shown. It uses the existing overlay data without a new request.
+
+### Compare makers (branch experiment)
+
+After a complete A/B comparison, search the official VAHAN maker catalog. The list is not the Top 5 and selecting a maker reuses each side's resolved filters and dates. The lookup sends only that maker, plus a separate market-total check for the share. Counts come from reconciled VAHAN Public Dashboard active-record data. Shares are withheld when the market denominator does not match the corresponding comparison result. Missing data is not zero and either side can be retried without removing a good result. This experiment supports up to 24 closed months per side and does not query exclusion filters or write to a database. Verified observations use a bounded 15-minute in-process cache.
+
+Checks: `node scripts/compare-makers-check.mjs` and `node scripts/compare-makers-browser-check.mjs`. The fixture preview labels its figures as sample data.

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
+import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
 import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
 import { buildDashboardComparisons, dashboardComparisonEvidence } from "./lib/dashboard-comparisons.mjs";
 import { registrationFuelBreakdown, selectRegistrationAnswerRows } from "./lib/registration-answer-evidence.mjs";
@@ -5836,6 +5837,8 @@ function startLiveRefreshJob({
 }
 
 // The editor submits a complete scope, never a patch to an earlier query.
+const compareMakerLookup = createMakerComparison();
+
 export function normalizeStructuredDashboardFilters(input, vocabulary = buildSemanticVocabulary(), rows = [], catalog = { states: [] }) {
   const fail = (message) => { throw Object.assign(new Error(message), { statusCode: 400 }); };
   if (!input || typeof input !== "object" || Array.isArray(input)) fail("Filters must be an object.");
@@ -8004,6 +8007,31 @@ const server = http.createServer(async (request, response) => {
         ...link,
         deepLink: telegramDeepLink(link.code),
       });
+      return;
+    }
+    if ((request.method === "GET" && url.pathname === "/api/compare/maker-search")
+      || (request.method === "POST" && url.pathname === "/api/compare/makers")) {
+      const user = await currentUser(request);
+      await enforceRateLimit(request, "dashboard-query", user?.id ?? null);
+      const result = await withExpensiveSlot(async () => {
+        if (request.method === "GET") {
+          return { makers: await compareMakerLookup.searchMakers(url.searchParams.get("q")) };
+        }
+        const body = await readBody(request);
+        if (!Array.isArray(body?.sides) || body.sides.length !== 2) {
+          throw Object.assign(new Error("Send two complete comparison scopes."), { statusCode: 400 });
+        }
+        const { rows, catalog } = await loadQueryMetadata();
+        const vocabulary = buildSemanticVocabulary(rows);
+        const sides = body.sides.map(side => makerSide(
+          normalizeStructuredDashboardFilters(side?.scope, vocabulary, rows, catalog), side?.total));
+        return compareMakerLookup.lookup(body.maker, sides);
+      }).catch(error => {
+        if (error.statusCode) throw error;
+        console.warn(`[compare-makers] Catalog unavailable: ${safeErrorMessage(error)}`);
+        throw Object.assign(new Error("VAHAN maker data is temporarily unavailable. Try again."), { statusCode: 502 });
+      });
+      sendJson(response, 200, result);
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/compare/segment-drivers") {

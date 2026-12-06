@@ -9,8 +9,8 @@
     <link rel="stylesheet" href="/styles.css" />
 
     <link rel="stylesheet" href="/atlas.css" />
-    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v12" />
-    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v12" />
+    <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v13" />
+    <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v13" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -147,6 +147,31 @@
         <p class="compare-drivers-note compare-drivers-basis" id="compareDriversBasis" hidden>Other is the remainder after the known categories. Light 4-wheelers include light motor and light passenger vehicles.</p>
       </section>
 
+      <section class="panel compare-panel compare-makers" id="compareMakers" aria-labelledby="compareMakersTitle" hidden>
+        <div class="compare-drivers-head">
+          <h2 id="compareMakersTitle">Compare makers</h2>
+          <span class="compare-drivers-badge" id="compareMakersSample" hidden>Sample data</span>
+        </div>
+        <p class="compare-drivers-note">Search VAHAN’s catalog, including makers outside the Top 5. Uses the dates, locations, and filters from A and B.</p>
+        <form class="compare-maker-form" id="compareMakerSearch">
+          <div class="compare-maker-field"><label for="compareMakerTerm">Maker name</label>
+            <input type="search" id="compareMakerTerm" placeholder="e.g. BMW India" minlength="2" maxlength="160" required></div>
+          <button type="submit">Search makers</button>
+        </form>
+        <div class="compare-maker-form" id="compareMakerChoices" hidden>
+          <div class="compare-maker-field"><label for="compareMakerSelect">Matching makers</label><select id="compareMakerSelect"></select></div>
+          <button type="button" id="compareMakerAdd">Add maker</button>
+        </div>
+        <p class="compare-drivers-note" id="compareMakerStatus" role="status"></p>
+        <div class="compare-fuel-scroll">
+          <table class="compare-drivers-table" id="compareMakersTable" aria-label="Maker registration comparison" hidden>
+            <thead><tr><th scope="col">Maker</th><th scope="col">A · Count / share</th><th scope="col">B · Count / share</th><th scope="col">Change (B − A)</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="compareMakersRows"></tbody>
+          </table>
+        </div>
+        <p class="compare-drivers-note compare-drivers-basis" id="compareMakersBasis" hidden>VAHAN Public Dashboard, active records only. Share is shown only when VAHAN’s market total matches the comparison total.</p>
+      </section>
+
       <details class="compare-side-details panel compare-panel" id="compareSideDetails" hidden>
         <summary>Fuel mix comparison</summary>
         <p id="fuelCoverageNote" class="compare-empty"></p>
@@ -160,10 +185,11 @@
     </main>
     </div>
     <script src="/system.js"></script>
-    <script src="/compare-chart.js?v=compare-workspace-v12"></script>
-    <script src="/compare-dates.js?v=compare-workspace-v12"></script>
-    <script src="/compare-ev.js?v=compare-workspace-v12"></script>
-    <script src="/compare-month-zoom.js?v=compare-workspace-v12"></script>
-    <script src="/compare.js?v=compare-workspace-v12"></script>
+    <script src="/compare-chart.js?v=compare-workspace-v13"></script>
+    <script src="/compare-dates.js?v=compare-workspace-v13"></script>
+    <script src="/compare-ev.js?v=compare-workspace-v13"></script>
+    <script src="/compare-month-zoom.js?v=compare-workspace-v13"></script>
+    <script src="/compare-makers.js?v=compare-workspace-v13"></script>
+    <script src="/compare.js?v=compare-workspace-v13"></script>
   </body>
 </html>

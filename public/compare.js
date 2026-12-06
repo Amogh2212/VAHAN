@@ -128,10 +128,25 @@ const monthZoom = window.CompareMonthZoom?.bind(document.querySelector("#compare
   buildScope:result=>driverScope(result)?.scope ?? null,
 });
 
+const makerPanel = window.CompareMakers?.bind(document.querySelector("#compareMakers"));
+
+function makerComparisonSide(data) {
+  const scope = resolvedCompareScope(data);
+  const f = data?.filters;
+  if (!scope || !["complete","live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending"
+    || f.cappedFutureDateRange || !Number.isSafeInteger(data?.summary?.total) || data.summary.total < 0
+    || monthsInScope(scope) > 24 || scope.from < "2015-01" || scope.to >= new Intl.DateTimeFormat("sv-SE",
+      {year:"numeric", month:"2-digit", timeZone:"Asia/Kolkata"}).format(new Date())
+    || ["excludedFuelTypes","excludedVehicleClasses","excludedVehicleCategories","excludedNorms"].some(key => scope[key]?.length)
+    || (scope.fuelSegment === "NON_EV" && !scope.selectedFuelTypes?.length)) return null;
+  return { scope, total: data.summary.total };
+}
+
 function resetCompareExtras() {
   resetDateMatch();
   window.CompareEV?.render(evPanel,null,null);
   monthZoom?.reset();
+  makerPanel?.reset();
 }
 
 function driverScope(data) {
@@ -304,6 +319,7 @@ function resetSide(prefix, query, status = "Waiting") {
 function setDraftNote(message = "") {
   draftNote.hidden = !message;
   draftNote.textContent = message;
+  if (message) makerPanel?.reset();
 }
 
 function resetCompareState(message = "Run both queries to compare totals.") {
@@ -587,6 +603,9 @@ function renderDelta(leftData, rightData) {
   compareInsight.hidden = true;
   renderDateMatch(leftData,rightData);
   window.CompareEV?.render(evPanel,leftData,rightData);
+  const makerSides = sides.map(makerComparisonSide);
+  makerPanel?.setSides(draftNote.hidden && makerSides.every(Boolean) ? makerSides : null,
+    sides.every(side => side.persistenceStatus === "fixture") || sides.some(side => /fixture/i.test(side.freshness?.source ?? "")));
   if (sides.some(unavailable)) {
     deltaSummary.textContent = "Difference unavailable until both results have data.";
     return;
