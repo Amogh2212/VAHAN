@@ -1,0 +1,11 @@
+.map-state-trend-card { display: grid; gap: 5px; margin-block: 8px 12px; min-width: 0; }
+.map-state-trend-card summary { cursor: pointer; font-size: .82rem; font-weight: 700; }
+.map-state-trend-chart { display: block; width: 100%; color: var(--accent-text); }
+.map-state-trend-chart text { fill: var(--text-secondary); font-size: 10px; }
+.map-state-trend-chart line { stroke: var(--border-subtle); stroke-width: 1; }
+.map-state-trend-chart .map-state-trend-line { stroke: currentColor; stroke-width: 2; }
+.map-state-trend-chart circle { fill: currentColor; }
+.map-state-trend-card table { width: 100%; text-align: end; font-size: .75rem; border-collapse: collapse; }
+.map-state-trend-card caption { text-align: start; padding-block: 5px; color: var(--text-secondary); }
+.map-state-trend-card table th:first-child { text-align: start; }
+.map-state-trend-card table :is(th, td) { padding: 4px 2px; border-bottom: 1px solid var(--border-subtle); }

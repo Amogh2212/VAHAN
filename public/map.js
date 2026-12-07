@@ -1,12 +1,16 @@
 const mapSvg = document.querySelector("#indiaMap");
 const mapStateSelect = document.querySelector("#mapStateSelect");
 const mapTooltip = document.querySelector("#mapTooltip");
+const mapHoverHint = document.querySelector("#mapHoverHint");
 const coverageText = document.querySelector("#coverageText");
 const mapFilters = document.querySelector("#mapFilters");
 const mapQueryInput = document.querySelector("#mapQueryInput");
 const mapPanelTitle = document.querySelector(".map-panel-head h2");
 const mapLegend = document.querySelector(".map-legend");
 const mapColorToggle = document.querySelector(".map-color-toggle");
+const mapVehicles = document.querySelector("#mapVehicles");
+const mapTrendSlot = document.querySelector("#mapTrendSlot");
+const mapCompareHandoff = document.querySelector("#mapCompareHandoff");
 const fetchAllStatesBtn = document.querySelector("#fetchAllStatesBtn");
 const mapFetchStatus = document.querySelector("#mapFetchStatus");
 const mapFetchProgress = document.querySelector("#mapFetchProgress");
@@ -30,6 +34,13 @@ const featureSidebar = document.querySelector("#featureSidebar");
 const fmt = new Intl.NumberFormat("en-IN");
 const pctFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 let stateSelectionRequest = 0;
+let mapSummaryRequest = 0;
+let appliedMapParams = null;
+let mapCoverage = null;
+let vehicleSegment = "";
+let previousMap = null;
+let previousStates = new Map();
+let changeStatus = "";
 const CLIENT_FETCH_STATES = [
   "Andaman and Nicobar Islands",
   "Andhra Pradesh",
@@ -133,7 +144,7 @@ function mapValue(item, filters = latestMapFilters) {
 }
 
 function comparisonBaseline(filters = latestMapFilters) {
-  const loaded = [...stateData.values()].filter((item) => item.rowCount > 0);
+  const loaded = [...stateData.values()].filter((item) => Number.isFinite(mapValue(item, filters)));
   if (!loaded.length) return null;
   if (mapMetric(filters) === "registrations") {
     const total = loaded.reduce((sum, item) => sum + item.total, 0);
@@ -161,8 +172,50 @@ function formatComparisonDelta(delta, filters = latestMapFilters) {
   return mapMetric(filters) === "registrations" ? signedCount(delta) : signedPercentPoints(delta);
 }
 
+function mapChange(item) {
+  const prior = previousStates.get(item?.state);
+  if (item?.status !== "complete" || prior?.status !== "complete" ||
+      ![item.evShare, prior.evShare, item.evTotal, prior.evTotal].every(Number.isFinite)) return null;
+  return { share: (item.evShare - prior.evShare) * 100, evs: item.evTotal - prior.evTotal, prior };
+}
+
+function changeValue(value) {
+  if (!Number.isFinite(value)) return "No comparison";
+  const clean = Math.abs(value) < .05 ? 0 : value;
+  return `${clean > 0 ? "+" : ""}${pctFmt.format(clean)} pp`;
+}
+
+function visibleValue(item) {
+  return mapColorMode === "change" ? mapChange(item)?.share ?? null : mapValue(item);
+}
+
+function visibleFormatted(item) {
+  return mapColorMode === "change" ? changeValue(visibleValue(item)) : formatMapValue(visibleValue(item));
+}
+
+function changeLevel(item) {
+  const change = mapChange(item);
+  if (!change) return "is-empty";
+  if (change.share <= -5 + 1e-9) return "compare-lowest";
+  if (change.share <= -1 + 1e-9) return "compare-low";
+  if (change.share >= 5 - 1e-9) return "compare-highest";
+  if (change.share >= 1 - 1e-9) return "compare-high";
+  return "compare-mid";
+}
+
+function dateRange(filters) {
+  return filters?.from === filters?.to ? filters?.from : `${filters?.from} to ${filters?.to}`;
+}
+
+function changeNote() {
+  if (!previousMap) return changeStatus || "Loading prior-year data…";
+  const matched = [...stateData.values()].filter(mapChange).length;
+  return `${dateRange(latestMapFilters)} vs ${dateRange(previousMap.filters)} · ${matched}/${mapCoverage.totalStates} matched`;
+}
+
 function levelFor(item) {
-  if (!item || item.rowCount === 0 || item.evShare === null) return "is-empty";
+  if (mapColorMode === "change") return changeLevel(item);
+  if (!Number.isFinite(mapValue(item))) return "is-empty";
   if (mapColorMode === "compare") return comparisonLevelFor(item);
   if (mapMetric() === "registrations") return "level-2";
   if (item.evShare >= 0.3) return "level-4";
@@ -200,14 +253,18 @@ function legendAllows(item) {
 
 function legendItems(filters = latestMapFilters) {
   const nextMetric = mapMetric(filters);
+  if (mapColorMode === "change") {
+    return [["is-empty", "No match"], ["compare-lowest", "≤ −5 pp"], ["compare-low", "−5 to −1 pp"],
+      ["compare-mid", "Less than 1 pp"], ["compare-high", "+1 to +5 pp"], ["compare-highest", "≥ +5 pp"]];
+  }
   if (mapColorMode === "compare") {
     return [
       ["is-empty", "No data"],
-      ["compare-lowest", "Far below avg"],
-      ["compare-low", "Below avg"],
-      ["compare-mid", "Near avg"],
-      ["compare-high", "Above avg"],
-      ["compare-highest", "Far above avg"],
+      ["compare-lowest", "Far below"],
+      ["compare-low", "Below"],
+      ["compare-mid", "Near average"],
+      ["compare-high", "Above"],
+      ["compare-highest", "Far above"],
     ];
   }
   if (nextMetric === "registrations") {
@@ -245,6 +302,7 @@ function currentParams() {
   if (query) params.set("query", query);
   if (from) params.set("from", from);
   if (to) params.set("to", to);
+  if (vehicleSegment) params.set("vehicleSegment", vehicleSegment);
   return params;
 }
 
@@ -253,6 +311,7 @@ function currentBody() {
     query: mapQueryInput?.value.trim() ?? "",
     from: document.querySelector("#mapFrom")?.value.trim() || null,
     to: document.querySelector("#mapTo")?.value.trim() || null,
+    vehicleSegment,
     vehicleCategories: [],
     norms: [],
     vehicleClasses: [],
@@ -276,10 +335,14 @@ function validateMonthRange() {
 }
 
 function dashboardQuery(state, rto = null) {
-  const from = document.querySelector("#mapFrom")?.value.trim();
-  const to = document.querySelector("#mapTo")?.value.trim();
-  const baseQuery = mapQueryInput?.value.trim() || "registrations";
+  const params = appliedMapParams ?? currentParams();
+  const from = latestMapFilters?.from ?? params.get("from");
+  const to = latestMapFilters?.to ?? params.get("to");
+  const baseQuery = (params.get("query") || "registrations")
+    .replace(/\b(?:across\s+(?:all\s+)?states|all\s+states|across\s+india|pan\s+india)\b/gi, "").trim();
   const location = rto ? `${rto}, ${state}` : state;
+  // The dashboard text parser has no guaranteed equivalent for these exact category pairs.
+  if (latestMapFilters?.vehicleSegment) return null;
   const parts = [baseQuery, "in", location];
   if (from && to) parts.push(`from ${from} to ${to}`);
   return parts.join(" ");
@@ -299,9 +362,6 @@ function renderMapSkeleton() {
 
   for (const group of mapSvg.querySelectorAll(".map-state-group")) {
     const path = group.querySelector("path");
-    path.addEventListener("mouseenter", (event) => showTooltip(event, group.dataset.state));
-    path.addEventListener("mousemove", (event) => moveTooltip(event));
-    path.addEventListener("mouseleave", hideTooltip);
     path.addEventListener("click", () => {
       if (selectedState === group.dataset.state) {
         resetZoom();
@@ -330,54 +390,44 @@ function applyMapData(states) {
       legendAllows(item) ? "" : "is-muted",
     ].filter(Boolean);
     path.className.baseVal = classes.join(" ");
+    path.setAttribute("aria-pressed", String(selectedState === group.dataset.state));
     path.setAttribute(
       "aria-label",
-      `${group.dataset.state}: ${item?.rowCount ? `${metricLabel()} ${formatMapValue(mapValue(item))}` : "no saved data"}`,
+      `${group.dataset.state}: ${Number.isFinite(visibleValue(item)) ? `${mapColorMode === "change" ? "EV share change" : metricLabel()} ${visibleFormatted(item)}` : "no data"}`,
     );
   }
   renderBucketList();
+  if (!selectedState) renderMapRankings();
 }
 
-function showTooltip(event, state) {
+function showTooltip(state) {
   const item = stateData.get(state);
   activeTooltipState = state;
-  const primaryLabel = metricLabel();
-  const primaryValue = formatMapValue(mapValue(item));
+  const change = mapColorMode === "change" ? mapChange(item) : null;
+  const primaryLabel = mapColorMode === "change" ? "EV share change" : metricLabel();
+  const primaryValue = visibleFormatted(item);
   const baseline = comparisonBaseline();
   const delta = comparisonDelta(item);
-  const comparisonRows = mapColorMode === "compare"
-    ? `
-      <span>India avg: ${escapeHtml(formatMapValue(baseline))}</span>
-      <span>Diff: ${escapeHtml(formatComparisonDelta(delta))}</span>
-    `
+  const comparisonRows = mapColorMode === "compare" && Number.isFinite(delta)
+    ? `<span>${escapeHtml(formatComparisonDelta(delta))} vs ${escapeHtml(benchmarkLabel().toLowerCase())} (${escapeHtml(formatMapValue(baseline))})</span>`
     : "";
   mapTooltip.innerHTML = `
     <strong>${escapeHtml(state)}</strong>
-    <span>${escapeHtml(primaryLabel)}: ${escapeHtml(primaryValue)}</span>
+    <div class="map-tooltip-value"><span>${escapeHtml(primaryLabel)}</span><b>${escapeHtml(primaryValue)}</b></div>
     ${comparisonRows}
-    <span>EV: ${item?.evTotal == null ? "Unavailable" : fmt.format(item.evTotal)}</span>
-    <span>Total: ${item?.total == null ? "Unavailable" : fmt.format(item.total)}</span>
-    <span>RTOs: ${fmt.format(item?.rtoCount ?? 0)}</span>
+    ${change
+      ? `<span>${percent(change.prior.evShare)} → ${percent(item.evShare)} · ${signedCount(change.evs)} EVs</span>`
+      : mapColorMode !== "change" && mapMetric() === "ev_share" && Number.isFinite(mapValue(item))
+        ? `<span>${fmt.format(item.evTotal)} EVs / ${fmt.format(item.total)} registrations</span>` : ""}
   `;
   mapTooltip.hidden = false;
-  moveTooltip(event);
-}
-
-function moveTooltip(event) {
-  const activeState = stateFromPointer(event);
-  if (!activeState) {
-    hideTooltip();
-    return;
-  }
-  if (activeState !== activeTooltipState) showTooltip(event, activeState);
-  const stageBox = document.querySelector("#mapStage").getBoundingClientRect();
-  mapTooltip.style.left = `${event.clientX - stageBox.left + 14}px`;
-  mapTooltip.style.top = `${event.clientY - stageBox.top + 14}px`;
+  mapHoverHint.hidden = true;
 }
 
 function hideTooltip() {
   activeTooltipState = null;
   mapTooltip.hidden = true;
+  mapHoverHint.hidden = false;
 }
 
 function stateFromPointer(event) {
@@ -392,23 +442,18 @@ function pointerIsInsidePath(event, path) {
   if (!path?.getScreenCTM) return false;
   const matrix = path.getScreenCTM();
   if (!matrix) return false;
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-  if (typeof path.isPointInFill === "function" && !path.isPointInFill(point)) return false;
-  if (typeof path.isPointInStroke === "function" && path.isPointInStroke(point)) return true;
-  return typeof path.isPointInFill === "function" ? path.isPointInFill(point) : false;
+  const point = path.ownerSVGElement.createSVGPoint();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  return typeof path.isPointInFill === "function" && path.isPointInFill(point.matrixTransform(matrix.inverse()));
 }
 
 document.querySelector("#mapStage")?.addEventListener("pointermove", (event) => {
+  if (event.pointerType === "touch") return;
   const state = stateFromPointer(event);
-  if (!state) {
-    hideTooltip();
-    return;
-  }
-  if (state !== activeTooltipState) {
-    showTooltip(event, state);
-  } else {
-    moveTooltip(event);
-  }
+  if (state === activeTooltipState) return;
+  if (state) showTooltip(state);
+  else hideTooltip();
 });
 
 document.querySelector("#mapStage")?.addEventListener("pointerleave", hideTooltip);
@@ -430,6 +475,44 @@ function setZoomOutVisible(isVisible) {
   if (!mapZoomOutBtn) return;
   mapZoomOutBtn.hidden = !isVisible;
   mapZoomOutBtn.disabled = !isVisible;
+  resetMapBtn.disabled = !isVisible;
+}
+
+function renderMapHandoff() {
+  window.VahanMapCompareHandoff?.render(mapCompareHandoff, selectedState, latestMapFilters);
+}
+
+function renderTrendControl(state, request) {
+  mapTrendSlot.replaceChildren();
+  mapTrendSlot.hidden = !state || mapMetric() !== "ev_share" ||
+    !!latestMapFilters?.rto || (!!latestMapFilters?.state && latestMapFilters.state !== state);
+  if (mapTrendSlot.hidden) return;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "12-month EV share trend";
+  const body = document.createElement("div");
+  details.append(summary, body);
+  mapTrendSlot.append(details);
+  let started = false;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || started) return;
+    started = true;
+    body.textContent = "Loading saved monthly data…";
+    try {
+      const params = appliedMapParams ?? currentParams();
+      const response = await fetch(`/api/map/state/${encodeURIComponent(state)}/trend?${params}`);
+      if (!response.ok) throw new Error("Trend unavailable for these filters.");
+      const payload = await response.json();
+      if (request === stateSelectionRequest && details.isConnected) {
+        window.VahanMapStateTrend.render(body, payload);
+      }
+    } catch (error) {
+      if (request === stateSelectionRequest && details.isConnected) {
+        body.textContent = error.message;
+        started = false;
+      }
+    }
+  });
 }
 
 function resetZoom() {
@@ -437,18 +520,21 @@ function resetZoom() {
   selectedState = null;
   if (mapStateSelect) mapStateSelect.value = "";
   latestStateDetailData = null;
+  renderMapHandoff();
+  renderTrendControl(null, stateSelectionRequest);
   mapSvg.setAttribute("viewBox", "0 0 620 760");
   setZoomOutVisible(false);
   applyMapData([...stateData.values()]);
-  selectedStateTitle.textContent = "Select a state";
-  stateSummary.innerHTML = `<p class="compare-empty">Choose a state or UT above the map, or select its shape, to inspect EV share and available RTO rows.</p>`;
-  renderBucketList();
+  hideTooltip();
   rtoList.innerHTML = "";
 }
 
 async function selectState(state) {
   const request = ++stateSelectionRequest;
   selectedState = state;
+  renderMapHandoff();
+  renderTrendControl(state, request);
+  hideTooltip();
   if (mapStateSelect) mapStateSelect.value = CLIENT_FETCH_STATES.includes(state) ? state : "";
   zoomToState(state);
   setZoomOutVisible(true);
@@ -457,7 +543,7 @@ async function selectState(state) {
   stateSummary.innerHTML = `<p class="compare-empty">Loading saved state data.</p>`;
   rtoList.innerHTML = "";
   try {
-    const params = currentParams();
+    const params = appliedMapParams ?? currentParams();
     const response = await fetch(`/api/map/state/${encodeURIComponent(state)}/rtos?${params}`);
     if (!response.ok) throw new Error(`RTO drill-down failed: ${response.status}`);
     const data = await response.json();
@@ -472,7 +558,6 @@ async function selectState(state) {
 function renderStateDetail(data) {
   latestStateDetailData = data;
   const item = data.state;
-  latestMapFilters = data.filters ?? latestMapFilters;
   selectedStateTitle.textContent = item.state;
   const query = dashboardQuery(item.state);
   const primaryLabel = metricLabel(data.filters);
@@ -481,11 +566,16 @@ function renderStateDetail(data) {
   const delta = comparisonDelta(item, data.filters);
   const comparisonMetrics = mapColorMode === "compare"
     ? `
-      <div class="metric"><span>India avg</span><strong>${escapeHtml(formatMapValue(baseline, data.filters))}</strong></div>
+      <div class="metric"><span>${escapeHtml(benchmarkLabel())}</span><strong>${escapeHtml(formatMapValue(baseline, data.filters))}</strong></div>
       <div class="metric"><span>Diff vs avg</span><strong>${escapeHtml(formatComparisonDelta(delta, data.filters))}</strong></div>
     `
     : "";
+  const change = mapColorMode === "change" ? mapChange(stateData.get(item.state)) : null;
+  const changeDetails = mapColorMode === "change" ? (change
+    ? `<p class="map-rank-note"><strong>${escapeHtml(changeValue(change.share))}</strong> EV share (${percent(change.prior.evShare)} → ${percent(stateData.get(item.state).evShare)}), <strong>${signedCount(change.evs)}</strong> EV registrations vs the same months a year earlier.</p>`
+    : '<p class="map-rank-note">No year-over-year comparison for this state.</p>') : "";
   stateSummary.innerHTML = `
+    ${changeDetails}
     <div class="map-metric-grid">
       <div class="metric"><span>${escapeHtml(primaryLabel)}</span><strong>${escapeHtml(primaryValue)}</strong></div>
       <div class="metric"><span>EV registrations</span><strong>${item.evTotal == null ? "Unavailable" : fmt.format(item.evTotal)}</strong></div>
@@ -493,56 +583,72 @@ function renderStateDetail(data) {
       <div class="metric"><span>Saved RTOs</span><strong>${fmt.format(item.rtoCount)}</strong></div>
       ${comparisonMetrics}
     </div>
-    <a class="back-link map-query-link" href="/?query=${encodeURIComponent(query)}">Run dashboard query</a>
+    ${query ? `<a class="back-link map-query-link" href="/?query=${encodeURIComponent(query)}">Run dashboard query</a>` : ""}
   `;
   if (item.missingMonths?.length) {
     const missing = item.missingMonths.map((entry) => `${entry.month}: ${entry.issues.map(mapIssueLabel).join(", ")}`).join("; ");
     stateSummary.insertAdjacentHTML("beforeend", `<p class="compare-empty">State figure unavailable. ${escapeHtml(missing)}. Refresh the missing months before comparing with VAHAN.</p>`);
   }
 
-  if (!item.rowCount) {
-    rtoList.innerHTML = `<p class="compare-empty">No saved data is available for this state in the selected range.</p>`;
+  if (mapMetric(data.filters) === "registrations") {
+    rtoList.innerHTML = data.rtos.length ? data.rtos.map(row => {
+      const link = dashboardQuery(item.state, row.rto);
+      return `<article class="rto-card">
+        <strong>${escapeHtml(row.rto)}</strong>
+        <span>${fmt.format(row.total)} matching registrations</span>
+        ${link ? `<a class="back-link" href="/?query=${encodeURIComponent(link)}">Run query</a>` : ""}
+      </article>`;
+    }).join("") : '<p class="map-rank-note">No saved RTO rows match these filters.</p>';
     return;
   }
-
-  if (!data.rtos.length) {
-    rtoList.innerHTML = `<p class="compare-empty">Only aggregate state data is saved for this state. RTO-level drill-down will appear after RTO rows are loaded.</p>`;
-    return;
-  }
-
-  rtoList.innerHTML = data.rtos
-    .map((rto) => {
-      const rtoQuery = dashboardQuery(item.state, rto.rto);
-      return `
-        <article class="rto-card">
-          <div>
-            <strong>${escapeHtml(rto.rto)}</strong>
-            <span>${rto.months.length ? `${rto.months[0]} to ${rto.months.at(-1)}` : "No month range"}</span>
-          </div>
-          <div class="rto-card-metrics">
-            <span>${mapMetric(data.filters) === "registrations" ? `${fmt.format(rto.total)} registrations` : `${percent(rto.evShare)} EV`}</span>
-            <span>${rto.evTotal == null ? "Unavailable" : fmt.format(rto.evTotal)} / ${rto.total == null ? "Unavailable" : fmt.format(rto.total)}</span>
-          </div>
-          <div class="rto-fuels">${rto.topFuels.map((fuel) => `<span>${escapeHtml(fuel.fuelType)} ${fmt.format(fuel.count)}</span>`).join("")}</div>
-          <a class="back-link" href="/?query=${encodeURIComponent(rtoQuery)}">Run query</a>
-        </article>
-      `;
-    })
-    .join("");
+  window.VahanMapHotspots.render(rtoList, data.rtos, {
+    queryFor: rto => dashboardQuery(item.state, rto),
+    range: data.filters,
+  });
 }
+
+function benchmarkLabel() {
+  if (mapMetric() === "registrations") return "Average per covered state or UT";
+  return mapCoverage?.totalStates === CLIENT_FETCH_STATES.length &&
+    [...stateData.values()].filter((item) => Number.isFinite(mapValue(item))).length === CLIENT_FETCH_STATES.length
+    ? "India EV share" : "Covered-state EV share";
+}
+
+function renderMapRankings() {
+  const focusedState = stateSummary.contains(document.activeElement) ? document.activeElement.dataset.rankState : null;
+  const isChange = mapColorMode === "change";
+  selectedStateTitle.textContent = isChange ? "Biggest movers" : "State rankings";
+  if (selectedLegendLevels.size) {
+    stateSummary.innerHTML = '<p class="map-rank-note">Select a result from the color filter below.</p>';
+    return;
+  }
+  const ranked = [...stateData.values()]
+    .filter((item) => Number.isFinite(visibleValue(item)))
+    .sort((a, b) => (isChange ? Math.abs(visibleValue(b)) - Math.abs(visibleValue(a)) : visibleValue(b) - visibleValue(a))
+      || a.state.localeCompare(b.state)).slice(0, 5);
+  stateSummary.innerHTML = ranked.length
+    ? `<p class="map-rank-note">${isChange ? "Largest rises or falls in EV share, with EV registration changes." : `Top ${ranked.length} by ${mapMetric() === "registrations" ? "registrations" : "EV share"} among states and UTs with data.`}</p>
+        <ol class="map-rankings">${ranked.map((item, index) =>
+          `<li><button class="map-bucket-state" type="button" data-rank-state="${escapeHtml(item.state)}">
+            <span class="map-rank-name"><span class="map-rank-number" aria-hidden="true">${index + 1}</span>${escapeHtml(item.state)}</span>
+            <strong>${escapeHtml(visibleFormatted(item))}${isChange ? `<small>${signedCount(mapChange(item).evs)} EVs</small>` : ""}</strong>
+          </button></li>`).join("")}</ol>`
+    : `<p class="map-rank-note">${escapeHtml(isChange ? (previousMap ? "No states have comparable saved data for both periods." : changeNote()) : "No states or UTs have a value for these filters.")}</p>`;
+  if (focusedState) [...stateSummary.querySelectorAll("[data-rank-state]")]
+    .find((button) => button.dataset.rankState === focusedState)?.focus({ preventScroll: true });
+}
+
+stateSummary.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-rank-state]");
+  if (!button) return;
+  selectState(button.dataset.rankState);
+  selectedStateTitle.focus();
+});
 
 function renderBucketList() {
   if (!mapBucketList) return;
   if (!selectedLegendLevels.size) {
-    mapBucketList.innerHTML = `
-      <section class="map-bucket-card empty">
-        <div class="map-bucket-head">
-          <span class="eyebrow">Selected bucket</span>
-          <strong>No color bucket selected</strong>
-        </div>
-        <p class="compare-empty">Choose a color index filter above the map to see every state in that category.</p>
-      </section>
-    `;
+    mapBucketList.innerHTML = "";
     return;
   }
 
@@ -550,8 +656,8 @@ function renderBucketList() {
   const matchingStates = [...stateData.values()]
     .filter((item) => selectedLegendLevels.has(legendLevelFor(item)))
     .sort((left, right) => {
-      const leftValue = mapValue(left);
-      const rightValue = mapValue(right);
+      const leftValue = visibleValue(left);
+      const rightValue = visibleValue(right);
       if (leftValue === null && rightValue === null) return left.state.localeCompare(right.state);
       if (leftValue === null) return 1;
       if (rightValue === null) return -1;
@@ -563,7 +669,7 @@ function renderBucketList() {
       .map((item) => `
         <button type="button" class="map-bucket-state${selectedState === item.state ? " active" : ""}" data-bucket-state="${escapeHtml(item.state)}">
           <span>${escapeHtml(item.state)}</span>
-          <strong>${escapeHtml(formatMapValue(mapValue(item)))}</strong>
+          <strong>${escapeHtml(visibleFormatted(item))}</strong>
         </button>
       `)
       .join("")
@@ -576,35 +682,71 @@ function renderBucketList() {
         <strong>${escapeHtml(title)}</strong>
         <small>${fmt.format(matchingStates.length)} state${matchingStates.length === 1 ? "" : "s"}</small>
       </div>
-      <div class="map-bucket-states">
+      <div class="map-bucket-states" role="region" aria-label="States in selected map colors" tabindex="0">
         ${statesMarkup}
       </div>
     </section>
   `;
 }
 
-async function loadMap() {
-  coverageText.textContent = "Loading saved VAHAN coverage.";
-  const rangeError = validateMonthRange();
+async function loadMap(baseParams = null) {
+  const rangeError = baseParams ? null : validateMonthRange();
   if (rangeError) {
     setMapStatus(rangeError, "error");
-    if (mapFetchProgress) mapFetchProgress.hidden = true;
     return;
   }
-  const params = currentParams();
-  const response = await fetch(`/api/map/summary?${params}`);
-  if (!response.ok) throw new Error(`Map summary failed: ${response.status}`);
-  const data = await response.json();
-  renderMapData(data);
-  if (selectedState) {
-    await selectState(selectedState);
+  const request = ++mapSummaryRequest;
+  activeMapJobId = null;
+  setFetchButtonBusy(false);
+  if (mapFetchProgress) mapFetchProgress.hidden = true;
+  const params = new URLSearchParams(baseParams ?? currentParams());
+  const requestParams = new URLSearchParams(params);
+  const needPrior = mapColorMode === "change";
+  if (needPrior) requestParams.set("compare", "prior-year");
+  setMapStatus("Loading saved map…", "pending");
+  try {
+    let response = await fetch(`/api/map/summary?${requestParams}`);
+    let unavailable = "";
+    if (needPrior && !response.ok) {
+      const detail = await response.json().catch(() => null);
+      unavailable = response.status === 400 ? detail?.error || "Choose an all-states EV-share query for up to 12 closed months."
+        : "Prior-year data could not be loaded. Try Apply again.";
+      if (request !== mapSummaryRequest) return;
+      response = await fetch(`/api/map/summary?${params}`);
+    }
+    if (!response.ok) throw new Error(`Map summary failed: ${response.status}`);
+    const data = await response.json();
+    data.changeStatus = unavailable;
+    if (request !== mapSummaryRequest) return;
+    appliedMapParams = params;
+    renderMapData(data);
+    if (selectedState) await selectState(selectedState);
+  } catch (error) {
+    if (request !== mapSummaryRequest) return;
+    vehicleSegment = appliedMapParams?.get("vehicleSegment") ?? "";
+    syncMapVehicles();
+    setMapStatus(error.message, "error");
+    if (!mapCoverage) {
+      coverageText.textContent = "Saved coverage unavailable";
+      stateSummary.innerHTML = '<p class="map-rank-note">Rankings unavailable. Try Apply again.</p>';
+    }
   }
 }
 
 function renderMapData(data) {
+  hideTooltip();
+  syncMapVehicles();
   latestMapFilters = data.filters ?? null;
-  if (latestMapFilters?.from) document.querySelector("#mapFrom").value = latestMapFilters.from;
-  if (latestMapFilters?.to) document.querySelector("#mapTo").value = latestMapFilters.to;
+  mapCoverage = data.coverage;
+  previousMap = data.prior ?? null;
+  previousStates = new Map((previousMap?.states ?? []).map(item => [item.state, item]));
+  changeStatus = data.changeStatus ?? "";
+  renderMapHandoff();
+  window.VahanMapCoverage.render(data, previousMap, appliedMapParams?.toString() ?? "", repairMapCoverage);
+  const { availableStates, totalStates } = data.coverage;
+  const range = latestMapFilters?.from === latestMapFilters?.to
+    ? latestMapFilters?.from : [latestMapFilters?.from, latestMapFilters?.to].filter(Boolean).join(" to ");
+  coverageText.textContent = `${fmt.format(availableStates)} / ${fmt.format(totalStates)} states & UTs covered${range ? ` · ${range}` : ""}`;
   stateData = new Map(data.states.map((item) => [item.state, item]));
   renderMapHeading(data.filters);
   applyMapData(data.states);
@@ -613,15 +755,10 @@ function renderMapData(data) {
   if (data.liveRefresh?.status === "pending") {
     const savedCount = data.liveRefresh.savedStateCount;
     const fetchCount = data.liveRefresh.fetchStateCount ?? data.liveRefresh.progress?.totalStates;
-    const completedCount = data.liveRefresh.progress?.completedStates ?? data.coverage.availableStates;
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states shown. ${fmt.format(completedCount)} of ${fmt.format(fetchCount ?? data.coverage.totalStates)} background fetches completed. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
     setMapStatus(savedCount !== null && savedCount !== undefined && fetchCount !== null && fetchCount !== undefined
       ? `Showing saved map while VAHAN fetches in the background. Updating ${fmt.format(fetchCount)} state${fetchCount === 1 ? "" : "s"} as each fetch completes; ${fmt.format(savedCount)} saved state${savedCount === 1 ? "" : "s"} ${savedCount === 1 ? "is" : "are"} visible now.`
       : `Showing saved map while VAHAN fetches ${data.liveRefresh.requiredMonths.join(", ")} in the background.`, "pending");
   } else if (data.liveRefresh?.status === "complete") {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
     const rows = data.liveRefresh.scraper?.runs?.reduce((sum, run) => sum + (run.rowsScraped ?? 0), 0) ?? 0;
     const complete = data.coverage.availableStates === data.coverage.totalStates;
     setMapStatus(complete
@@ -629,19 +766,13 @@ function renderMapData(data) {
       : `Fetch finished, but only ${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have complete EV evidence. Unavailable states need another source refresh.`,
     complete ? "success" : "warning");
   } else if (data.liveRefresh?.status === "failed") {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
     setMapStatus(data.liveRefresh.error
       ? `Fetch failed: ${data.liveRefresh.error}`
       : "Fetch finished with errors. Saved rows are still shown.", "error");
-  } else if (data.coverage.rowCount === 0) {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
-    setMapStatus("No saved rows match this map range. Use Fetch all states to load VAHAN data for the selected months.", "warning");
+  } else if (data.coverage.availableStates === 0) {
+    setMapStatus("No complete saved data matches. Check Source & coverage to refresh.", "warning");
   } else {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
-    setMapStatus("Saved rows render instantly. Fetch all states starts a live VAHAN job for the selected range.");
+    setMapStatus("");
   }
 }
 
@@ -656,22 +787,22 @@ function renderMapHeading(filters = {}) {
     const baseTitle = nextMetric === "registrations"
       ? "Matching registrations by state"
       : "EV share by state";
-    mapPanelTitle.textContent = mapColorMode === "compare"
-      ? `${baseTitle} vs India average`
-      : baseTitle;
+    mapPanelTitle.textContent = baseTitle;
   }
   if (!mapLegend) return;
   const items = legendItems(filters);
   const baseline = comparisonBaseline(filters);
-  const note = mapColorMode === "compare"
-    ? `Compared with India average: ${formatMapValue(baseline, filters)}`
+  const note = mapColorMode === "change" ? changeNote() : mapColorMode === "compare"
+    ? `${benchmarkLabel()}: ${formatMapValue(baseline, filters)}`
     : nextMetric === "registrations"
       ? "Color shows states with matching registration rows"
       : "Color shows EV share bucket";
   mapLegend.innerHTML = `
     <div class="map-legend-head">
-      <strong>Color index</strong>
-      <small>${escapeHtml(note)}</small>
+      <strong>Map legend</strong>
+      ${mapColorMode === "change" && previousMap
+        ? `<button class="map-coverage-toggle" type="button" data-map-coverage-toggle aria-controls="mapCoverageDetails" aria-expanded="${window.VahanMapCoverage.isOpen}">${escapeHtml(note)}</button>`
+        : `<small>${escapeHtml(note)}</small>`}
     </div>
     <div class="map-legend-items">
       ${items
@@ -694,9 +825,14 @@ function toggleLegendLevel(level) {
   }
   renderMapHeading(latestMapFilters ?? {});
   applyMapData([...stateData.values()]);
+  mapLegend.querySelector(`[data-level="${CSS.escape(level)}"]`)?.focus({ preventScroll: true });
 }
 
 mapLegend?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-map-coverage-toggle]")) {
+    window.VahanMapCoverage.toggle();
+    return;
+  }
   const button = event.target.closest("button[data-level]");
   if (!button) return;
   toggleLegendLevel(button.dataset.level);
@@ -709,7 +845,9 @@ mapBucketList?.addEventListener("click", (event) => {
 });
 
 function setMapColorMode(mode) {
-  mapColorMode = mode === "compare" ? "compare" : "heat";
+  mapColorMode = ["compare", "change"].includes(mode) ? mode : "heat";
+  if (mapColorMode !== "change") window.VahanMapCoverage.close();
+  hideTooltip();
   for (const button of mapColorToggle?.querySelectorAll("[data-map-color-mode]") ?? []) {
     const active = button.dataset.mapColorMode === mapColorMode;
     button.classList.toggle("active", active);
@@ -727,8 +865,32 @@ function setMapColorMode(mode) {
 mapColorToggle?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-map-color-mode]");
   if (!button) return;
-  setMapColorMode(button.dataset.mapColorMode);
+  const mode = button.dataset.mapColorMode;
+  if (mapColorMode === mode) return;
+  setMapColorMode(mode);
+  if (mode === "change" && (!previousMap || appliedMapParams?.get("vehicleSegment") !== (vehicleSegment || null))) {
+    const params = appliedMapParams ?? currentParams();
+    void loadMap(params);
+  }
 });
+
+mapVehicles?.addEventListener("click", event => {
+  const button = event.target.closest("[data-map-vehicle]");
+  if (!button || button.dataset.mapVehicle === vehicleSegment) return;
+  vehicleSegment = button.dataset.mapVehicle;
+  const params = new URLSearchParams(appliedMapParams ?? currentParams());
+  if (vehicleSegment) params.set("vehicleSegment", vehicleSegment);
+  else params.delete("vehicleSegment");
+  void loadMap(params);
+});
+
+function syncMapVehicles() {
+  for (const button of mapVehicles?.querySelectorAll("[data-map-vehicle]") ?? []) {
+    const active = button.dataset.mapVehicle === (appliedMapParams?.get("vehicleSegment") ?? "");
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
 
 function renderParsedFilters(filters = {}) {
   if (!mapParsedFilters) return;
@@ -843,6 +1005,41 @@ function showStartingProgress() {
   });
 }
 
+async function repairMapCoverage(writeStatus) {
+  if (!previousMap || mapColorMode !== "change" || !appliedMapParams) return;
+  if (activeMapJobId || fetchAllStatesBtn.disabled) throw new Error("Another map refresh is running.");
+  const scope = appliedMapParams.toString();
+  const version = mapSummaryRequest;
+  const load = async (url, options) => {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not check the fetch.");
+    return data;
+  };
+  let data = await load(`/api/map/coverage-repair?${scope}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+  });
+  for (let i = 0; data.liveRefresh?.status === "pending" && i < 240; i++) {
+    const runs = data.liveRefresh.scraper?.runs?.length ?? 0;
+    writeStatus(`Fetching ${data.repair.queued} missing state-months${runs ? ` · ${runs} source checks finished` : ""}.`);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    data = await load(`/api/map-refresh/${encodeURIComponent(data.liveRefresh.jobId)}`);
+  }
+  if (data.liveRefresh?.status === "pending") {
+    writeStatus("VAHAN fetch is still running. Check again later to resume watching it.");
+    return;
+  }
+  if (mapSummaryRequest === version && appliedMapParams?.toString() === scope) {
+    const result = { ...data, liveRefresh: null }; // This job's status belongs in the coverage panel.
+    renderMapData(result);
+    if (selectedState) await selectState(selectedState);
+  }
+  writeStatus(data.liveRefresh?.status === "failed"
+    ? "Some source checks failed. Coverage shows what is still missing."
+    : data.repair?.queued ? "Fetch finished. Any data that could not be verified is still marked missing."
+    : "No missing state-months to fetch.");
+}
+
 async function startAllStatesFetch() {
   activeMapJobId = null;
   const rangeError = validateMonthRange();
@@ -851,6 +1048,8 @@ async function startAllStatesFetch() {
     if (mapFetchProgress) mapFetchProgress.hidden = true;
     return;
   }
+  const request = ++mapSummaryRequest;
+  const params = currentParams();
   setFetchButtonBusy(true);
   showStartingProgress();
   setMapStatus("Showing saved map while the all-state VAHAN fetch runs in the background.", "pending");
@@ -861,16 +1060,29 @@ async function startAllStatesFetch() {
       body: JSON.stringify(currentBody()),
     });
     const data = await response.json();
+    if (request !== mapSummaryRequest) return;
     if (!response.ok) throw new Error(data.error ?? `Map fetch failed: ${response.status}`);
+    appliedMapParams = params;
     renderMapData(data);
+    if (selectedState) void selectState(selectedState);
+    if (!data.liveRefresh?.jobId && mapColorMode === "change") void loadMap(params);
     if (data.liveRefresh?.jobId) {
       activeMapJobId = data.liveRefresh.jobId;
-      pollMapRefresh(activeMapJobId);
+      void pollMapRefresh(activeMapJobId).catch((error) => {
+        if (request !== mapSummaryRequest) return;
+        activeMapJobId = null;
+        setFetchButtonBusy(false);
+        if (mapFetchProgress) mapFetchProgress.hidden = true;
+        setMapStatus(error.message, "error");
+      });
     }
   } catch (error) {
-    setMapStatus(error.message, "error");
+    if (request === mapSummaryRequest) {
+      if (mapFetchProgress) mapFetchProgress.hidden = true;
+      setMapStatus(error.message, "error");
+    }
   } finally {
-    if (!activeMapJobId) {
+    if (request === mapSummaryRequest && !activeMapJobId) {
       setFetchButtonBusy(false);
     }
   }
@@ -882,7 +1094,9 @@ async function pollMapRefresh(jobId) {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     if (activeMapJobId !== jobId) return;
     const response = await fetch(`/api/map-refresh/${encodeURIComponent(jobId)}`);
+    if (activeMapJobId !== jobId) return;
     if (!response.ok) {
+      if (mapFetchProgress) mapFetchProgress.hidden = true;
       setMapStatus(`Map fetch status failed: ${response.status}`, "error");
       if (activeMapJobId === jobId) {
         activeMapJobId = null;
@@ -891,11 +1105,13 @@ async function pollMapRefresh(jobId) {
       return;
     }
     const data = await response.json();
+    if (activeMapJobId !== jobId) return;
     renderMapData(data);
     if (data.liveRefresh?.status !== "pending") {
       activeMapJobId = null;
       setFetchButtonBusy(false);
-      if (selectedState) await selectState(selectedState);
+      if (mapColorMode === "change") await loadMap(appliedMapParams);
+      else if (selectedState) await selectState(selectedState);
       return;
     }
   }
@@ -960,6 +1176,4 @@ if (mapStateSelect) {
 }
 
 renderMapSkeleton();
-loadMap().catch((error) => {
-  coverageText.textContent = error.message;
-});
+void loadMap();

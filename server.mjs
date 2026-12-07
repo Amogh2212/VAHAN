@@ -1,4 +1,7 @@
 import fs from "node:fs/promises";
+import { priorMapFilters, withMapVehicleSegment } from "./lib/map-comparison.mjs";
+import { planMapCoverageRepair } from "./lib/map-coverage-repair.mjs";
+import { mapStateTrendFilters, buildMapStateTrend } from "./lib/map-state-trend.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -5120,7 +5123,7 @@ function mapBaseFilters(url) {
 function mapFiltersFromUrl(url) {
   const fallback = { ...mapBaseFilters(url), metric: "ev_share" };
   const query = url.searchParams.get("query");
-  return query ? mapFiltersFromQuery(query, fallback) : fallback;
+  return withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback) : fallback, url.searchParams.get("vehicleSegment"));
 }
 
 function hasExplicitMapLocation(query, filters = {}) {
@@ -5178,6 +5181,13 @@ function mapSummaryPayload(rows, filters, liveRefresh = null) {
     },
     liveRefresh,
   };
+}
+
+function mapRefreshPayload(job, rows) {
+  const current = mapSummaryPayload(rows, job.filters, mapRefreshInfo(job));
+  if (!job.repair) return current;
+  return { ...current, prior: mapSummaryPayload(rows, job.repair.priorFilters),
+    repair: { queued: job.repair.queued, missing: job.repair.missing } };
 }
 
 function mapRefreshInfo(job) {
@@ -5316,7 +5326,7 @@ function freshMapGroupsForFilters(filters) {
   );
 }
 
-function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null }) {
+function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null }) {
   cleanupRefreshJobs();
   const effectiveGroups = availableMonthGroups(groups);
   const id = String(nextRefreshJobId++);
@@ -5332,6 +5342,7 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null 
     saveStatuses: [],
     saveTasks: [],
     savedStateCount,
+    repair,
     progress: createMapProgress(effectiveGroups),
     error: null,
     payload: null,
@@ -5390,7 +5401,7 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null 
       const combinedRows = mergeRegistrationRows(baseRows, freshRows);
       job.status = runs.some((run) => !run.success) ? "failed" : "complete";
       job.error = job.status === "failed" ? runs.find((run) => !run.success)?.error ?? "One or more VAHAN scrape runs failed." : null;
-      if (job.status === "failed") {
+      if (job.status === "failed" && !job.repair) {
         const failedRuns = runs.filter((run) => !run.success);
         notifyTelegramAlert([
           "Map refresh failed.",
@@ -5399,20 +5410,20 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null 
           failedRuns[0]?.state ? `First failed: ${failedRuns[0].state}` : null,
           job.error,
         ].filter(Boolean).join("\n"));
-      } else {
+      } else if (!job.repair) {
         void checkTelegramBigChangeAlerts(filters).catch((error) => console.warn(`[telegram] big-change alert failed: ${safeErrorMessage(error)}`));
       }
-      job.payload = mapSummaryPayload(combinedRows, filters, mapRefreshInfo(job));
+      job.payload = mapRefreshPayload(job, combinedRows);
     } catch (error) {
       await Promise.allSettled(job.saveTasks);
       job.status = "failed";
       job.error = error.message;
-      notifyTelegramAlert([
+      if (!job.repair) notifyTelegramAlert([
         "Map refresh failed.",
         `Scope: ${describeFilters(filters)}`,
         error.message,
       ].join("\n"));
-      job.payload = mapSummaryPayload(mapRefreshDisplayRows(job), filters, mapRefreshInfo(job));
+      job.payload = mapRefreshPayload(job, mapRefreshDisplayRows(job));
     }
   })();
 
@@ -8171,8 +8182,57 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/map/summary") {
       const filters = mapFiltersFromUrl(url);
+      if (url.searchParams.get("compare") === "prior-year") {
+        const priorFilters = priorMapFilters(filters, indiaMonthKey(new Date()));
+        if (!priorFilters) {
+          sendJson(response, 400, { error: "Year-over-year change needs an all-states EV-share query for up to 12 closed months." });
+          return;
+        }
+        const [current, prior] = await Promise.all([loadMapRows(filters), loadMapRows(priorFilters)]);
+        sendJson(response, 200, { ...mapSummaryPayload(current, filters), prior: mapSummaryPayload(prior, priorFilters) });
+        return;
+      }
       const rows = await loadMapRows(filters);
       sendJson(response, 200, mapSummaryPayload(rows, filters));
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/map/coverage-repair") {
+      await enforceRateLimit(request, "expensive");
+      await readBody(request);
+      const filters = mapFiltersFromUrl(url);
+      const priorFilters = priorMapFilters(filters, indiaMonthKey(new Date()));
+      if (!priorFilters) {
+        sendJson(response, 400, { error: "Choose an all-states EV-share query for up to 12 closed months." });
+        return;
+      }
+      if (LIVE_REFRESH_DISABLED) {
+        sendJson(response, 503, { error: "Live VAHAN refresh is disabled in this environment." });
+        return;
+      }
+      const key = JSON.stringify(filters);
+      cleanupRefreshJobs();
+      const active = [...mapRefreshJobs.values()].find(job => job.status === "pending" && job.repair?.key === key);
+      if (active) {
+        sendJson(response, 202, mapRefreshPayload(active, mapRefreshDisplayRows(active)));
+        return;
+      }
+      const [currentRows, priorRows] = await Promise.all([loadMapRows(filters), loadMapRows(priorFilters)]);
+      const current = mapSummaryPayload(currentRows, filters);
+      const prior = mapSummaryPayload(priorRows, priorFilters);
+      const { groups, queued, missing } = planMapCoverageRepair([current, prior], VAHAN_FETCH_STATES);
+      if (!queued) {
+        sendJson(response, 200, { ...current, prior, repair: { queued, missing } });
+        return;
+      }
+      // Another request may have begun while saved rows were loading.
+      const running = [...mapRefreshJobs.values()].find(job => job.status === "pending");
+      if (running && running.repair?.key !== key) {
+        sendJson(response, 409, { error: "Another Map fetch is running. Try again after it finishes." });
+        return;
+      }
+      const job = running ?? startMapRefreshJob({ filters, baseRows: mergeRegistrationRows(currentRows, priorRows), groups,
+        savedStateCount: current.coverage.availableStates, repair: { key, priorFilters, queued, missing } });
+      sendJson(response, 202, mapRefreshPayload(job, mapRefreshDisplayRows(job)));
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/map/query") {
@@ -8186,10 +8246,10 @@ const server = http.createServer(async (request, response) => {
         norms: uniqueSorted(boundedStringArray(body.norms, "norms")),
         vehicleClasses: uniqueSorted(boundedStringArray(body.vehicleClasses, "vehicleClasses")),
       };
-      const filters = mapFiltersFromQuery(
+      const filters = withMapVehicleSegment(mapFiltersFromQuery(
         boundedRequestText(body.query, "query", MAX_QUERY_CHARACTERS),
         fallbackFilters,
-      );
+      ), body.vehicleSegment);
       const groups = availableMonthGroups(monthsByYear(filters.from, filters.to));
       if (!groups.length) {
         sendJson(response, 400, { error: "Choose a valid month range where From is earlier than or equal to To." });
@@ -8220,10 +8280,26 @@ const server = http.createServer(async (request, response) => {
         return;
       }
       if (job.status === "pending") {
-        sendJson(response, 200, mapSummaryPayload(mapRefreshDisplayRows(job), job.filters, mapRefreshInfo(job)));
+        sendJson(response, 200, mapRefreshPayload(job, mapRefreshDisplayRows(job)));
         return;
       }
-      sendJson(response, 200, job.payload ?? mapSummaryPayload(job.baseRows, job.filters, mapRefreshInfo(job)));
+      sendJson(response, 200, job.payload ?? mapRefreshPayload(job, job.baseRows));
+      return;
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/trend")) {
+      const state = decodeURIComponent(url.pathname.slice("/api/map/state/".length, -"/trend".length));
+      if (!VAHAN_FETCH_STATES.includes(state)) {
+        sendJson(response, 404, { error: "Unknown state or UT." });
+        return;
+      }
+      const now = new Date();
+      const filters = mapStateTrendFilters(mapFiltersFromUrl(url), indiaMonthKey(now));
+      if (!filters || (filters.state && filters.state !== state)) {
+        sendJson(response, 400, { error: "A state EV-share query with a valid end month is required." });
+        return;
+      }
+      const rows = await loadMapRows({ ...filters, state });
+      sendJson(response, 200, buildMapStateTrend(rows, { state, from: filters.from, to: filters.to, context: filterContext(filters), now }));
       return;
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/rtos")) {

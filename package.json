@@ -8,7 +8,7 @@
     "postinstall": "node scripts/install-render-chromium.mjs",
     "dev": "node --env-file=.env server.mjs",
     "start": "node scripts/apply-neon-schema.mjs && node server.mjs",
-    "test": "npm run check:syntax && npm run check:audit-source-syntax && npm run check:audit-harness && npm run check:query-normalization && npm run check:query-composition && npm run check:query-fuzzy && npm run check:query-routing && npm run check:query-ai-repair && npm run check:query-phase1 && npm run check:query-acceptance && npm run check:query-telemetry && npm run check:query-refresh && npm run check:map-evidence && npm run check:query-agent-shadow && npm run check:query-contract && npm run check:http-router && npm run check:security && npm run check:secrets && npm run check:scraper && npm run check:vahan-final-comparison && npm run check:oem && npm run check:rto-daily && npm run check:rto-reports && npm run check:rto-factor-agent && npm run check:rto-insights && npm run check:daily-ev-report && npm run check:compare-table-keyboard && npm run check:production",
+    "test": "npm run check:syntax && npm run check:audit-source-syntax && npm run check:audit-harness && npm run check:query-normalization && npm run check:query-composition && npm run check:query-fuzzy && npm run check:query-routing && npm run check:query-ai-repair && npm run check:query-phase1 && npm run check:query-acceptance && npm run check:query-telemetry && npm run check:query-refresh && npm run check:map-evidence && npm run check:map-workspace && npm run check:query-agent-shadow && npm run check:query-contract && npm run check:http-router && npm run check:security && npm run check:secrets && npm run check:scraper && npm run check:vahan-final-comparison && npm run check:oem && npm run check:rto-daily && npm run check:rto-reports && npm run check:rto-factor-agent && npm run check:rto-insights && npm run check:daily-ev-report && npm run check:compare-table-keyboard && npm run check:production",
     "test:local": "npm run test && npm run check:local",
     "audit:inventory": "node scripts/audit.mjs inventory",
     "audit:static": "node scripts/audit.mjs static --run",
@@ -132,7 +132,8 @@
     "rto-oem:tracking:schema": "node scripts/apply-rto-oem-tracking-schema.mjs",
     "rto-oem:tracking:verify-source": "node scripts/verify-rto-oem-tracking-source.mjs",
     "check:rto-labels": "node scripts/rto-label-http-check.mjs",
-    "audit:rto-labels": "node scripts/audit-rto-labels.mjs"
+    "audit:rto-labels": "node scripts/audit-rto-labels.mjs",
+    "check:map-workspace": "node scripts/map-comparison-unit-check.mjs && node scripts/map-hotspots-unit-check.mjs && node scripts/map-coverage-repair-check.mjs && node scripts/map-state-trend-check.mjs && node scripts/map-compare-handoff-browser-check.mjs && node scripts/map-workspace-browser-check.mjs"
   },
   "dependencies": {
     "embedded-postgres": "17.10.0-beta.17",

@@ -2,7 +2,10 @@ const comparisonScopes = {left:null, right:null};
 const comparisonResults = {left:null, right:null};
 const comparisonSnapshots = {left:null, right:null};
 const comparisonEvidence = {left:null, right:null};
-const fromDashboard = new URLSearchParams(location.search).get("from") === "dashboard";
+const compareOrigin = new URLSearchParams(location.search).get("from");
+const fromDashboard = compareOrigin === "dashboard";
+const fromMap = compareOrigin === "map";
+const isStagedHandoff = fromDashboard || fromMap;
 const dashboardHandoffKey = "vahan:compare-from-dashboard:v1";
 const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const fmt = new Intl.NumberFormat("en-IN");
@@ -277,7 +280,7 @@ function previousPeriodScope() {
 }
 
 function updateCompareReady() {
-  if (!fromDashboard) return;
+  if (!isStagedHandoff) return;
   const ready = Boolean(leftQuery.value.trim() && rightQuery.value.trim());
   compareBtn.disabled = !ready;
   if (swapQueriesBtn) swapQueriesBtn.disabled = !ready;
@@ -338,7 +341,7 @@ function resetCompareState(message = "Run both queries to compare totals.") {
 }
 
 function setMode(nextMode) {
-  if (!fromDashboard) comparisonScopes.left = comparisonScopes.right = null;
+  if (!isStagedHandoff) comparisonScopes.left = comparisonScopes.right = null;
   activeCompareRun += 1;
   compareBtn.disabled = false;
   compareBtn.textContent = "Compare";
@@ -350,15 +353,17 @@ function setMode(nextMode) {
   modeHelp.textContent = modeConfig[nextMode].help;
   leftQuery.placeholder = modeConfig[nextMode].left;
   rightQuery.placeholder = modeConfig[nextMode].right;
-  if (!fromDashboard) {
+  if (!isStagedHandoff) {
     if (!leftDirty) leftQuery.value = modeConfig[nextMode].left;
     if (!rightDirty) rightQuery.value = modeConfig[nextMode].right;
   } else {
     leftQuery.placeholder = "Choose baseline filters";
     rightQuery.placeholder = "Choose filters or enter a query";
   }
-  resetCompareState(fromDashboard ? "Choose what to compare against your baseline." : "Press Compare to run this view.");
-  if (fromDashboard) showDashboardBaseline();
+  resetCompareState(fromMap
+    ? (leftQuery.value && rightQuery.value ? "States and filters are set from the map. Press Compare to run." : "This map selection is unavailable. Edit both filters or return to the map.")
+    : fromDashboard ? "Choose what to compare against your baseline." : "Press Compare to run this view.");
+  if (isStagedHandoff) showDashboardBaseline();
 }
 
 function formatChange(value) {
@@ -655,7 +660,7 @@ function unavailableSide(message) {
 
 async function runCompare(event, { throwOnError = false } = {}) {
   event.preventDefault();
-  if (fromDashboard && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
+  if (isStagedHandoff && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
   const runId = ++activeCompareRun;
   comparisonResults.left = comparisonResults.right = null;
   setDraftNote();
@@ -721,6 +726,13 @@ swapQueriesBtn?.addEventListener("click", () => {
   comparisonScopes.right = leftScope;
   [comparisonSnapshots.left, comparisonSnapshots.right] = [comparisonSnapshots.right, comparisonSnapshots.left];
   leftDirty = rightDirty = true;
+  if (fromMap) {
+    activeCompareRun += 1;
+    compareBtn.textContent = "Compare";
+    resetCompareState("States swapped. Press Compare to run.");
+    updateCompareReady();
+    return;
+  }
   runCompare(new Event("submit"));
 });
 function onCompareInput(prefix) {
@@ -728,7 +740,7 @@ function onCompareInput(prefix) {
   comparisonScopes[prefix] = comparisonSnapshots[prefix] = null;
   if (prefix === "left") leftDirty = true;
   else rightDirty = true;
-  if (!fromDashboard) {
+  if (!isStagedHandoff) {
     if (compareBtn.disabled) {
       activeCompareRun += 1;
       compareBtn.disabled = false;
@@ -805,9 +817,15 @@ if (fromDashboard) {
   comparisonSnapshots.left = handoff?.snapshot ?? null;
   leftQuery.value = handoff ? VahanUI.describeScope(handoff.scope) : "";
   rightQuery.value = "";
+} else if (fromMap) {
+  const handoff = window.VahanMapCompareHandoff?.read(location.search);
+  for (const [side, input] of [["left", leftQuery], ["right", rightQuery]]) {
+    comparisonScopes[side] = handoff?.[side] ?? null;
+    input.value = comparisonScopes[side] ? VahanUI.describeScope(comparisonScopes[side]) : "";
+  }
 }
-setMode("month");
-if (!fromDashboard) runCompare(new Event("submit"));
+setMode(fromMap ? "location" : "month");
+if (!isStagedHandoff) runCompare(new Event("submit"));
 
 for (const prefix of ['left','right']) {
   const input = document.querySelector(`#${prefix}Query`);
@@ -829,7 +847,7 @@ for (const prefix of ['left','right']) {
       comparisonScopes[prefix] = filters;
       comparisonSnapshots[prefix] = null;
       input.value = VahanUI.describeScope(filters);
-      if (fromDashboard) {
+      if (isStagedHandoff) {
         activeCompareRun += 1;
         compareBtn.textContent = "Compare";
         resetCompareState("Filters are set. Press Compare when both sides are ready.");
