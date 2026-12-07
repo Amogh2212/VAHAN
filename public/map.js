@@ -9,6 +9,8 @@ const mapPanelTitle = document.querySelector(".map-panel-head h2");
 const mapLegend = document.querySelector(".map-legend");
 const mapColorToggle = document.querySelector(".map-color-toggle");
 const mapVehicles = document.querySelector("#mapVehicles");
+const mapTrendSlot = document.querySelector("#mapTrendSlot");
+const mapCompareHandoff = document.querySelector("#mapCompareHandoff");
 const fetchAllStatesBtn = document.querySelector("#fetchAllStatesBtn");
 const mapFetchStatus = document.querySelector("#mapFetchStatus");
 const mapFetchProgress = document.querySelector("#mapFetchProgress");
@@ -476,11 +478,50 @@ function setZoomOutVisible(isVisible) {
   resetMapBtn.disabled = !isVisible;
 }
 
+function renderMapHandoff() {
+  window.VahanMapCompareHandoff?.render(mapCompareHandoff, selectedState, latestMapFilters);
+}
+
+function renderTrendControl(state, request) {
+  mapTrendSlot.replaceChildren();
+  mapTrendSlot.hidden = !state || mapMetric() !== "ev_share" ||
+    !!latestMapFilters?.rto || (!!latestMapFilters?.state && latestMapFilters.state !== state);
+  if (mapTrendSlot.hidden) return;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "12-month EV share trend";
+  const body = document.createElement("div");
+  details.append(summary, body);
+  mapTrendSlot.append(details);
+  let started = false;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || started) return;
+    started = true;
+    body.textContent = "Loading saved monthly data…";
+    try {
+      const params = appliedMapParams ?? currentParams();
+      const response = await fetch(`/api/map/state/${encodeURIComponent(state)}/trend?${params}`);
+      if (!response.ok) throw new Error("Trend unavailable for these filters.");
+      const payload = await response.json();
+      if (request === stateSelectionRequest && details.isConnected) {
+        window.VahanMapStateTrend.render(body, payload);
+      }
+    } catch (error) {
+      if (request === stateSelectionRequest && details.isConnected) {
+        body.textContent = error.message;
+        started = false;
+      }
+    }
+  });
+}
+
 function resetZoom() {
   stateSelectionRequest += 1;
   selectedState = null;
   if (mapStateSelect) mapStateSelect.value = "";
   latestStateDetailData = null;
+  renderMapHandoff();
+  renderTrendControl(null, stateSelectionRequest);
   mapSvg.setAttribute("viewBox", "0 0 620 760");
   setZoomOutVisible(false);
   applyMapData([...stateData.values()]);
@@ -491,6 +532,8 @@ function resetZoom() {
 async function selectState(state) {
   const request = ++stateSelectionRequest;
   selectedState = state;
+  renderMapHandoff();
+  renderTrendControl(state, request);
   hideTooltip();
   if (mapStateSelect) mapStateSelect.value = CLIENT_FETCH_STATES.includes(state) ? state : "";
   zoomToState(state);
@@ -698,6 +741,8 @@ function renderMapData(data) {
   previousMap = data.prior ?? null;
   previousStates = new Map((previousMap?.states ?? []).map(item => [item.state, item]));
   changeStatus = data.changeStatus ?? "";
+  renderMapHandoff();
+  window.VahanMapCoverage.render(data, previousMap, appliedMapParams?.toString() ?? "", repairMapCoverage);
   const { availableStates, totalStates } = data.coverage;
   const range = latestMapFilters?.from === latestMapFilters?.to
     ? latestMapFilters?.from : [latestMapFilters?.from, latestMapFilters?.to].filter(Boolean).join(" to ");
@@ -755,7 +800,9 @@ function renderMapHeading(filters = {}) {
   mapLegend.innerHTML = `
     <div class="map-legend-head">
       <strong>Map legend</strong>
-      <small>${escapeHtml(note)}</small>
+      ${mapColorMode === "change" && previousMap
+        ? `<button class="map-coverage-toggle" type="button" data-map-coverage-toggle aria-controls="mapCoverageDetails" aria-expanded="${window.VahanMapCoverage.isOpen}">${escapeHtml(note)}</button>`
+        : `<small>${escapeHtml(note)}</small>`}
     </div>
     <div class="map-legend-items">
       ${items
@@ -782,6 +829,10 @@ function toggleLegendLevel(level) {
 }
 
 mapLegend?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-map-coverage-toggle]")) {
+    window.VahanMapCoverage.toggle();
+    return;
+  }
   const button = event.target.closest("button[data-level]");
   if (!button) return;
   toggleLegendLevel(button.dataset.level);
@@ -795,6 +846,7 @@ mapBucketList?.addEventListener("click", (event) => {
 
 function setMapColorMode(mode) {
   mapColorMode = ["compare", "change"].includes(mode) ? mode : "heat";
+  if (mapColorMode !== "change") window.VahanMapCoverage.close();
   hideTooltip();
   for (const button of mapColorToggle?.querySelectorAll("[data-map-color-mode]") ?? []) {
     const active = button.dataset.mapColorMode === mapColorMode;
@@ -951,6 +1003,41 @@ function showStartingProgress() {
       ? [`${currentParams().get("from")} to ${currentParams().get("to")}`]
       : [],
   });
+}
+
+async function repairMapCoverage(writeStatus) {
+  if (!previousMap || mapColorMode !== "change" || !appliedMapParams) return;
+  if (activeMapJobId || fetchAllStatesBtn.disabled) throw new Error("Another map refresh is running.");
+  const scope = appliedMapParams.toString();
+  const version = mapSummaryRequest;
+  const load = async (url, options) => {
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not check the fetch.");
+    return data;
+  };
+  let data = await load(`/api/map/coverage-repair?${scope}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+  });
+  for (let i = 0; data.liveRefresh?.status === "pending" && i < 240; i++) {
+    const runs = data.liveRefresh.scraper?.runs?.length ?? 0;
+    writeStatus(`Fetching ${data.repair.queued} missing state-months${runs ? ` · ${runs} source checks finished` : ""}.`);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    data = await load(`/api/map-refresh/${encodeURIComponent(data.liveRefresh.jobId)}`);
+  }
+  if (data.liveRefresh?.status === "pending") {
+    writeStatus("VAHAN fetch is still running. Check again later to resume watching it.");
+    return;
+  }
+  if (mapSummaryRequest === version && appliedMapParams?.toString() === scope) {
+    const result = { ...data, liveRefresh: null }; // This job's status belongs in the coverage panel.
+    renderMapData(result);
+    if (selectedState) await selectState(selectedState);
+  }
+  writeStatus(data.liveRefresh?.status === "failed"
+    ? "Some source checks failed. Coverage shows what is still missing."
+    : data.repair?.queued ? "Fetch finished. Any data that could not be verified is still marked missing."
+    : "No missing state-months to fetch.");
 }
 
 async function startAllStatesFetch() {

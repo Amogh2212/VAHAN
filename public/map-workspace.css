@@ -103,3 +103,46 @@
 @media (max-width: 360px) {
   .map-page .map-color-toggle button { padding-inline: 5px; }
 }
+
+.map-page .map-legend button.map-coverage-toggle {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+  font-size: 11px;
+}
+.map-page .map-legend button.map-coverage-toggle::before { content: none; }
+.map-coverage-details, .map-trend-slot {
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+}
+.map-coverage-details { margin-bottom: 10px; }
+.map-coverage-details h3 { margin: 0 0 6px; }
+.map-coverage-details p { margin: 0 0 8px; font-size: .83rem; }
+.map-coverage-details summary, .map-trend-slot summary { cursor: pointer; font-weight: 700; }
+.map-coverage-details ul { margin-block: 6px; padding-inline-start: 22px; font-size: .82rem; }
+.map-coverage-details details + details { margin-top: 8px; }
+.map-coverage-actions, .map-compare-actions, .map-compare-pins { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.map-coverage-actions { margin-top: 10px; }
+.map-coverage-actions span { color: var(--text-secondary); font-size: .76rem; }
+.map-coverage-actions button[hidden] + span, #mapRepairStatus:empty { display: none; }
+#mapRepairStatus:not(:empty) { margin-top: 8px; }
+.map-compare-handoff h3, .map-compare-pins { margin: 0; }
+.map-compare-pins { list-style: none; padding: 0; }
+.map-compare-handoff:not([hidden]) { display: grid; gap: 8px; }
+.map-trend-slot details[open] > summary { margin-bottom: 8px; }
+.map-compare-open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text);
+  font-weight: 700;
+}

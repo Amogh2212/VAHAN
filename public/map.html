@@ -9,6 +9,7 @@
 
     <link rel="stylesheet" href="/atlas.css" />
     <link rel="stylesheet" href="/map-workspace.css" />
+    <link rel="stylesheet" href="/map-state-trend.css" />
   </head>
   <body class="atlas-page map-page" data-atlas-route="map">
     <a class="skip-link" href="#mapApp">Skip to map workspace</a>
@@ -110,6 +111,16 @@
                 <span class="level-4">30%+</span>
               </div>
             </div>
+            <section class="map-coverage-details" id="mapCoverageDetails" aria-labelledby="mapCoverageTitle" hidden>
+              <h3 id="mapCoverageTitle" tabindex="-1">Comparison coverage</h3>
+              <p id="mapCoverageDates"></p>
+              <div id="mapCoverageGroups"></div>
+              <div class="map-coverage-actions">
+                <button type="button" class="secondary-action" id="mapRepairBtn" hidden>Fetch missing data</button>
+                <span>Up to 12 missing state-months per fetch.</span>
+              </div>
+              <p id="mapRepairStatus" role="status"></p>
+            </section>
             <div class="map-hover-preview">
               <p id="mapHoverHint">Hover over a state for a quick look.</p>
               <div class="map-hover-details" id="mapTooltip" hidden></div>
@@ -127,6 +138,8 @@
             <div class="map-state-summary" id="stateSummary">
               <p class="compare-empty">Loading state rankings…</p>
             </div>
+            <div class="map-compare-handoff" id="mapCompareHandoff" hidden></div>
+            <section class="map-trend-slot" id="mapTrendSlot" hidden></section>
             <div class="map-bucket-list" id="mapBucketList" aria-live="polite"></div>
             <div class="map-rto-list" id="rtoList"></div>
           </aside>
@@ -136,6 +149,9 @@
     <script src="/system.js"></script>
     <script src="/india-states.js"></script>
     <script src="/map-hotspots.js"></script>
+    <script src="/map-coverage.js"></script>
+    <script src="/map-state-trend.js"></script>
+    <script src="/map-compare-handoff.js"></script>
     <script src="/map.js"></script>
   </body>
 </html>

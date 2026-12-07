@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import { resolve, sep, extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { priorMapFilters, withMapVehicleSegment } from "../../lib/map-comparison.mjs";
+import { planMapCoverageRepair } from "../../lib/map-coverage-repair.mjs";
+import { requestedMapMonths } from "../../lib/map-evidence.mjs";
+import { mapStateTrendFilters } from "../../lib/map-state-trend.mjs";
 
 const figures = [
   ["Delhi", 24000, 4800],
@@ -34,6 +37,7 @@ export function createMapFixtureServer({ publicRoot = resolve("public") } = {}) 
     const filters = withMapVehicleSegment({ metric, from, to }, vehicleSegment);
     const prior = params.get("samplePrior") === "1";
     const priorRates = { Delhi: .16, Kerala: .08, Karnataka: .11, Maharashtra: .12, "Tamil Nadu": .08, Gujarat: .06, Rajasthan: .01, "Uttar Pradesh": .05 };
+    if (params.get("sampleRepair") === "1") priorRates["West Bengal"] = .07;
     const factor = { "2w": .6, "3w": .12, "4w": .22 }[vehicleSegment] ?? 1;
     list = list.flatMap(([state, total, ev]) => {
       if (prior && !(state in priorRates)) return [];
@@ -52,13 +56,34 @@ export function createMapFixtureServer({ publicRoot = resolve("public") } = {}) 
     const present = new Set(statesWithRows.map(state => state.state));
     const states = [...statesWithRows, ...[...missingStates, ...figures.map(([state]) => state)]
       .filter(state => !present.has(state))
-      .map(state => ({ state, status: "missing", total: null, evTotal: null, evShare: null, rowCount: 0, rtoCount: 0 }))];
+      .map(state => ({ state, status: "incomplete", total: null, evTotal: null, evShare: null, rowCount: 0, rtoCount: 0,
+        missingMonths: requestedMapMonths(from, to).map(month => ({ month, issues: ["missing_total", "missing_ev_fuels"] })),
+      }))];
     return {
       states, filters,
       coverage: { availableStates: states.filter(row => row.status === "complete").length,
         totalStates: states.length, rowCount: statesWithRows.length, latestMonth: list.length ? to : null },
     };
   }
+
+  function comparisonPayload(params, { repaired = false } = {}) {
+    const list = (params.get("query") ?? "").includes("empty") ? [] : figures;
+    const current = payload(params, list);
+    const prior = priorMapFilters(current.filters, "2026-12");
+    if (!prior) return null;
+    const earlier = new URLSearchParams(params);
+    earlier.set("from", prior.from);
+    earlier.set("to", prior.to);
+    earlier.set("samplePrior", "1");
+    if (repaired) earlier.set("sampleRepair", "1");
+    return { ...current, prior: payload(earlier, list) };
+  }
+
+  const jsonBody = async req => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    return JSON.parse(Buffer.concat(chunks).toString());
+  };
 
   return http.createServer(async (req, res) => {
     try {
@@ -74,17 +99,47 @@ export function createMapFixtureServer({ publicRoot = resolve("public") } = {}) 
           const list = query.includes("empty") ? [] : figures;
           data = payload(params, list);
           if (params.get("compare") === "prior-year") {
-            const prior = priorMapFilters(data.filters, "2026-12");
-            if (!prior) { status = 400; data = { error: "Year-over-year change needs an all-states EV-share query for up to 12 closed months." }; }
-            else {
-              const earlier = new URLSearchParams(params);
-              earlier.set("from", prior.from);
-              earlier.set("to", prior.to);
-              earlier.set("samplePrior", "1");
-              data.prior = payload(earlier, list);
-            }
+            data = comparisonPayload(params);
+            if (!data) { status = 400; data = { error: "Year-over-year change needs an all-states EV-share query for up to 12 closed months." }; }
           }
         }
+      } else if (url.pathname === "/api/map/coverage-repair" && req.method === "POST") {
+        await jsonBody(req);
+        const original = comparisonPayload(params);
+        if (!original) { status = 400; data = { error: "No matching sample comparison." }; }
+        else {
+          const names = original.states.map(row => row.state);
+          const { queued, missing } = planMapCoverageRepair([original, original.prior], names);
+          data = { ...comparisonPayload(params, { repaired: true }), repair: { queued, missing },
+            liveRefresh: { status: "complete", source: "sample" } };
+        }
+      } else if (url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/trend")) {
+        const name = decodeURIComponent(url.pathname.split("/")[4]);
+        const { filters, states } = payload(params);
+        const bounds = mapStateTrendFilters(filters, "2026-12");
+        if (!bounds) { status = 400; data = { error: "No sample trend for these filters." }; }
+        else {
+          const row = states.find(item => item.state === name);
+          const months = requestedMapMonths(bounds.from, bounds.to).map((month, index) => {
+            if (row?.status !== "complete" || index === 4) return { month, status: "missing", total: null, evTotal: null, evShare: null };
+            const total = row.total;
+            const evTotal = Math.max(0, Math.round(total * (row.evShare - (11 - index) * .004)));
+            return { month, status: "complete", total, evTotal, evShare: evTotal / total };
+          });
+          data = { state: name, from: bounds.from, to: bounds.to, months };
+        }
+      } else if (url.pathname === "/api/query" && req.method === "POST") {
+        const { filters } = await jsonBody(req);
+        const scoped = new URLSearchParams({ from: filters?.from, to: filters?.to });
+        const categories = filters?.selectedVehicleCategories ?? [];
+        if (categories.some(category => category.startsWith("TWO WHEELER"))) scoped.set("vehicleSegment", "2w");
+        if (categories.some(category => category.startsWith("THREE WHEELER"))) scoped.set("vehicleSegment", "3w");
+        if (categories.includes("LIGHT MOTOR VEHICLE")) scoped.set("vehicleSegment", "4w");
+        const state = payload(scoped).states.find(row => row.state === filters?.state && row.status === "complete");
+        const trend = state ? [{ month: filters.to, count: state.total }] : [];
+        data = { filters, summary: { total: state?.total ?? 0 }, trend, rows: [],
+          fuelBreakdown: state ? [{ fuelType: "ELECTRIC(BOV)", count: state.evTotal }, { fuelType: "PETROL", count: state.total-state.evTotal }] : [],
+          freshness: { source: "VAHAN sample fixture" }, persistenceStatus: "fixture", dataStatus: state ? "complete" : "missing" };
       } else if (url.pathname.startsWith("/api/map/state/")) {
         const name = decodeURIComponent(url.pathname.split("/")[4]);
         const { states, filters } = payload(params);
