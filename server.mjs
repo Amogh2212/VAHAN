@@ -200,6 +200,7 @@ const DASHBOARD_QUERY_RATE_LIMIT_MAX = envNumber("DASHBOARD_QUERY_RATE_LIMIT_MAX
 const DASHBOARD_QUERY_RATE_LIMIT_GLOBAL_MAX = envNumber("DASHBOARD_QUERY_RATE_LIMIT_GLOBAL_MAX", 500);
 const REFRESH_JOB_TTL_MS = envNumber("REFRESH_JOB_TTL_MS", 30 * 60_000);
 const MAP_REFRESH_JOB_TTL_MS = envNumber("MAP_REFRESH_JOB_TTL_MS", 60 * 60_000);
+const MAP_AUTO_COVERAGE_COOLDOWN_MS = 10 * 60_000;
 const REQUEST_TIMEOUT_MS = Math.max(5_000, envNumber("REQUEST_TIMEOUT_MS", 30_000));
 const HEADERS_TIMEOUT_MS = Math.max(5_000, envNumber("HEADERS_TIMEOUT_MS", 15_000));
 const KEEP_ALIVE_TIMEOUT_MS = Math.max(1_000, envNumber("KEEP_ALIVE_TIMEOUT_MS", 5_000));
@@ -5424,6 +5425,8 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
         error.message,
       ].join("\n"));
       job.payload = mapRefreshPayload(job, mapRefreshDisplayRows(job));
+    } finally {
+      job.finishedAt = Date.now();
     }
   })();
 
@@ -8198,11 +8201,16 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/api/map/coverage-repair") {
       await enforceRateLimit(request, "expensive");
-      await readBody(request);
+      const body = await readBody(request);
+      const automatic = body?.automatic === true;
       const filters = mapFiltersFromUrl(url);
       const priorFilters = priorMapFilters(filters, indiaMonthKey(new Date()));
       if (!priorFilters) {
         sendJson(response, 400, { error: "Choose an all-states EV-share query for up to 12 closed months." });
+        return;
+      }
+      if (automatic && (filters.from !== filters.to || !["2w", "3w", "4w"].includes(filters.vehicleSegment))) {
+        sendJson(response, 400, { error: "Automatic Map fetching requires one closed month and a vehicle segment." });
         return;
       }
       if (LIVE_REFRESH_DISABLED) {
@@ -8222,6 +8230,14 @@ const server = http.createServer(async (request, response) => {
       const { groups, queued, missing } = planMapCoverageRepair([current, prior], VAHAN_FETCH_STATES);
       if (!queued) {
         sendJson(response, 200, { ...current, prior, repair: { queued, missing } });
+        return;
+      }
+      // Automatic views share a running job and don't repeatedly scrape the same scope
+      // across tabs or visitors. A user can explicitly retry using the manual action.
+      if (automatic && [...mapRefreshJobs.values()].some(job =>
+        job.status !== "pending" && job.repair?.key === key &&
+        Date.now() - (job.finishedAt ?? job.createdAt) < MAP_AUTO_COVERAGE_COOLDOWN_MS)) {
+        sendJson(response, 200, { ...current, prior, repair: { queued: 0, missing, deferred: true } });
         return;
       }
       // Another request may have begun while saved rows were loading.
