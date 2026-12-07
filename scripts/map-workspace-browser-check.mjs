@@ -109,6 +109,35 @@ try {
   await page.getByRole("button", { name: "Fetch all states" }).click();
   await page.getByRole("status").filter({ hasText: "Fetch finished" }).waitFor();
 
+  // The map, picker, and switch must not jump when the legend changes.
+  for (const width of [1360, 1050, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 960 });
+    async function controls() {
+      return page.locator(".map-controls").evaluate(el => {
+        const picker = el.querySelector(".map-state-picker").getBoundingClientRect();
+        const legend = el.querySelector(".map-legend").getBoundingClientRect();
+        const map = document.querySelector("#mapStage").getBoundingClientRect();
+        const header = document.querySelector(".map-panel-head").getBoundingClientRect();
+        const toggle = document.querySelector(".map-color-toggle").getBoundingClientRect();
+        return { pickerX: picker.x, pickerY: picker.y + window.scrollY, pickerRight: picker.right, pickerBottom: picker.bottom + window.scrollY, legendX: legend.x, legendY: legend.y + window.scrollY, legendBottom: legend.bottom + window.scrollY, mapY: map.y + window.scrollY, headerRight: header.right, toggleRight: toggle.right };
+      });
+    }
+    await page.getByRole("button", { name: "By value" }).click();
+    const byValue = await controls();
+    await page.getByRole("button", { name: "Vs average" }).click();
+    const vsAverage = await controls();
+    assert.ok(Math.abs(byValue.toggleRight - byValue.headerRight) < 2, `Switch is right-aligned at ${width}px`);
+    assert.ok(vsAverage.legendBottom < vsAverage.mapY, `Legend stays above the map at ${width}px`);
+    assert.equal(byValue.mapY, vsAverage.mapY, `Map position is stable at ${width}px`);
+    assert.equal(byValue.pickerY, vsAverage.pickerY, `Picker position is stable at ${width}px`);
+    if (width > 600) {
+      assert.equal(vsAverage.legendY, vsAverage.pickerY);
+      assert.ok(vsAverage.legendX > vsAverage.pickerRight);
+    } else assert.ok(vsAverage.legendY > vsAverage.pickerBottom);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  }
+  await page.setViewportSize({ width: 1360, height: 960 });
+
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
   await mobile.goto(base + "/map.html");

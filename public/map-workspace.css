@@ -30,12 +30,45 @@
   .map-page .map-stage, .map-page .india-map { min-height: clamp(335px, 118vw, 500px); }
   .map-page .map-panel { min-height: 0; }
 }
-.map-page .map-legend { justify-items: start; }
+/* Keep the header and map anchored when switching to the six-item legend. */
+.map-page .map-panel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.map-page .map-color-toggle { margin-inline-start: 0; justify-self: end; }
+.map-controls {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+.map-page .map-controls .map-state-picker { min-width: 0; margin: 0; }
+.map-page .map-controls .map-state-picker select { width: 100%; min-width: 0; }
+.map-page .map-legend { min-width: 0; justify-items: start; align-self: start; }
+.map-page .map-legend-head { justify-content: flex-start; text-align: left; }
+.map-page .map-legend-items {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(46px, auto));
+  justify-content: start;
+}
+.map-page .map-legend button { min-width: 0; font-size: .75rem; line-height: 1.15; padding-inline: 8px; text-align: left; }
+.map-page .map-legend button.active { padding-inline: 7px; }
+.map-page .map-legend button.active::after { content: none; }
+@media (max-width: 600px) {
+  .map-controls { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .map-page .map-panel-head { gap: 8px; }
+}
+@media (max-width: 360px) {
+  .map-page .map-legend button { padding-inline: 6px; }
+}
 .map-page .map-panel { min-height: 0; }
 .map-page .map-stage, .map-page .india-map { height: clamp(415px, 58vw, 600px); }
 .map-page .map-bucket-states:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
 @media (max-width: 700px) {
   .map-page .map-topbar { flex-wrap: wrap; }
-  .map-page .map-color-toggle { margin-left: 0; }
   .map-page .map-stage, .map-page .india-map { height: clamp(335px, 118vw, 500px); }
 }

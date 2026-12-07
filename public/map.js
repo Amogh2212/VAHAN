@@ -206,11 +206,11 @@ function legendItems(filters = latestMapFilters) {
   if (mapColorMode === "compare") {
     return [
       ["is-empty", "No data"],
-      ["compare-lowest", "Far below avg"],
-      ["compare-low", "Below avg"],
-      ["compare-mid", "Near avg"],
-      ["compare-high", "Above avg"],
-      ["compare-highest", "Far above avg"],
+      ["compare-lowest", "Far below"],
+      ["compare-low", "Below"],
+      ["compare-mid", "Near average"],
+      ["compare-high", "Above"],
+      ["compare-highest", "Far above"],
     ];
   }
   if (nextMetric === "registrations") {
@@ -696,9 +696,7 @@ function renderMapHeading(filters = {}) {
     const baseTitle = nextMetric === "registrations"
       ? "Matching registrations by state"
       : "EV share by state";
-    mapPanelTitle.textContent = mapColorMode === "compare"
-      ? `${baseTitle} vs average`
-      : baseTitle;
+    mapPanelTitle.textContent = baseTitle;
   }
   if (!mapLegend) return;
   const items = legendItems(filters);

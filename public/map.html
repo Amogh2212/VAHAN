@@ -83,20 +83,22 @@
                 <button type="button" class="active" data-map-color-mode="heat" aria-pressed="true">By value</button>
                 <button type="button" data-map-color-mode="compare" aria-pressed="false">Vs average</button>
               </div>
-              <div class="map-legend" aria-label="EV share legend">
+            </div>
+            <div class="map-controls">
+              <div class="map-state-picker">
+                <label for="mapStateSelect">Find a state or UT</label>
+                <select id="mapStateSelect" aria-describedby="mapStatePickerHelp">
+                  <option value="">Choose a state or UT</option>
+                </select>
+                <p id="mapStatePickerHelp">Select a place here to zoom in and open its details, including small UTs.</p>
+              </div>
+              <div class="map-legend" role="group" aria-label="Map legend">
                 <span class="is-empty">No data</span>
                 <span class="level-1">0-5%</span>
                 <span class="level-2">5-15%</span>
                 <span class="level-3">15-30%</span>
                 <span class="level-4">30%+</span>
               </div>
-            </div>
-            <div class="map-state-picker">
-              <label for="mapStateSelect">Find a state or UT</label>
-              <select id="mapStateSelect" aria-describedby="mapStatePickerHelp">
-                <option value="">Choose a state or UT</option>
-              </select>
-              <p id="mapStatePickerHelp">Select a place here to zoom in and open its details, including small UTs.</p>
             </div>
             <div class="map-stage" id="mapStage">
               <svg id="indiaMap" class="india-map" viewBox="0 0 620 760" role="group" aria-label="Interactive India state EV registration map"></svg>
