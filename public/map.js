@@ -5,6 +5,8 @@ const mapHoverHint = document.querySelector("#mapHoverHint");
 const coverageText = document.querySelector("#coverageText");
 const mapFilters = document.querySelector("#mapFilters");
 const mapQueryInput = document.querySelector("#mapQueryInput");
+const mapFromInput = document.querySelector("#mapFrom");
+const mapToInput = document.querySelector("#mapTo");
 const mapPanelTitle = document.querySelector(".map-panel-head h2");
 const mapLegend = document.querySelector(".map-legend");
 const mapColorToggle = document.querySelector(".map-color-toggle");
@@ -31,11 +33,14 @@ const appFrame = document.querySelector(".app-frame");
 const sidebarTrigger = document.querySelector("#sidebarTrigger");
 const featureSidebar = document.querySelector("#featureSidebar");
 
+const autoMapCoverage = window.VahanMapAutoCoverage.create();
 const fmt = new Intl.NumberFormat("en-IN");
 const pctFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 let stateSelectionRequest = 0;
 let mapSummaryRequest = 0;
 let appliedMapParams = null;
+let pendingMapSummary = null;
+let autoCoverageNotice = false;
 let mapCoverage = null;
 let vehicleSegment = "";
 let previousMap = null;
@@ -297,20 +302,39 @@ function metricLabel(filters = latestMapFilters) {
 function currentParams() {
   const params = new URLSearchParams();
   const query = mapQueryInput?.value.trim();
-  const from = document.querySelector("#mapFrom")?.value.trim();
-  const to = document.querySelector("#mapTo")?.value.trim();
+  const from = mapFromInput?.value.trim();
+  const to = mapToInput?.value.trim();
   if (query) params.set("query", query);
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   if (vehicleSegment) params.set("vehicleSegment", vehicleSegment);
   return params;
 }
+function acceptMapDates(params, filters, updateInputs = false) {
+  const effective = new URLSearchParams(params);
+  const { from, to } = filters ?? {};
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(from) || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(to) || from > to) {
+    return effective;
+  }
+  effective.set("from", from);
+  effective.set("to", to);
+  // A response can update the submitted dates, not a newer draft or a background scope.
+  if (updateInputs) {
+    const draft = currentParams();
+    if (["query", "from", "to"].every(key => draft.get(key) === params.get(key))) {
+      if (mapFromInput) mapFromInput.value = from;
+      if (mapToInput) mapToInput.value = to;
+    }
+  }
+  return effective;
+}
+
 
 function currentBody() {
   return {
     query: mapQueryInput?.value.trim() ?? "",
-    from: document.querySelector("#mapFrom")?.value.trim() || null,
-    to: document.querySelector("#mapTo")?.value.trim() || null,
+    from: mapFromInput?.value.trim() || null,
+    to: mapToInput?.value.trim() || null,
     vehicleSegment,
     vehicleCategories: [],
     norms: [],
@@ -325,8 +349,8 @@ function monthKeyNumber(value) {
 }
 
 function validateMonthRange() {
-  const from = document.querySelector("#mapFrom")?.value.trim();
-  const to = document.querySelector("#mapTo")?.value.trim();
+  const from = mapFromInput?.value.trim();
+  const to = mapToInput?.value.trim();
   const fromNumber = monthKeyNumber(from);
   const toNumber = monthKeyNumber(to);
   if (!fromNumber || !toNumber) return "Enter both months in YYYY-MM format.";
@@ -689,17 +713,20 @@ function renderBucketList() {
   `;
 }
 
-async function loadMap(baseParams = null) {
+async function loadMap(baseParams = null, syncDates = !baseParams) {
   const rangeError = baseParams ? null : validateMonthRange();
   if (rangeError) {
     setMapStatus(rangeError, "error");
     return;
   }
+  autoMapCoverage.cancel();
   const request = ++mapSummaryRequest;
   activeMapJobId = null;
   setFetchButtonBusy(false);
   if (mapFetchProgress) mapFetchProgress.hidden = true;
   const params = new URLSearchParams(baseParams ?? currentParams());
+  pendingMapSummary = { params, syncDates };
+  autoCoverageNotice = false;
   const requestParams = new URLSearchParams(params);
   const needPrior = mapColorMode === "change";
   if (needPrior) requestParams.set("compare", "prior-year");
@@ -718,11 +745,24 @@ async function loadMap(baseParams = null) {
     const data = await response.json();
     data.changeStatus = unavailable;
     if (request !== mapSummaryRequest) return;
-    appliedMapParams = params;
+    pendingMapSummary = null;
+    appliedMapParams = acceptMapDates(params, data.filters, syncDates);
     renderMapData(data);
+    if (needPrior) {
+      autoMapCoverage.consider({
+        mode: mapColorMode, current: data, prior: data.prior,
+        isCurrent: () => request === mapSummaryRequest && mapColorMode === "change",
+        run: ({ isCurrent, writeStatus }) => repairMapCoverage(writeStatus, { isCurrent, automatic: true }),
+        writeStatus: (message, tone) => {
+          autoCoverageNotice = true;
+          setMapStatus(message, tone);
+        },
+      });
+    }
     if (selectedState) await selectState(selectedState);
   } catch (error) {
     if (request !== mapSummaryRequest) return;
+    pendingMapSummary = null;
     vehicleSegment = appliedMapParams?.get("vehicleSegment") ?? "";
     syncMapVehicles();
     setMapStatus(error.message, "error");
@@ -846,7 +886,12 @@ mapBucketList?.addEventListener("click", (event) => {
 
 function setMapColorMode(mode) {
   mapColorMode = ["compare", "change"].includes(mode) ? mode : "heat";
-  if (mapColorMode !== "change") window.VahanMapCoverage.close();
+  if (mapColorMode !== "change") {
+    autoMapCoverage.cancel();
+    if (autoCoverageNotice) setMapStatus("");
+    autoCoverageNotice = false;
+    window.VahanMapCoverage.close();
+  }
   hideTooltip();
   for (const button of mapColorToggle?.querySelectorAll("[data-map-color-mode]") ?? []) {
     const active = button.dataset.mapColorMode === mapColorMode;
@@ -868,9 +913,8 @@ mapColorToggle?.addEventListener("click", (event) => {
   const mode = button.dataset.mapColorMode;
   if (mapColorMode === mode) return;
   setMapColorMode(mode);
-  if (mode === "change" && (!previousMap || appliedMapParams?.get("vehicleSegment") !== (vehicleSegment || null))) {
-    const params = appliedMapParams ?? currentParams();
-    void loadMap(params);
+  if (mode === "change") {
+    void loadMap(pendingMapSummary?.params ?? appliedMapParams ?? currentParams(), pendingMapSummary?.syncDates ?? false);
   }
 });
 
@@ -878,10 +922,10 @@ mapVehicles?.addEventListener("click", event => {
   const button = event.target.closest("[data-map-vehicle]");
   if (!button || button.dataset.mapVehicle === vehicleSegment) return;
   vehicleSegment = button.dataset.mapVehicle;
-  const params = new URLSearchParams(appliedMapParams ?? currentParams());
+  const params = new URLSearchParams(pendingMapSummary?.params ?? appliedMapParams ?? currentParams());
   if (vehicleSegment) params.set("vehicleSegment", vehicleSegment);
   else params.delete("vehicleSegment");
-  void loadMap(params);
+  void loadMap(params, pendingMapSummary?.syncDates ?? false);
 });
 
 function syncMapVehicles() {
@@ -1005,39 +1049,74 @@ function showStartingProgress() {
   });
 }
 
-async function repairMapCoverage(writeStatus) {
-  if (!previousMap || mapColorMode !== "change" || !appliedMapParams) return;
+function matchedMapStates(data) {
+  const prior = new Map((data.prior?.states ?? []).map(row => [row.state, row]));
+  const valid = row => row?.status === "complete" && Number.isFinite(row.evShare) && Number.isFinite(row.evTotal);
+  return data.states.filter(row => valid(row) && valid(prior.get(row.state))).length;
+}
+
+async function repairMapCoverage(writeStatus, { isCurrent = () => true, automatic = false } = {}) {
+  if (!previousMap || mapColorMode !== "change" || !appliedMapParams || !isCurrent()) return;
+  if (!automatic) autoMapCoverage.cancel();
   if (activeMapJobId || fetchAllStatesBtn.disabled) throw new Error("Another map refresh is running.");
   const scope = appliedMapParams.toString();
   const version = mapSummaryRequest;
+  const stillViewing = () => isCurrent() && mapColorMode === "change" &&
+    mapSummaryRequest === version && appliedMapParams?.toString() === scope;
   const load = async (url, options) => {
     const response = await fetch(url, options);
     const data = await response.json();
     if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Could not check the fetch.");
     return data;
   };
+  const write = (message, tone) => { if (stillViewing()) writeStatus(message, tone); };
+  const paint = data => renderMapData({ ...data, liveRefresh: null });
+  let matched = [...stateData.values()].filter(mapChange).length;
+  if (automatic) write(`Checking for missing data · ${matched} of ${mapCoverage.totalStates} states matched.`, "pending");
   let data = await load(`/api/map/coverage-repair?${scope}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(automatic ? { automatic: true } : {}),
   });
   for (let i = 0; data.liveRefresh?.status === "pending" && i < 240; i++) {
+    if (!stillViewing()) return;
     const runs = data.liveRefresh.scraper?.runs?.length ?? 0;
-    writeStatus(`Fetching ${data.repair.queued} missing state-months${runs ? ` · ${runs} source checks finished` : ""}.`);
+    if (automatic) {
+      const next = matchedMapStates(data);
+      if (next !== matched) { paint(data); matched = next; }
+      write(`Fetching missing data · ${matched} of ${data.coverage.totalStates} states matched.`, "pending");
+    } else {
+      write(`Fetching ${data.repair.queued} missing state-months${runs ? ` · ${runs} source checks finished` : ""}.`, "pending");
+    }
     await new Promise(resolve => setTimeout(resolve, 2500));
+    if (!stillViewing()) return;
     data = await load(`/api/map-refresh/${encodeURIComponent(data.liveRefresh.jobId)}`);
   }
+  if (!stillViewing()) return;
   if (data.liveRefresh?.status === "pending") {
-    writeStatus("VAHAN fetch is still running. Check again later to resume watching it.");
+    write("VAHAN fetch is still running. Check again later to resume watching it.", "warning");
     return;
   }
-  if (mapSummaryRequest === version && appliedMapParams?.toString() === scope) {
-    const result = { ...data, liveRefresh: null }; // This job's status belongs in the coverage panel.
-    renderMapData(result);
-    if (selectedState) await selectState(selectedState);
+  paint(data);
+  if (selectedState) void selectState(selectedState);
+  if (!automatic) {
+    write(data.liveRefresh?.status === "failed"
+      ? "Some source checks failed. Coverage shows what is still missing."
+      : data.repair?.queued ? "Fetch finished. Any data that could not be verified is still marked missing."
+        : "No missing state-months to fetch.");
+    return;
   }
-  writeStatus(data.liveRefresh?.status === "failed"
-    ? "Some source checks failed. Coverage shows what is still missing."
-    : data.repair?.queued ? "Fetch finished. Any data that could not be verified is still marked missing."
-    : "No missing state-months to fetch.");
+  matched = matchedMapStates(data);
+  const total = data.coverage.totalStates;
+  const progress = `${matched} of ${total} states matched.`;
+  if (data.repair?.deferred) {
+    write(`VAHAN was checked recently · ${progress} See comparison coverage to retry.`, "warning");
+  } else if (data.liveRefresh?.status === "failed") {
+    write(`Some VAHAN checks failed · ${progress} See comparison coverage to retry.`, "warning");
+  } else if (matched < total) {
+    write(`Automatic check finished · ${progress} See comparison coverage for remaining gaps.`, "warning");
+  } else {
+    write(`All ${total} state comparisons are now covered.`, "success");
+  }
 }
 
 async function startAllStatesFetch() {
@@ -1048,6 +1127,9 @@ async function startAllStatesFetch() {
     if (mapFetchProgress) mapFetchProgress.hidden = true;
     return;
   }
+  autoMapCoverage.cancel();
+  pendingMapSummary = null;
+  autoCoverageNotice = false;
   const request = ++mapSummaryRequest;
   const params = currentParams();
   setFetchButtonBusy(true);
@@ -1062,10 +1144,10 @@ async function startAllStatesFetch() {
     const data = await response.json();
     if (request !== mapSummaryRequest) return;
     if (!response.ok) throw new Error(data.error ?? `Map fetch failed: ${response.status}`);
-    appliedMapParams = params;
+    appliedMapParams = acceptMapDates(params, data.filters, true);
     renderMapData(data);
     if (selectedState) void selectState(selectedState);
-    if (!data.liveRefresh?.jobId && mapColorMode === "change") void loadMap(params);
+    if (!data.liveRefresh?.jobId && mapColorMode === "change") void loadMap(appliedMapParams);
     if (data.liveRefresh?.jobId) {
       activeMapJobId = data.liveRefresh.jobId;
       void pollMapRefresh(activeMapJobId).catch((error) => {

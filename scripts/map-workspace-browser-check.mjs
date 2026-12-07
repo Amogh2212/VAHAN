@@ -239,6 +239,70 @@ try {
   await select.selectOption("Ladakh");
   await headings("Ladakh").waitFor();
   await checkAccessibility(page);
+  // Stub the server's effective parsed dates, leaving the submitted UI dates unchanged in the request.
+  const datePage = await browser.newPage();
+  datePage.setDefaultTimeout(8000);
+  const start = datePage.getByLabel("From month");
+  const end = datePage.getByLabel("To month");
+  const dateQuery = datePage.getByLabel("What to show");
+  const applyDates = datePage.getByRole("button", { name: "Apply", exact: true });
+  const dateCoverage = datePage.locator("#coverageText");
+  const applyDateQuery = async text => {
+    await dateQuery.fill(text);
+    await applyDates.click();
+  };
+  const november = "EV share across all states in Nov 2026";
+  const slowOctober = "slow EV share across all states in Oct 2026";
+  const datesWithoutQuery = "EV share across all states";
+  const waitForMapRange = range => dateCoverage.filter({ hasText: range }).waitFor();
+  await datePage.route("**/api/map/summary?*", async route => {
+    const url = new URL(route.request().url());
+    const parsed = new Map([[november, "2026-11"], [slowOctober, "2026-10"]]).get(url.searchParams.get("query"));
+    if (!parsed) return route.continue();
+    url.searchParams.set("from", parsed);
+    url.searchParams.set("to", parsed);
+    await route.fulfill({ response: await route.fetch({ url: url.href }) });
+  });
+  await datePage.goto(base + "/map.html");
+  await waitForMapRange("2025-12");
+  await applyDateQuery(november);
+  await waitForMapRange("2026-11");
+  assert.equal(await start.inputValue(), "2026-11");
+  assert.equal(await end.inputValue(), "2026-11");
+
+  const followUp = datePage.waitForRequest(req => new URL(req.url()).searchParams.get("vehicleSegment") === "2w");
+  const twoWheeler = datePage.getByRole("button", { name: "2W", exact: true });
+  await twoWheeler.click();
+  const effective = new URL((await followUp).url()).searchParams;
+  assert.equal(effective.get("from"), "2026-11");
+  assert.equal(effective.get("to"), "2026-11");
+  await datePage.locator('[data-map-vehicle="2w"][aria-pressed="true"]').waitFor();
+
+  await start.fill("2026-07");
+  await end.fill("2026-08");
+  await applyDateQuery(datesWithoutQuery);
+  await waitForMapRange("2026-07 to 2026-08");
+  assert.equal(await start.inputValue(), "2026-07");
+  assert.equal(await end.inputValue(), "2026-08");
+
+  // A valid but slow response may render, but must not overwrite newer unsubmitted edits.
+  await applyDateQuery(slowOctober);
+  await start.fill("2026-09");
+  await end.fill("2026-09");
+  await waitForMapRange("2026-10");
+  assert.equal(await start.inputValue(), "2026-09");
+  assert.equal(await end.inputValue(), "2026-09");
+
+  // An older submission must never override a newer accepted submission.
+  const stale = datePage.waitForResponse(res => new URL(res.url()).searchParams.get("query") === slowOctober);
+  await applyDateQuery(slowOctober);
+  await applyDateQuery(november);
+  await waitForMapRange("2026-11");
+  await (await stale).finished();
+  assert.equal(await start.inputValue(), "2026-11");
+  assert.equal(await end.inputValue(), "2026-11");
+  await datePage.close();
+
   assert.deepEqual(errors, []);
   console.log("Map browser checks passed: rankings, staged filters, source coverage, missing values, stale response, keyboard and mobile touch.");
 } finally {
