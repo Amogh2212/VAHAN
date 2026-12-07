@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { priorMapFilters, withMapVehicleSegment } from "./lib/map-comparison.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -5120,7 +5121,7 @@ function mapBaseFilters(url) {
 function mapFiltersFromUrl(url) {
   const fallback = { ...mapBaseFilters(url), metric: "ev_share" };
   const query = url.searchParams.get("query");
-  return query ? mapFiltersFromQuery(query, fallback) : fallback;
+  return withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback) : fallback, url.searchParams.get("vehicleSegment"));
 }
 
 function hasExplicitMapLocation(query, filters = {}) {
@@ -8171,6 +8172,16 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/map/summary") {
       const filters = mapFiltersFromUrl(url);
+      if (url.searchParams.get("compare") === "prior-year") {
+        const priorFilters = priorMapFilters(filters, indiaMonthKey(new Date()));
+        if (!priorFilters) {
+          sendJson(response, 400, { error: "Year-over-year change needs an all-states EV-share query for up to 12 closed months." });
+          return;
+        }
+        const [current, prior] = await Promise.all([loadMapRows(filters), loadMapRows(priorFilters)]);
+        sendJson(response, 200, { ...mapSummaryPayload(current, filters), prior: mapSummaryPayload(prior, priorFilters) });
+        return;
+      }
       const rows = await loadMapRows(filters);
       sendJson(response, 200, mapSummaryPayload(rows, filters));
       return;
@@ -8186,10 +8197,10 @@ const server = http.createServer(async (request, response) => {
         norms: uniqueSorted(boundedStringArray(body.norms, "norms")),
         vehicleClasses: uniqueSorted(boundedStringArray(body.vehicleClasses, "vehicleClasses")),
       };
-      const filters = mapFiltersFromQuery(
+      const filters = withMapVehicleSegment(mapFiltersFromQuery(
         boundedRequestText(body.query, "query", MAX_QUERY_CHARACTERS),
         fallbackFilters,
-      );
+      ), body.vehicleSegment);
       const groups = availableMonthGroups(monthsByYear(filters.from, filters.to));
       if (!groups.length) {
         sendJson(response, 400, { error: "Choose a valid month range where From is earlier than or equal to To." });

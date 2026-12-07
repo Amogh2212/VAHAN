@@ -72,3 +72,16 @@
   .map-page .map-topbar { flex-wrap: wrap; }
   .map-page .map-stage, .map-page .india-map { height: clamp(335px, 118vw, 500px); }
 }
+
+.map-vehicles { display: grid; gap: 5px; margin-top: 4px; font-size: .8rem; font-weight: 700; }
+.map-vehicles .mode-toggle { max-width: 100%; width: fit-content; flex-wrap: wrap; }
+.map-page .map-vehicles button,
+.map-page .map-color-toggle button { min-height: 32px; font-size: .75rem; padding-inline: 8px; }
+.map-rankings button strong small { display: block; font-size: .7rem; color: var(--text-secondary); }
+.map-hotspot-controls { display: grid; gap: 8px; }
+.map-hotspot-controls h3 { margin: 0; }
+.map-hotspot-sort { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.map-hotspot-badge { font-size: .75rem; color: var(--text-secondary); }
+@media (max-width: 360px) {
+  .map-page .map-color-toggle button { padding-inline: 5px; }
+}

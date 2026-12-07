@@ -82,6 +82,7 @@
               <div class="mode-toggle map-color-toggle" aria-label="Map color mode">
                 <button type="button" class="active" data-map-color-mode="heat" aria-pressed="true">By value</button>
                 <button type="button" data-map-color-mode="compare" aria-pressed="false">Vs average</button>
+                <button type="button" data-map-color-mode="change" aria-pressed="false">Change</button>
               </div>
             </div>
             <div class="map-controls">
@@ -90,7 +91,16 @@
                 <select id="mapStateSelect" aria-describedby="mapStatePickerHelp">
                   <option value="">Choose a state or UT</option>
                 </select>
-                <p id="mapStatePickerHelp">Select a place here to zoom in and open its details, including small UTs.</p>
+                <p id="mapStatePickerHelp">Select a place to zoom in and see its details.</p>
+                <div class="map-vehicles">
+                  <span id="mapVehiclesLabel">Vehicles</span>
+                  <div class="mode-toggle" role="group" aria-labelledby="mapVehiclesLabel" id="mapVehicles">
+                    <button type="button" data-map-vehicle="" aria-pressed="true" class="active">From query</button>
+                    <button type="button" data-map-vehicle="2w" aria-pressed="false" title="Two-wheelers">2W</button>
+                    <button type="button" data-map-vehicle="3w" aria-pressed="false" title="Three-wheelers">3W</button>
+                    <button type="button" data-map-vehicle="4w" aria-pressed="false" title="Light motor and light passenger vehicles">Light 4W</button>
+                  </div>
+                </div>
               </div>
               <div class="map-legend" role="group" aria-label="Map legend">
                 <span class="is-empty">No data</span>
@@ -122,6 +132,7 @@
     </div>
     <script src="/system.js"></script>
     <script src="/india-states.js"></script>
+    <script src="/map-hotspots.js"></script>
     <script src="/map.js"></script>
   </body>
 </html>

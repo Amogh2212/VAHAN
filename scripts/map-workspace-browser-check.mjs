@@ -138,6 +138,33 @@ try {
   }
   await page.setViewportSize({ width: 1360, height: 960 });
 
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await headings("Biggest movers").waitFor();
+  await page.getByText("2025-12 vs 2024-12 · 8/36 matched", { exact: true }).waitFor();
+  assert.match(await ranks.first().textContent(), /Kerala\s*\+8 pp\s*\+4,400 EVs/);
+  const decline = ranks.filter({ hasText: "Maharashtra" });
+  assert.match(await decline.textContent(), /-3 pp\s*-6,000 EVs/);
+  assert.match(await page.locator('[data-state="West Bengal"] path').getAttribute("class"), /is-empty/);
+  await page.getByRole("button", { name: "2W", exact: true }).click();
+  await page.getByText("TWO WHEELER(NT), TWO WHEELER(T)", { exact: true }).waitFor();
+  assert.match(await ranks.first().textContent(), /Kerala\s*\+8 pp\s*\+2,640 EVs/);
+  const drill = page.waitForRequest(req => req.url().includes("/api/map/state/Delhi/rtos"));
+  await select.selectOption("Delhi");
+  assert.equal(new URL((await drill).url()).searchParams.get("vehicleSegment"), "2w");
+  await page.getByText("RTO hotspots", { exact: true }).waitFor();
+  await page.getByLabel("Rank by").selectOption({ label: "EV share" });
+  assert.match(await page.locator("#rtoList .rto-card").first().textContent(), /Sample South Delhi RTO/);
+  await page.getByText(/Small sample/i).first().waitFor();
+  await page.getByRole("button", { name: "Reset selection" }).click();
+  await page.getByRole("button", { name: "From query", exact: true }).click();
+  await page.getByText("2025-12 vs 2024-12 · 8/36 matched", { exact: true }).waitFor();
+  await query.fill("matching registrations");
+  await apply.click();
+  await page.getByText("Year-over-year change needs an all-states EV-share query for up to 12 closed months.", { exact: true }).first().waitFor();
+  assert.equal(await ranks.count(), 0);
+  await page.getByRole("button", { name: "By value" }).click();
+  await headings("Matching registrations by state").waitFor();
+
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
   await mobile.goto(base + "/map.html");

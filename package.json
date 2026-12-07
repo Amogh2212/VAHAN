@@ -133,7 +133,7 @@
     "rto-oem:tracking:verify-source": "node scripts/verify-rto-oem-tracking-source.mjs",
     "check:rto-labels": "node scripts/rto-label-http-check.mjs",
     "audit:rto-labels": "node scripts/audit-rto-labels.mjs",
-    "check:map-workspace": "node scripts/map-workspace-browser-check.mjs"
+    "check:map-workspace": "node scripts/map-comparison-unit-check.mjs && node scripts/map-hotspots-unit-check.mjs && node scripts/map-workspace-browser-check.mjs"
   },
   "dependencies": {
     "embedded-postgres": "17.10.0-beta.17",
