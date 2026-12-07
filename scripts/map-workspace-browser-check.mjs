@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { createMapFixtureServer } from "./fixtures/map-workspace.mjs";
+
+const server = createMapFixtureServer();
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const base = "http://127.0.0.1:" + server.address().port;
+let browser;
+try {
+  browser = await chromium.launch({ headless: true, executablePath: process.env.VAHAN_TEST_CHROMIUM });
+  const page = await browser.newPage({ viewport: { width: 1360, height: 960 }, reducedMotion: "reduce" });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(8000);
+  await page.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
+  await page.goto(base + "/map.html");
+
+  const headings = name => page.getByRole("heading", { name, exact: true });
+  const ranks = page.locator(".map-rankings button");
+  await ranks.first().waitFor();
+  assert.equal(await ranks.count(), 5);
+  assert.match(await ranks.first().textContent(), /Delhi\s*20%/);
+  assert.match(await page.locator("#coverageText").textContent(), /9 \/ 36 states & UTs/);
+  assert.equal(await page.locator("#fetchAllStatesBtn").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 1360);
+  if (process.env.VAHAN_MAP_DESKTOP_SHOT) {
+    const bottom = Math.ceil((await page.locator("#mapApp").boundingBox()).height + (await page.locator("#mapApp").boundingBox()).y + 18);
+    await page.setViewportSize({ width: 1360, height: bottom });
+    await page.screenshot({ path: process.env.VAHAN_MAP_DESKTOP_SHOT, animations: "disabled" });
+    await page.setViewportSize({ width: 1360, height: 960 });
+  }
+
+  const southeast = page.getByRole("button", { name: "Tamil Nadu: EV share 8%", exact: true });
+  const point = await southeast.evaluate(path => {
+    const box = path.getBBox();
+    for (let ix = 3; ix < 8; ix++) for (let iy = 3; iy < 8; iy++) {
+      const point = path.ownerSVGElement.createSVGPoint();
+      point.x = box.x + box.width * ix / 10;
+      point.y = box.y + box.height * iy / 10;
+      if (path.isPointInFill(point)) {
+        const screen = point.matrixTransform(path.getScreenCTM());
+        return { x: screen.x, y: screen.y };
+      }
+    }
+    return null;
+  });
+  assert.ok(point);
+  await page.mouse.move(point.x, point.y);
+  const tooltip = page.locator("#mapTooltip");
+  await tooltip.waitFor();
+  assert.match(await tooltip.textContent(), /Tamil Nadu/);
+  assert.match(await tooltip.textContent(), /10,800 EVs \/ 1,35,000 registrations/);
+  const [tipBox, stageBox] = await Promise.all([tooltip.boundingBox(), page.locator("#mapStage").boundingBox()]);
+  assert.ok(tipBox.x >= stageBox.x && tipBox.x + tipBox.width <= stageBox.x + stageBox.width);
+  assert.ok(tipBox.y >= stageBox.y && tipBox.y + tipBox.height <= stageBox.y + stageBox.height);
+
+  const select = page.getByLabel("Find a state or UT");
+  const query = page.locator("#mapQueryInput");
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await query.fill("matching registrations");
+  const request = page.waitForRequest(req => req.url().includes("/api/map/state/Delhi/rtos"));
+  await ranks.first().press("Enter");
+  assert.equal(new URL((await request).url()).searchParams.get("query"), "EV share across all states in Dec 2025");
+  await page.getByText("Sample Delhi RTO").waitFor();
+  assert.equal(await headings("Delhi").evaluate(el => el === document.activeElement), true);
+  await page.getByRole("button", { name: "Reset selection" }).click();
+  await headings("State rankings").waitFor();
+
+  await page.getByRole("button", { name: "Vs average" }).click();
+  assert.match(await page.locator(".map-legend small").textContent(), /Covered-state EV share: 8.1%/);
+  const noData = page.getByRole("button", { name: "No data", exact: true });
+  await noData.press("Enter");
+  assert.equal(await noData.getAttribute("aria-pressed"), "true");
+  await page.locator("#mapBucketList").getByRole("button", { name: /Ladakh/ }).press("Enter");
+  await page.getByText(/EV fuel counts missing/).waitFor();
+  await page.getByRole("button", { name: "Reset selection" }).click();
+  await noData.press("Enter");
+  await page.getByRole("button", { name: "By value" }).click();
+
+  const delhiShape = page.getByRole("button", { name: "Delhi: EV share 20%", exact: true });
+  await delhiShape.press("Enter");
+  await page.getByText("Sample Delhi RTO").waitFor();
+  assert.equal(await delhiShape.getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "Reset selection" }).click();
+
+  const slowResponse = page.waitForResponse(res => new URL(res.url()).searchParams.get("query") === "slow EV share");
+  await query.fill("slow EV share");
+  await apply.click();
+  await query.fill("matching registrations");
+  await apply.click();
+  await headings("Matching registrations by state").waitFor();
+  assert.match(await ranks.first().textContent(), /Uttar Pradesh\s*2,50,000/);
+  await (await slowResponse).finished();
+  assert.equal(await headings("Matching registrations by state").count(), 1);
+
+  await query.fill("failed");
+  await apply.click();
+  await page.getByRole("status").filter({ hasText: "Map summary failed: 503" }).waitFor();
+  assert.equal(await headings("Matching registrations by state").count(), 1);
+  await query.fill("empty");
+  await apply.click();
+  await page.getByText("No states or UTs have a value for these filters.").waitFor();
+  assert.equal(await ranks.count(), 0);
+  await query.fill("EV share across all states in Dec 2025");
+  await apply.click();
+  await ranks.first().waitFor();
+  await page.locator("summary").filter({ hasText: "Source & coverage" }).click();
+  await page.getByText("Interpreted query").waitFor();
+  await page.getByRole("button", { name: "Fetch all states" }).click();
+  await page.getByRole("status").filter({ hasText: "Fetch finished" }).waitFor();
+
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await mobile.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
+  await mobile.goto(base + "/map.html");
+  await mobile.locator(".map-rankings li").first().waitFor();
+  async function checkAccessibility(target) {
+    if (!process.env.VAHAN_TEST_AXE) return;
+    await target.addScriptTag({ path: process.env.VAHAN_TEST_AXE });
+    const violations = await target.evaluate(async () => (await window.axe.run({
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
+    })).violations.map(({ id, nodes }) => [id, nodes.map(node => node.target)]));
+    assert.deepEqual(violations, []);
+  }
+  await checkAccessibility(mobile);
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
+  if (process.env.VAHAN_MAP_MOBILE_SHOT) {
+    await mobile.screenshot({ path: process.env.VAHAN_MAP_MOBILE_SHOT, fullPage: true, animations: "disabled" });
+  }
+  await mobile.getByRole("button", { name: /Delhi.*20%/ }).last().tap();
+  await mobile.getByText("Sample Delhi RTO").waitFor();
+  await mobile.getByRole("button", { name: "Zoom out" }).tap();
+  await mobile.getByRole("heading", { name: "State rankings" }).waitFor();
+  await select.selectOption("Ladakh");
+  await headings("Ladakh").waitFor();
+  await checkAccessibility(page);
+  assert.deepEqual(errors, []);
+  console.log("Map browser checks passed: rankings, staged filters, source coverage, missing values, stale response, keyboard and mobile touch.");
+} finally {
+  if (browser) await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}

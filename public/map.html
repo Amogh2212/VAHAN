@@ -7,7 +7,8 @@
     <title>VAHAN EV Map</title>
     <link rel="stylesheet" href="/styles.css" />
 
-  <link rel="stylesheet" href="/atlas.css" />
+    <link rel="stylesheet" href="/atlas.css" />
+    <link rel="stylesheet" href="/map-workspace.css" />
   </head>
   <body class="atlas-page map-page" data-atlas-route="map">
     <a class="skip-link" href="#mapApp">Skip to map workspace</a>
@@ -16,39 +17,42 @@
 
       <main class="shell map-shell" id="mapApp" tabindex="-1">
         <section class="compare-topbar map-topbar">
-          <div class="hero-title-row">
-
-            <div class="compare-intro">
-              <p class="eyebrow">VAHAN EV Map</p>
-              <h1>India EV registration intensity</h1>
-              <p class="compare-empty" id="coverageText">Loading saved VAHAN coverage.</p>
-            </div>
+          <div>
+            <p class="eyebrow">VAHAN · India</p>
+            <h1>Registration map</h1>
           </div>
           <div class="compare-actions">
-            <a class="back-link" href="/">Dashboard</a>
-            <button type="button" class="secondary-action" id="resetMapBtn">Reset view</button>
+            <button type="button" class="secondary-action" id="resetMapBtn" disabled>Reset selection</button>
           </div>
         </section>
 
         <section class="panel map-filter-panel">
           <form id="mapFilters" class="map-filter-form" autocomplete="off">
             <label class="map-query-field">
-              <span class="eyebrow">Map query</span>
+              <span class="eyebrow">What to show</span>
               <input id="mapQueryInput" name="query" value="EV share across all states in Dec 2025" />
             </label>
             <label>
-              <span class="eyebrow">From</span>
-              <input id="mapFrom" name="from" value="2025-12" />
+              <span class="eyebrow">From month</span>
+              <input id="mapFrom" name="from" placeholder="YYYY-MM" value="2025-12" />
             </label>
             <label>
-              <span class="eyebrow">To</span>
-              <input id="mapTo" name="to" value="2025-12" />
+              <span class="eyebrow">To month</span>
+              <input id="mapTo" name="to" placeholder="YYYY-MM" value="2025-12" />
             </label>
             <button type="submit" id="applyMapFilters">Apply</button>
-            <button type="button" id="fetchAllStatesBtn">Fetch all states</button>
           </form>
-          <p class="map-fetch-status" id="mapFetchStatus">Saved rows render instantly. Fetch all states starts a live VAHAN job for the selected range.</p>
-          <div class="map-parsed-filters" id="mapParsedFilters" aria-live="polite"></div>
+          <p class="map-fetch-status" id="mapFetchStatus" role="status"></p>
+          <details class="map-source">
+            <summary>Source &amp; coverage <span id="coverageText">Loading saved VAHAN data…</span></summary>
+            <div class="map-source-body">
+              <div id="mapParsedFilters" class="map-parsed-filters"></div>
+              <div class="map-refresh-action">
+                <p>Apply shows saved VAHAN data. Refresh checks what needs updating.</p>
+                <button class="secondary-action" type="button" id="fetchAllStatesBtn">Fetch all states</button>
+              </div>
+            </div>
+          </details>
           <div class="map-fetch-progress" id="mapFetchProgress" hidden>
             <div class="map-progress-head">
               <span id="mapProgressLabel">Preparing fetch</span>
@@ -76,8 +80,8 @@
             <div class="panel-head map-panel-head">
               <h2>EV share by state</h2>
               <div class="mode-toggle map-color-toggle" aria-label="Map color mode">
-                <button type="button" class="active" data-map-color-mode="heat" aria-pressed="true">Heat map</button>
-                <button type="button" data-map-color-mode="compare" aria-pressed="false">Vs India avg</button>
+                <button type="button" class="active" data-map-color-mode="heat" aria-pressed="true">By value</button>
+                <button type="button" data-map-color-mode="compare" aria-pressed="false">Vs average</button>
               </div>
               <div class="map-legend" aria-label="EV share legend">
                 <span class="is-empty">No data</span>
@@ -101,12 +105,12 @@
             </div>
           </article>
 
-          <aside class="panel map-detail-panel" id="mapDetail">
+          <aside class="panel map-detail-panel" id="mapDetail" aria-labelledby="selectedStateTitle">
             <div class="panel-head">
-              <h2 id="selectedStateTitle">Select a state</h2>
+              <h2 id="selectedStateTitle" tabindex="-1" aria-live="polite">State rankings</h2>
             </div>
             <div class="map-state-summary" id="stateSummary">
-              <p class="compare-empty">Choose a state or UT above the map, or select its shape, to inspect EV share and available RTO rows.</p>
+              <p class="compare-empty">Loading state rankings…</p>
             </div>
             <div class="map-bucket-list" id="mapBucketList" aria-live="polite"></div>
             <div class="map-rto-list" id="rtoList"></div>

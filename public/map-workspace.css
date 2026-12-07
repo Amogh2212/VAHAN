@@ -1,0 +1,41 @@
+.map-page .map-shell { gap: 14px; }
+.map-page .map-topbar { align-items: center; }
+.map-page .map-topbar h1 { margin: 4px 0 0; }
+.map-page .map-filter-form { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, .65fr)) auto; }
+.map-page .map-filter-form input { min-width: 0; }
+.map-page .map-fetch-status:empty { display: none; }
+.map-source { margin-top: 12px; border-top: 1px solid var(--border-subtle); }
+.map-source summary { padding: 10px 0 0; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.map-source summary span { margin-inline-start: 6px; color: var(--text-secondary); font-weight: 500; }
+.map-source-body { padding-top: 10px; }
+.map-page .map-parsed-filters { margin: 0; padding: 0; border: 0; }
+.map-refresh-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; }
+.map-refresh-action p { margin: 0; color: var(--text-secondary); font-size: .85rem; }
+.map-page .map-detail-panel { align-self: start; min-width: 0; }
+.map-page .map-bucket-list:empty, .map-page .map-rto-list:empty { display: none; }
+.map-rank-note { margin: 0; color: var(--text-secondary); font-size: .85rem; }
+.map-rankings { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.map-rankings button { width: 100%; min-height: 44px; }
+.map-rankings button strong { white-space: nowrap; }
+.map-rank-name { display: flex; align-items: baseline; text-align: left; gap: 10px; overflow-wrap: anywhere; }
+.map-rank-number { min-width: 2ch; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.map-page .map-tooltip { min-width: 0; width: max-content; max-width: min(230px, calc(100% - 20px)); gap: 6px; }
+.map-tooltip-value { display: flex; justify-content: space-between; gap: 10px; padding-block: 3px; border-block: 1px solid var(--border-subtle); }
+.map-tooltip-value b { color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-page .map-stage, .map-page .india-map { min-height: clamp(415px, 58vw, 600px); }
+@media (max-width: 700px) {
+  .map-page .map-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .map-page .map-query-field, .map-page #applyMapFilters { grid-column: 1 / -1; }
+  .map-source summary span { display: block; margin: 3px 0 0; }
+  .map-page .map-stage, .map-page .india-map { min-height: clamp(335px, 118vw, 500px); }
+  .map-page .map-panel { min-height: 0; }
+}
+.map-page .map-legend { justify-items: start; }
+.map-page .map-panel { min-height: 0; }
+.map-page .map-stage, .map-page .india-map { height: clamp(415px, 58vw, 600px); }
+.map-page .map-bucket-states:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+@media (max-width: 700px) {
+  .map-page .map-topbar { flex-wrap: wrap; }
+  .map-page .map-color-toggle { margin-left: 0; }
+  .map-page .map-stage, .map-page .india-map { height: clamp(335px, 118vw, 500px); }
+}

@@ -30,6 +30,9 @@ const featureSidebar = document.querySelector("#featureSidebar");
 const fmt = new Intl.NumberFormat("en-IN");
 const pctFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 let stateSelectionRequest = 0;
+let mapSummaryRequest = 0;
+let appliedMapParams = null;
+let mapCoverage = null;
 const CLIENT_FETCH_STATES = [
   "Andaman and Nicobar Islands",
   "Andhra Pradesh",
@@ -133,7 +136,7 @@ function mapValue(item, filters = latestMapFilters) {
 }
 
 function comparisonBaseline(filters = latestMapFilters) {
-  const loaded = [...stateData.values()].filter((item) => item.rowCount > 0);
+  const loaded = [...stateData.values()].filter((item) => Number.isFinite(mapValue(item, filters)));
   if (!loaded.length) return null;
   if (mapMetric(filters) === "registrations") {
     const total = loaded.reduce((sum, item) => sum + item.total, 0);
@@ -162,7 +165,7 @@ function formatComparisonDelta(delta, filters = latestMapFilters) {
 }
 
 function levelFor(item) {
-  if (!item || item.rowCount === 0 || item.evShare === null) return "is-empty";
+  if (!Number.isFinite(mapValue(item))) return "is-empty";
   if (mapColorMode === "compare") return comparisonLevelFor(item);
   if (mapMetric() === "registrations") return "level-2";
   if (item.evShare >= 0.3) return "level-4";
@@ -276,9 +279,11 @@ function validateMonthRange() {
 }
 
 function dashboardQuery(state, rto = null) {
-  const from = document.querySelector("#mapFrom")?.value.trim();
-  const to = document.querySelector("#mapTo")?.value.trim();
-  const baseQuery = mapQueryInput?.value.trim() || "registrations";
+  const params = appliedMapParams ?? currentParams();
+  const from = latestMapFilters?.from ?? params.get("from");
+  const to = latestMapFilters?.to ?? params.get("to");
+  const baseQuery = (params.get("query") || "registrations")
+    .replace(/\b(?:across\s+(?:all\s+)?states|all\s+states|across\s+india|pan\s+india)\b/gi, "").trim();
   const location = rto ? `${rto}, ${state}` : state;
   const parts = [baseQuery, "in", location];
   if (from && to) parts.push(`from ${from} to ${to}`);
@@ -330,12 +335,14 @@ function applyMapData(states) {
       legendAllows(item) ? "" : "is-muted",
     ].filter(Boolean);
     path.className.baseVal = classes.join(" ");
+    path.setAttribute("aria-pressed", String(selectedState === group.dataset.state));
     path.setAttribute(
       "aria-label",
-      `${group.dataset.state}: ${item?.rowCount ? `${metricLabel()} ${formatMapValue(mapValue(item))}` : "no saved data"}`,
+      `${group.dataset.state}: ${Number.isFinite(mapValue(item)) ? `${metricLabel()} ${formatMapValue(mapValue(item))}` : "no data"}`,
     );
   }
   renderBucketList();
+  if (!selectedState) renderMapRankings();
 }
 
 function showTooltip(event, state) {
@@ -345,19 +352,15 @@ function showTooltip(event, state) {
   const primaryValue = formatMapValue(mapValue(item));
   const baseline = comparisonBaseline();
   const delta = comparisonDelta(item);
-  const comparisonRows = mapColorMode === "compare"
-    ? `
-      <span>India avg: ${escapeHtml(formatMapValue(baseline))}</span>
-      <span>Diff: ${escapeHtml(formatComparisonDelta(delta))}</span>
-    `
+  const comparisonRows = mapColorMode === "compare" && Number.isFinite(delta)
+    ? `<span>${escapeHtml(formatComparisonDelta(delta))} vs ${escapeHtml(benchmarkLabel().toLowerCase())} (${escapeHtml(formatMapValue(baseline))})</span>`
     : "";
   mapTooltip.innerHTML = `
     <strong>${escapeHtml(state)}</strong>
-    <span>${escapeHtml(primaryLabel)}: ${escapeHtml(primaryValue)}</span>
+    <div class="map-tooltip-value"><span>${escapeHtml(primaryLabel)}</span><b>${escapeHtml(primaryValue)}</b></div>
     ${comparisonRows}
-    <span>EV: ${item?.evTotal == null ? "Unavailable" : fmt.format(item.evTotal)}</span>
-    <span>Total: ${item?.total == null ? "Unavailable" : fmt.format(item.total)}</span>
-    <span>RTOs: ${fmt.format(item?.rtoCount ?? 0)}</span>
+    ${mapMetric() === "ev_share" && Number.isFinite(mapValue(item))
+      ? `<span>${fmt.format(item.evTotal)} EVs / ${fmt.format(item.total)} registrations</span>` : ""}
   `;
   mapTooltip.hidden = false;
   moveTooltip(event);
@@ -371,8 +374,12 @@ function moveTooltip(event) {
   }
   if (activeState !== activeTooltipState) showTooltip(event, activeState);
   const stageBox = document.querySelector("#mapStage").getBoundingClientRect();
-  mapTooltip.style.left = `${event.clientX - stageBox.left + 14}px`;
-  mapTooltip.style.top = `${event.clientY - stageBox.top + 14}px`;
+  const x = event.clientX - stageBox.left;
+  const y = event.clientY - stageBox.top;
+  const width = mapTooltip.offsetWidth;
+  const height = mapTooltip.offsetHeight;
+  mapTooltip.style.left = `${Math.max(8, Math.min(x + 14, stageBox.width - width - 8))}px`;
+  mapTooltip.style.top = `${Math.max(8, y + height + 20 > stageBox.height ? y - height - 12 : y + 14)}px`;
 }
 
 function hideTooltip() {
@@ -392,13 +399,14 @@ function pointerIsInsidePath(event, path) {
   if (!path?.getScreenCTM) return false;
   const matrix = path.getScreenCTM();
   if (!matrix) return false;
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-  if (typeof path.isPointInFill === "function" && !path.isPointInFill(point)) return false;
-  if (typeof path.isPointInStroke === "function" && path.isPointInStroke(point)) return true;
-  return typeof path.isPointInFill === "function" ? path.isPointInFill(point) : false;
+  const point = path.ownerSVGElement.createSVGPoint();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  return typeof path.isPointInFill === "function" && path.isPointInFill(point.matrixTransform(matrix.inverse()));
 }
 
 document.querySelector("#mapStage")?.addEventListener("pointermove", (event) => {
+  if (event.pointerType === "touch") return;
   const state = stateFromPointer(event);
   if (!state) {
     hideTooltip();
@@ -430,6 +438,7 @@ function setZoomOutVisible(isVisible) {
   if (!mapZoomOutBtn) return;
   mapZoomOutBtn.hidden = !isVisible;
   mapZoomOutBtn.disabled = !isVisible;
+  resetMapBtn.disabled = !isVisible;
 }
 
 function resetZoom() {
@@ -440,15 +449,14 @@ function resetZoom() {
   mapSvg.setAttribute("viewBox", "0 0 620 760");
   setZoomOutVisible(false);
   applyMapData([...stateData.values()]);
-  selectedStateTitle.textContent = "Select a state";
-  stateSummary.innerHTML = `<p class="compare-empty">Choose a state or UT above the map, or select its shape, to inspect EV share and available RTO rows.</p>`;
-  renderBucketList();
+  hideTooltip();
   rtoList.innerHTML = "";
 }
 
 async function selectState(state) {
   const request = ++stateSelectionRequest;
   selectedState = state;
+  hideTooltip();
   if (mapStateSelect) mapStateSelect.value = CLIENT_FETCH_STATES.includes(state) ? state : "";
   zoomToState(state);
   setZoomOutVisible(true);
@@ -457,7 +465,7 @@ async function selectState(state) {
   stateSummary.innerHTML = `<p class="compare-empty">Loading saved state data.</p>`;
   rtoList.innerHTML = "";
   try {
-    const params = currentParams();
+    const params = appliedMapParams ?? currentParams();
     const response = await fetch(`/api/map/state/${encodeURIComponent(state)}/rtos?${params}`);
     if (!response.ok) throw new Error(`RTO drill-down failed: ${response.status}`);
     const data = await response.json();
@@ -472,7 +480,6 @@ async function selectState(state) {
 function renderStateDetail(data) {
   latestStateDetailData = data;
   const item = data.state;
-  latestMapFilters = data.filters ?? latestMapFilters;
   selectedStateTitle.textContent = item.state;
   const query = dashboardQuery(item.state);
   const primaryLabel = metricLabel(data.filters);
@@ -481,7 +488,7 @@ function renderStateDetail(data) {
   const delta = comparisonDelta(item, data.filters);
   const comparisonMetrics = mapColorMode === "compare"
     ? `
-      <div class="metric"><span>India avg</span><strong>${escapeHtml(formatMapValue(baseline, data.filters))}</strong></div>
+      <div class="metric"><span>${escapeHtml(benchmarkLabel())}</span><strong>${escapeHtml(formatMapValue(baseline, data.filters))}</strong></div>
       <div class="metric"><span>Diff vs avg</span><strong>${escapeHtml(formatComparisonDelta(delta, data.filters))}</strong></div>
     `
     : "";
@@ -531,18 +538,47 @@ function renderStateDetail(data) {
     .join("");
 }
 
+function benchmarkLabel() {
+  if (mapMetric() === "registrations") return "Average per covered state or UT";
+  return mapCoverage?.totalStates === CLIENT_FETCH_STATES.length &&
+    [...stateData.values()].filter((item) => Number.isFinite(mapValue(item))).length === CLIENT_FETCH_STATES.length
+    ? "India EV share" : "Covered-state EV share";
+}
+
+function renderMapRankings() {
+  const focusedState = stateSummary.contains(document.activeElement) ? document.activeElement.dataset.rankState : null;
+  selectedStateTitle.textContent = "State rankings";
+  if (selectedLegendLevels.size) {
+    stateSummary.innerHTML = '<p class="map-rank-note">Select a result from the color filter below.</p>';
+    return;
+  }
+  const ranked = [...stateData.values()]
+    .filter((item) => Number.isFinite(mapValue(item)))
+    .sort((a, b) => mapValue(b) - mapValue(a) || a.state.localeCompare(b.state))
+    .slice(0, 5);
+  stateSummary.innerHTML = ranked.length
+    ? `<p class="map-rank-note">Top ${ranked.length} by ${mapMetric() === "registrations" ? "registrations" : "EV share"} among states and UTs with data.</p>
+        <ol class="map-rankings">${ranked.map((item, index) =>
+          `<li><button class="map-bucket-state" type="button" data-rank-state="${escapeHtml(item.state)}">
+            <span class="map-rank-name"><span class="map-rank-number" aria-hidden="true">${index + 1}</span>${escapeHtml(item.state)}</span>
+            <strong>${escapeHtml(formatMapValue(mapValue(item)))}</strong>
+          </button></li>`).join("")}</ol>`
+    : '<p class="map-rank-note">No states or UTs have a value for these filters.</p>';
+  if (focusedState) [...stateSummary.querySelectorAll("[data-rank-state]")]
+    .find((button) => button.dataset.rankState === focusedState)?.focus({ preventScroll: true });
+}
+
+stateSummary.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-rank-state]");
+  if (!button) return;
+  selectState(button.dataset.rankState);
+  selectedStateTitle.focus();
+});
+
 function renderBucketList() {
   if (!mapBucketList) return;
   if (!selectedLegendLevels.size) {
-    mapBucketList.innerHTML = `
-      <section class="map-bucket-card empty">
-        <div class="map-bucket-head">
-          <span class="eyebrow">Selected bucket</span>
-          <strong>No color bucket selected</strong>
-        </div>
-        <p class="compare-empty">Choose a color index filter above the map to see every state in that category.</p>
-      </section>
-    `;
+    mapBucketList.innerHTML = "";
     return;
   }
 
@@ -576,7 +612,7 @@ function renderBucketList() {
         <strong>${escapeHtml(title)}</strong>
         <small>${fmt.format(matchingStates.length)} state${matchingStates.length === 1 ? "" : "s"}</small>
       </div>
-      <div class="map-bucket-states">
+      <div class="map-bucket-states" role="region" aria-label="States in selected map colors" tabindex="0">
         ${statesMarkup}
       </div>
     </section>
@@ -584,27 +620,42 @@ function renderBucketList() {
 }
 
 async function loadMap() {
-  coverageText.textContent = "Loading saved VAHAN coverage.";
   const rangeError = validateMonthRange();
   if (rangeError) {
     setMapStatus(rangeError, "error");
-    if (mapFetchProgress) mapFetchProgress.hidden = true;
     return;
   }
+  const request = ++mapSummaryRequest;
+  activeMapJobId = null;
+  setFetchButtonBusy(false);
+  if (mapFetchProgress) mapFetchProgress.hidden = true;
   const params = currentParams();
-  const response = await fetch(`/api/map/summary?${params}`);
-  if (!response.ok) throw new Error(`Map summary failed: ${response.status}`);
-  const data = await response.json();
-  renderMapData(data);
-  if (selectedState) {
-    await selectState(selectedState);
+  setMapStatus("Loading saved map…", "pending");
+  try {
+    const response = await fetch(`/api/map/summary?${params}`);
+    if (!response.ok) throw new Error(`Map summary failed: ${response.status}`);
+    const data = await response.json();
+    if (request !== mapSummaryRequest) return;
+    appliedMapParams = params;
+    renderMapData(data);
+    if (selectedState) await selectState(selectedState);
+  } catch (error) {
+    if (request !== mapSummaryRequest) return;
+    setMapStatus(error.message, "error");
+    if (!mapCoverage) {
+      coverageText.textContent = "Saved coverage unavailable";
+      stateSummary.innerHTML = '<p class="map-rank-note">Rankings unavailable. Try Apply again.</p>';
+    }
   }
 }
 
 function renderMapData(data) {
   latestMapFilters = data.filters ?? null;
-  if (latestMapFilters?.from) document.querySelector("#mapFrom").value = latestMapFilters.from;
-  if (latestMapFilters?.to) document.querySelector("#mapTo").value = latestMapFilters.to;
+  mapCoverage = data.coverage;
+  const { availableStates, totalStates } = data.coverage;
+  const range = latestMapFilters?.from === latestMapFilters?.to
+    ? latestMapFilters?.from : [latestMapFilters?.from, latestMapFilters?.to].filter(Boolean).join(" to ");
+  coverageText.textContent = `${fmt.format(availableStates)} / ${fmt.format(totalStates)} states & UTs covered${range ? ` · ${range}` : ""}`;
   stateData = new Map(data.states.map((item) => [item.state, item]));
   renderMapHeading(data.filters);
   applyMapData(data.states);
@@ -613,15 +664,10 @@ function renderMapData(data) {
   if (data.liveRefresh?.status === "pending") {
     const savedCount = data.liveRefresh.savedStateCount;
     const fetchCount = data.liveRefresh.fetchStateCount ?? data.liveRefresh.progress?.totalStates;
-    const completedCount = data.liveRefresh.progress?.completedStates ?? data.coverage.availableStates;
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states shown. ${fmt.format(completedCount)} of ${fmt.format(fetchCount ?? data.coverage.totalStates)} background fetches completed. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
     setMapStatus(savedCount !== null && savedCount !== undefined && fetchCount !== null && fetchCount !== undefined
       ? `Showing saved map while VAHAN fetches in the background. Updating ${fmt.format(fetchCount)} state${fetchCount === 1 ? "" : "s"} as each fetch completes; ${fmt.format(savedCount)} saved state${savedCount === 1 ? "" : "s"} ${savedCount === 1 ? "is" : "are"} visible now.`
       : `Showing saved map while VAHAN fetches ${data.liveRefresh.requiredMonths.join(", ")} in the background.`, "pending");
   } else if (data.liveRefresh?.status === "complete") {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
     const rows = data.liveRefresh.scraper?.runs?.reduce((sum, run) => sum + (run.rowsScraped ?? 0), 0) ?? 0;
     const complete = data.coverage.availableStates === data.coverage.totalStates;
     setMapStatus(complete
@@ -629,19 +675,13 @@ function renderMapData(data) {
       : `Fetch finished, but only ${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have complete EV evidence. Unavailable states need another source refresh.`,
     complete ? "success" : "warning");
   } else if (data.liveRefresh?.status === "failed") {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
     setMapStatus(data.liveRefresh.error
       ? `Fetch failed: ${data.liveRefresh.error}`
       : "Fetch finished with errors. Saved rows are still shown.", "error");
-  } else if (data.coverage.rowCount === 0) {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
-    setMapStatus("No saved rows match this map range. Use Fetch all states to load VAHAN data for the selected months.", "warning");
+  } else if (data.coverage.availableStates === 0) {
+    setMapStatus("No complete saved data matches. Check Source & coverage to refresh.", "warning");
   } else {
-    coverageText.textContent =
-      `${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have saved rows. Latest loaded month: ${data.coverage.latestMonth ?? "not available"}.`;
-    setMapStatus("Saved rows render instantly. Fetch all states starts a live VAHAN job for the selected range.");
+    setMapStatus("");
   }
 }
 
@@ -657,20 +697,20 @@ function renderMapHeading(filters = {}) {
       ? "Matching registrations by state"
       : "EV share by state";
     mapPanelTitle.textContent = mapColorMode === "compare"
-      ? `${baseTitle} vs India average`
+      ? `${baseTitle} vs average`
       : baseTitle;
   }
   if (!mapLegend) return;
   const items = legendItems(filters);
   const baseline = comparisonBaseline(filters);
   const note = mapColorMode === "compare"
-    ? `Compared with India average: ${formatMapValue(baseline, filters)}`
+    ? `${benchmarkLabel()}: ${formatMapValue(baseline, filters)}`
     : nextMetric === "registrations"
       ? "Color shows states with matching registration rows"
       : "Color shows EV share bucket";
   mapLegend.innerHTML = `
     <div class="map-legend-head">
-      <strong>Color index</strong>
+      <strong>Map legend</strong>
       <small>${escapeHtml(note)}</small>
     </div>
     <div class="map-legend-items">
@@ -694,6 +734,7 @@ function toggleLegendLevel(level) {
   }
   renderMapHeading(latestMapFilters ?? {});
   applyMapData([...stateData.values()]);
+  mapLegend.querySelector(`[data-level="${CSS.escape(level)}"]`)?.focus({ preventScroll: true });
 }
 
 mapLegend?.addEventListener("click", (event) => {
@@ -851,6 +892,8 @@ async function startAllStatesFetch() {
     if (mapFetchProgress) mapFetchProgress.hidden = true;
     return;
   }
+  const request = ++mapSummaryRequest;
+  const params = currentParams();
   setFetchButtonBusy(true);
   showStartingProgress();
   setMapStatus("Showing saved map while the all-state VAHAN fetch runs in the background.", "pending");
@@ -861,16 +904,28 @@ async function startAllStatesFetch() {
       body: JSON.stringify(currentBody()),
     });
     const data = await response.json();
+    if (request !== mapSummaryRequest) return;
     if (!response.ok) throw new Error(data.error ?? `Map fetch failed: ${response.status}`);
+    appliedMapParams = params;
     renderMapData(data);
+    if (selectedState) void selectState(selectedState);
     if (data.liveRefresh?.jobId) {
       activeMapJobId = data.liveRefresh.jobId;
-      pollMapRefresh(activeMapJobId);
+      void pollMapRefresh(activeMapJobId).catch((error) => {
+        if (request !== mapSummaryRequest) return;
+        activeMapJobId = null;
+        setFetchButtonBusy(false);
+        if (mapFetchProgress) mapFetchProgress.hidden = true;
+        setMapStatus(error.message, "error");
+      });
     }
   } catch (error) {
-    setMapStatus(error.message, "error");
+    if (request === mapSummaryRequest) {
+      if (mapFetchProgress) mapFetchProgress.hidden = true;
+      setMapStatus(error.message, "error");
+    }
   } finally {
-    if (!activeMapJobId) {
+    if (request === mapSummaryRequest && !activeMapJobId) {
       setFetchButtonBusy(false);
     }
   }
@@ -882,7 +937,9 @@ async function pollMapRefresh(jobId) {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     if (activeMapJobId !== jobId) return;
     const response = await fetch(`/api/map-refresh/${encodeURIComponent(jobId)}`);
+    if (activeMapJobId !== jobId) return;
     if (!response.ok) {
+      if (mapFetchProgress) mapFetchProgress.hidden = true;
       setMapStatus(`Map fetch status failed: ${response.status}`, "error");
       if (activeMapJobId === jobId) {
         activeMapJobId = null;
@@ -891,6 +948,7 @@ async function pollMapRefresh(jobId) {
       return;
     }
     const data = await response.json();
+    if (activeMapJobId !== jobId) return;
     renderMapData(data);
     if (data.liveRefresh?.status !== "pending") {
       activeMapJobId = null;
@@ -960,6 +1018,4 @@ if (mapStateSelect) {
 }
 
 renderMapSkeleton();
-loadMap().catch((error) => {
-  coverageText.textContent = error.message;
-});
+void loadMap();
