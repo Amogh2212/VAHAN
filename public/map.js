@@ -1,6 +1,7 @@
 const mapSvg = document.querySelector("#indiaMap");
 const mapStateSelect = document.querySelector("#mapStateSelect");
 const mapTooltip = document.querySelector("#mapTooltip");
+const mapHoverHint = document.querySelector("#mapHoverHint");
 const coverageText = document.querySelector("#coverageText");
 const mapFilters = document.querySelector("#mapFilters");
 const mapQueryInput = document.querySelector("#mapQueryInput");
@@ -359,9 +360,6 @@ function renderMapSkeleton() {
 
   for (const group of mapSvg.querySelectorAll(".map-state-group")) {
     const path = group.querySelector("path");
-    path.addEventListener("mouseenter", (event) => showTooltip(event, group.dataset.state));
-    path.addEventListener("mousemove", (event) => moveTooltip(event));
-    path.addEventListener("mouseleave", hideTooltip);
     path.addEventListener("click", () => {
       if (selectedState === group.dataset.state) {
         resetZoom();
@@ -400,7 +398,7 @@ function applyMapData(states) {
   if (!selectedState) renderMapRankings();
 }
 
-function showTooltip(event, state) {
+function showTooltip(state) {
   const item = stateData.get(state);
   activeTooltipState = state;
   const change = mapColorMode === "change" ? mapChange(item) : null;
@@ -421,28 +419,13 @@ function showTooltip(event, state) {
         ? `<span>${fmt.format(item.evTotal)} EVs / ${fmt.format(item.total)} registrations</span>` : ""}
   `;
   mapTooltip.hidden = false;
-  moveTooltip(event);
-}
-
-function moveTooltip(event) {
-  const activeState = stateFromPointer(event);
-  if (!activeState) {
-    hideTooltip();
-    return;
-  }
-  if (activeState !== activeTooltipState) showTooltip(event, activeState);
-  const stageBox = document.querySelector("#mapStage").getBoundingClientRect();
-  const x = event.clientX - stageBox.left;
-  const y = event.clientY - stageBox.top;
-  const width = mapTooltip.offsetWidth;
-  const height = mapTooltip.offsetHeight;
-  mapTooltip.style.left = `${Math.max(8, Math.min(x + 14, stageBox.width - width - 8))}px`;
-  mapTooltip.style.top = `${Math.max(8, y + height + 20 > stageBox.height ? y - height - 12 : y + 14)}px`;
+  mapHoverHint.hidden = true;
 }
 
 function hideTooltip() {
   activeTooltipState = null;
   mapTooltip.hidden = true;
+  mapHoverHint.hidden = false;
 }
 
 function stateFromPointer(event) {
@@ -466,15 +449,9 @@ function pointerIsInsidePath(event, path) {
 document.querySelector("#mapStage")?.addEventListener("pointermove", (event) => {
   if (event.pointerType === "touch") return;
   const state = stateFromPointer(event);
-  if (!state) {
-    hideTooltip();
-    return;
-  }
-  if (state !== activeTooltipState) {
-    showTooltip(event, state);
-  } else {
-    moveTooltip(event);
-  }
+  if (state === activeTooltipState) return;
+  if (state) showTooltip(state);
+  else hideTooltip();
 });
 
 document.querySelector("#mapStage")?.addEventListener("pointerleave", hideTooltip);

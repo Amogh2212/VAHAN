@@ -19,9 +19,27 @@
 .map-rankings button strong { white-space: nowrap; }
 .map-rank-name { display: flex; align-items: baseline; text-align: left; gap: 10px; overflow-wrap: anywhere; }
 .map-rank-number { min-width: 2ch; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.map-page .map-tooltip { min-width: 0; width: max-content; max-width: min(230px, calc(100% - 20px)); gap: 6px; }
-.map-tooltip-value { display: flex; justify-content: space-between; gap: 10px; padding-block: 3px; border-block: 1px solid var(--border-subtle); }
-.map-tooltip-value b { color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-hover-preview {
+  display: grid;
+  align-items: center;
+  min-block-size: 64px;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  font-size: .8rem;
+}
+.map-hover-preview p { margin: 0; }
+.map-hover-details { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; line-height: 1.3; }
+.map-hover-details strong { color: var(--text-primary); font-size: .9rem; }
+.map-tooltip-value { display: inline-flex; align-items: baseline; gap: 5px; }
+.map-tooltip-value b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.map-hover-preview [hidden] { display: none; }
+@media (hover: none) and (any-hover: none) {
+  .map-hover-preview { display: none; }
+}
 .map-page .map-stage, .map-page .india-map { min-height: clamp(415px, 58vw, 600px); }
 @media (max-width: 700px) {
   .map-page .map-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -30,8 +30,10 @@ try {
     await page.setViewportSize({ width: 1360, height: 960 });
   }
 
-  const southeast = page.getByRole("button", { name: "Tamil Nadu: EV share 8%", exact: true });
-  const point = await southeast.evaluate(path => {
+  const mapStage = page.locator("#mapStage");
+  const stageBeforeHover = await mapStage.boundingBox();
+  const east = page.getByRole("button", { name: "West Bengal: EV share 8%", exact: true });
+  const point = await east.evaluate(path => {
     const box = path.getBBox();
     for (let ix = 3; ix < 8; ix++) for (let iy = 3; iy < 8; iy++) {
       const point = path.ownerSVGElement.createSVGPoint();
@@ -48,11 +50,13 @@ try {
   await page.mouse.move(point.x, point.y);
   const tooltip = page.locator("#mapTooltip");
   await tooltip.waitFor();
-  assert.match(await tooltip.textContent(), /Tamil Nadu/);
-  assert.match(await tooltip.textContent(), /10,800 EVs \/ 1,35,000 registrations/);
-  const [tipBox, stageBox] = await Promise.all([tooltip.boundingBox(), page.locator("#mapStage").boundingBox()]);
-  assert.ok(tipBox.x >= stageBox.x && tipBox.x + tipBox.width <= stageBox.x + stageBox.width);
-  assert.ok(tipBox.y >= stageBox.y && tipBox.y + tipBox.height <= stageBox.y + stageBox.height);
+  assert.match(await tooltip.textContent(), /West Bengal/);
+  assert.match(await tooltip.textContent(), /4,080 EVs \/ 51,000 registrations/);
+  const [tipBox, stageBox] = await Promise.all([tooltip.boundingBox(), mapStage.boundingBox()]);
+  assert.ok(tipBox.y + tipBox.height < stageBox.y, "Hover details are completely outside the map");
+  assert.deepEqual(stageBox, stageBeforeHover, "Hover does not move the map under the pointer");
+  await page.mouse.move(10, 10);
+  await tooltip.waitFor({ state: "hidden" });
 
   const select = page.getByLabel("Find a state or UT");
   const query = page.locator("#mapQueryInput");
@@ -178,6 +182,7 @@ try {
     assert.deepEqual(violations, []);
   }
   await checkAccessibility(mobile);
+  assert.equal(await mobile.locator(".map-hover-preview").isVisible(), false);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth), 390);
   if (process.env.VAHAN_MAP_MOBILE_SHOT) {
     await mobile.screenshot({ path: process.env.VAHAN_MAP_MOBILE_SHOT, fullPage: true, animations: "disabled" });
