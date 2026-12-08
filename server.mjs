@@ -7513,6 +7513,11 @@ async function serveStatic(request, response) {
     response.end("Forbidden");
     return;
   }
+  // The standalone report is retired from the site, but bookmarks have a useful destination.
+  if (resolved === path.join(publicRoot, "reports", "monthly-sales.html")) {
+    redirect(response, "/rto-reports.html", { "cache-control": "no-store" });
+    return;
+  }
   const content = await fs.readFile(resolved).catch(() => null);
   if (!content) {
     response.writeHead(404, securityHeaders({ "content-type": "text/plain; charset=utf-8" }));
