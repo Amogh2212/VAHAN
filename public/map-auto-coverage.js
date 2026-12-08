@@ -1,7 +1,7 @@
-// Opportunistic repair uses the same audited, bounded job as the manual retry.
+// Automatic fetching starts one server-owned sweep of audited missing data.
 (() => {
   const delayMs = 600;
-  const maxBatchesPerPage = 2;
+  const maxSweepsPerPage = 2;
   const segments = new Set(["2w", "3w", "4w"]);
   const month = /^20\d{2}-(0[1-9]|1[0-2])$/;
 
@@ -39,7 +39,7 @@
       const key = eligibleScope(options);
       if (key && currentAttempt?.key === key) return;
       cancel();
-      if (!key || attempted.has(key) || attempted.size >= maxBatchesPerPage) return;
+      if (!key || attempted.has(key) || attempted.size >= maxSweepsPerPage) return;
       const attempt = { key };
       const isCurrent = () => currentAttempt === attempt && options.isCurrent();
       const writeStatus = (message, tone = "pending") => {

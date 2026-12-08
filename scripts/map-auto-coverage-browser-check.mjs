@@ -21,6 +21,7 @@ try {
   const settleFinish = new Promise(resolve => { releaseFinish = resolve; });
   let savedComparison;
   let finishedRepair;
+  let fullCoverage;
   let polls = 0;
   const repairs = [];
   const fullFetches = [];
@@ -51,7 +52,7 @@ try {
         return route.fulfill({ json: { ...finishedRepair, liveRefresh: pending } });
       }
       await settleFinish;
-      return route.fulfill({ json: finishedRepair });
+      return route.fulfill({ json: fullCoverage });
     }
     if (url.pathname === "/api/map/coverage-repair") {
       const body = request.postDataJSON();
@@ -59,6 +60,14 @@ try {
       if (body.automatic) {
         await settleRepair;
         finishedRepair = await (await route.fetch()).json();
+        const complete = result => ({
+          ...result,
+          states: result.states.map(state => state.status === "complete" ? state : {
+            ...state, status: "complete", missingMonths: [], total: 100, evTotal: 10, evShare: .1,
+          }),
+          coverage: { ...result.coverage, availableStates: result.coverage.totalStates },
+        });
+        fullCoverage = { ...complete(finishedRepair), prior: complete(finishedRepair.prior) };
         return route.fulfill({ status: 202, json: {
           ...savedComparison, repair: finishedRepair.repair, liveRefresh: pending,
         } });
@@ -110,7 +119,8 @@ try {
   await matches(9).waitFor();
   await status.filter({ hasText: /Fetching missing data.*9 of 36 states matched/ }).waitFor();
   releaseFinish();
-  await status.filter({ hasText: /Automatic check finished.*9 of 36 states matched/ }).waitFor();
+  await status.filter({ hasText: /All 36 state comparisons are now covered/ }).waitFor();
+  await matches(36).waitFor();
 
   await byValue.click();
   await change.click();
