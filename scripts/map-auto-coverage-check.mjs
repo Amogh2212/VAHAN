@@ -67,14 +67,14 @@ const same = { ...current, filters: {
   vehicleCategories: ["A", "B"], vehicleSegment: "2w", metric: "ev_share", to: "2026-11", from: "2026-11",
 } };
 auto.consider({ ...input, current: same });
-assert.equal(timers.size, 0, "reopening the same resolved scope must not start another batch");
+assert.equal(timers.size, 0, "reopening the same resolved scope must not start another sweep");
 
 const anotherSegment = segment => ({ ...current, filters: { ...current.filters, vehicleSegment: segment } });
 auto.consider({ ...input, current: anotherSegment("3w"), run: async () => { throw new Error("Source unavailable"); } });
 await startTimer();
 assert.deepEqual(writes.at(-1), ["Source unavailable", "warning"]);
 auto.consider({ ...input, current: anotherSegment("4w") });
-assert.equal(timers.size, 0, "use at most two automatic batches per page, even after failures");
+assert.equal(timers.size, 0, "use at most two automatic sweeps per page, even after failures");
 
 const stale = create();
 let finish;

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { priorMapFilters, withMapVehicleSegment } from "./lib/map-comparison.mjs";
-import { planMapCoverageRepair } from "./lib/map-coverage-repair.mjs";
+import { planAutomaticMapCoverageRepair, planMapCoverageRepair } from "./lib/map-coverage-repair.mjs";
 import { mapStateTrendFilters, buildMapStateTrend } from "./lib/map-state-trend.mjs";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -891,7 +891,7 @@ function cleanupJobMap(map, ttlMs) {
   if (ttlMs <= 0) return;
   const now = Date.now();
   for (const [id, job] of map.entries()) {
-    if (job.status !== "pending" && now - job.createdAt > ttlMs) {
+    if (job.status !== "pending" && now - (job.finishedAt ?? job.createdAt) > ttlMs) {
       map.delete(id);
     }
   }
@@ -5327,7 +5327,7 @@ function freshMapGroupsForFilters(filters) {
   );
 }
 
-function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null }) {
+function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null }) {
   cleanupRefreshJobs();
   const effectiveGroups = availableMonthGroups(groups);
   const id = String(nextRefreshJobId++);
@@ -5353,8 +5353,14 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
 
   job.promise = (async () => {
     try {
-      const runs = await runScraperForMapFiltersWithProgress(filters, effectiveGroups, job.progress, (run) => {
-        job.runs.push(run);
+      const saveRun = (run) => {
+        // Long automatic sweeps do not need to keep the scraper's raw output in memory.
+        if (repairBatches) {
+          const { stdout, stderr, ...result } = run;
+          job.runs.push(result);
+        } else {
+          job.runs.push(run);
+        }
         const isMakerRun = run.dimension === "maker";
         if (run.rows?.length && !isMakerRun) {
           job.liveRows = mergeRegistrationRows(job.liveRows, run.rows);
@@ -5381,7 +5387,16 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
             });
           job.saveTasks.push(saveTask);
         }
-      });
+      };
+      if (repairBatches) {
+        for (const [index, groups] of repairBatches.entries()) {
+          if (index) await new Promise(resolve => setTimeout(resolve, 500));
+          await runScraperForMapFiltersWithProgress(filters, availableMonthGroups(groups), job.progress, saveRun);
+        }
+      } else {
+        await runScraperForMapFiltersWithProgress(filters, effectiveGroups, job.progress, saveRun);
+      }
+      const runs = job.runs;
       const freshRows = runs.filter((run) => run.dimension !== "maker").flatMap((run) => run.rows ?? []);
       const freshMakerRows = runs.filter((run) => run.dimension === "maker").flatMap((run) => run.rows ?? []);
       if (freshRows.length) {
@@ -8227,7 +8242,8 @@ const server = http.createServer(async (request, response) => {
       const [currentRows, priorRows] = await Promise.all([loadMapRows(filters), loadMapRows(priorFilters)]);
       const current = mapSummaryPayload(currentRows, filters);
       const prior = mapSummaryPayload(priorRows, priorFilters);
-      const { groups, queued, missing } = planMapCoverageRepair([current, prior], VAHAN_FETCH_STATES);
+      const plan = automatic ? planAutomaticMapCoverageRepair : planMapCoverageRepair;
+      const { groups, queued, missing, batches } = plan([current, prior], VAHAN_FETCH_STATES);
       if (!queued) {
         sendJson(response, 200, { ...current, prior, repair: { queued, missing } });
         return;
@@ -8247,7 +8263,8 @@ const server = http.createServer(async (request, response) => {
         return;
       }
       const job = running ?? startMapRefreshJob({ filters, baseRows: mergeRegistrationRows(currentRows, priorRows), groups,
-        savedStateCount: current.coverage.availableStates, repair: { key, priorFilters, queued, missing } });
+        savedStateCount: current.coverage.availableStates, repair: { key, priorFilters, queued, missing },
+        repairBatches: batches });
       sendJson(response, 202, mapRefreshPayload(job, mapRefreshDisplayRows(job)));
       return;
     }
@@ -8281,6 +8298,10 @@ const server = http.createServer(async (request, response) => {
       const savedStateCount = mapSavedStateCount(filters, rows);
       if (!refreshGroups.length) {
         sendJson(response, 200, mapSummaryPayload(rows, filters, mapSavedRefreshInfo(groups)));
+        return;
+      }
+      if ([...mapRefreshJobs.values()].some(job => job.status === "pending" && job.repair)) {
+        sendJson(response, 409, { error: "Another Map fetch is running. Try again after it finishes." });
         return;
       }
       const job = startMapRefreshJob({ filters, baseRows: rows, groups: refreshGroups, savedStateCount });

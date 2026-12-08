@@ -1077,7 +1077,7 @@ async function repairMapCoverage(writeStatus, { isCurrent = () => true, automati
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(automatic ? { automatic: true } : {}),
   });
-  for (let i = 0; data.liveRefresh?.status === "pending" && i < 240; i++) {
+  for (let i = 0; data.liveRefresh?.status === "pending" && (automatic || i < 240); i++) {
     if (!stillViewing()) return;
     const runs = data.liveRefresh.scraper?.runs?.length ?? 0;
     if (automatic) {
@@ -1110,12 +1110,12 @@ async function repairMapCoverage(writeStatus, { isCurrent = () => true, automati
   const progress = `${matched} of ${total} states matched.`;
   if (data.repair?.deferred) {
     write(`VAHAN was checked recently · ${progress} See comparison coverage to retry.`, "warning");
+  } else if (matched === total) {
+    write(`All ${total} state comparisons are now covered.`, "success");
   } else if (data.liveRefresh?.status === "failed") {
     write(`Some VAHAN checks failed · ${progress} See comparison coverage to retry.`, "warning");
-  } else if (matched < total) {
-    write(`Automatic check finished · ${progress} See comparison coverage for remaining gaps.`, "warning");
   } else {
-    write(`All ${total} state comparisons are now covered.`, "success");
+    write(`Automatic check finished · ${progress} See comparison coverage for remaining gaps.`, "warning");
   }
 }
 
