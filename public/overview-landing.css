@@ -70,3 +70,7 @@
 
 /* An untouched Overview shows the featured graph, not an empty answer. */
 #app:not(.has-answer) > .overview-answer { display: none; }
+
+/* The landing screen does not need the results area's bottom reserve. */
+#app.overview-shell:not(.has-answer) { padding-bottom: 12px; }
+#app:not(.has-answer) > .overview-landing { margin-bottom: 0; }
