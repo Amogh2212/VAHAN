@@ -68,3 +68,5 @@
 .overview-landing .prompts h3{margin-bottom:8px}.overview-landing .promptIntro{font-size:14px;line-height:1.5;color:var(--demo-muted);margin:0 0 16px}.overview-landing .prompts .example{min-height:72px;padding:12px 14px}.overview-landing .prompts .example+.example{margin-top:11px}
 @media(max-width:760px){.overview-landing .feature-grid{grid-template-columns:1fr}.overview-landing .welcome section,.overview-landing .snapshot{padding:18px}.overview-landing .barPlot{gap:6px}.overview-landing .barCol strong{font-size:11px}}
 
+/* An untouched Overview shows the featured graph, not an empty answer. */
+#app:not(.has-answer) > .overview-answer { display: none; }
