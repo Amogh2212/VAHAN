@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
     <link rel="stylesheet" href="/query-chat.css?v=4" />
     <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v3" />
+    <link rel="stylesheet" href="/overview-landing.css?v=1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
@@ -33,16 +34,24 @@
           </div>
         </header>
         <section id="warnings" class="warnings" aria-live="polite" hidden></section>
-        <section class="overview-start" aria-labelledby="overviewStartTitle">
-          <div>
-            <h2 id="overviewStartTitle">What do you want to explore?</h2>
-            <p>Find registrations by place, period, vehicle type, or fuel.</p>
-            <button type="button" id="overviewAsk">Ask Vahan</button>
+        <section class="overview-start overview-landing" aria-labelledby="overviewStartTitle">
+          <div class="surface welcome">
+           <section><div class="eyebrow">Vehicle registrations across India</div><h2 id="overviewStartTitle">Start with a question</h2>
+           <p class="sub">Ask about a state, RTO, vehicle type, fuel, or time period.</p>
+           <form class="ask" id="overviewQueryForm"><label for="overviewQueryInput">Ask Vahan</label><div><input id="overviewQueryInput" required maxlength="1000" enterkeyhint="search" placeholder="e.g. EV registrations in Delhi from January to November 2026"><button class="cta" id="overviewAsk" type="submit">Search <span aria-hidden="true">→</span></button></div></form></section>
           </div>
-          <div class="overview-examples" aria-label="Example questions">
-            <button type="button" data-query="Two wheeler registrations in Maharashtra in October 2026">Two-wheelers in Maharashtra <small>Oct 2026</small></button>
-            <button type="button" data-query="EV registrations in Delhi in November 2026">EVs in Delhi <small>Nov 2026</small></button>
-            <button type="button" data-query="Vehicle registrations in Noida in October 2026">All vehicles in Noida <small>Oct 2026</small></button>
+          <div class="section-label">Featured archive story</div>
+          <div class="feature-grid">
+           <section class="surface snapshot" aria-labelledby="snapTitle">
+            <div class="feature-head"><div><div class="eyebrow">Registration snapshot</div><h3 id="snapTitle">Delhi registrations fell after October</h3><p>September–December 2025 · All vehicles</p></div><span class="sourceLabel">Saved data</span></div>
+            <p class="storyline">November recorded <strong>25,846 fewer registrations</strong> than October.</p><div class="barPlot" aria-label="Monthly registration counts" role="list"><div class="barCol" role="listitem"><strong>60,487</strong><span aria-hidden="true" style="height:96px"></span><small>Sep</small></div><div class="barCol" role="listitem"><strong>114,787</strong><span aria-hidden="true" style="height:182px"></span><small>Oct</small></div><div class="barCol" role="listitem"><strong>88,941</strong><span aria-hidden="true" style="height:141px"></span><small>Nov</small></div><div class="barCol" role="listitem"><strong>53,125</strong><span aria-hidden="true" style="height:84px"></span><small>Dec</small></div></div>
+            <div class="feature-foot"><small>Source: VAHAN · Saved monthly totals</small><button class="example primary-link" data-overview-query="Vehicle registrations in Delhi from September to December 2025">Use this question <span>→</span></button></div>
+           </section>
+           <aside class="surface prompts"><div class="eyebrow">Try a different question</div><h3>What else can I ask?</h3><p class="promptIntro">Pick a question, then change the place, period, or vehicle type before you search.</p>
+            <button class="example" data-overview-query="EV registrations in Delhi from January to November 2026"><span><b>How many EVs were registered?</b><small>Delhi · Jan–Nov 2026</small></span><i>→</i></button>
+            <button class="example" data-overview-query="Two-wheeler registrations in Maharashtra from July to October 2026"><span><b>What about two-wheelers?</b><small>Maharashtra · Jul–Oct 2026</small></span><i>→</i></button>
+            <button class="example" data-overview-query="Vehicle registrations in Noida from September to November 2026"><span><b>Can I look up one RTO?</b><small>Noida · Sep–Nov 2026</small></span><i>→</i></button>
+           </aside>
           </div>
         </section>
         <section class="overview-answer" aria-labelledby="answerHeading">
@@ -163,6 +172,6 @@
       </section>
     </div>
     <script src="/system.js?v=nav-v2"></script>
-    <script src="/app.js?v=dashboard-overview-v5"></script>
+    <script src="/app.js?v=dashboard-overview-v6"></script>
   </body>
 </html>
