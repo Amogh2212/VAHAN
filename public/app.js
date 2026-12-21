@@ -63,8 +63,23 @@ function setQueryChatOpen(open, { restoreFocus = true, opener } = {}) {
 }
 
 queryLauncher.addEventListener("click", () => setQueryChatOpen(true));
-document.querySelector("#overviewAsk").addEventListener("click", (event) =>
-  setQueryChatOpen(true, { opener: event.currentTarget }));
+const overviewQueryForm = document.querySelector("#overviewQueryForm");
+const overviewQueryInput = document.querySelector("#overviewQueryInput");
+overviewQueryForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = overviewQueryInput.value.trim();
+  if (!query) { overviewQueryInput.focus(); return; }
+  input.value = query;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  setQueryChatOpen(true, { opener: overviewQueryInput });
+  form.requestSubmit();
+});
+document.querySelectorAll("[data-overview-query]").forEach((button) => {
+  button.addEventListener("click", () => {
+    overviewQueryInput.value = button.dataset.overviewQuery;
+    overviewQueryInput.focus();
+  });
+});
 document.querySelector("#minimizeQuery").addEventListener("click", () => setQueryChatOpen(false));
 document.querySelector("#skipToQuery").addEventListener("click", (event) => {
   event.preventDefault();
