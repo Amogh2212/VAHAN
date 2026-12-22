@@ -54,3 +54,51 @@
     selectView('bar');
   }
 })();
+
+// Fuel mix uses the same FADA release and period as the adoption chart.
+(() => {
+  const dialog = document.querySelector('#fuel-mix-dialog');
+  if (!dialog) return;
+  const data = {
+    three: ['Three-wheelers', 128376, [['EV',63.91],['CNG/LPG',22.10],['Diesel',13.75],['Petrol/ethanol',0.24]]],
+    passenger: ['Passenger vehicles',473673,[['Petrol/ethanol',43.81],['CNG/LPG',22.44],['Diesel',16.73],['Hybrid',9.70],['EV',7.34]]],
+    two: ['Two-wheelers',3385408,[['Petrol/ethanol',93.35],['EV',6.61],['CNG/LPG',0.04]]],
+    commercial: ['Commercial vehicles',99769,[['Diesel',82.10],['CNG/LPG',10.87],['EV',4.08],['Petrol/ethanol',2.93],['Hybrid',0.03]]]
+  };
+  const colors = {'EV':'#4f46b8','Petrol/ethanol':'#b6673e','Diesel':'#7382a3','CNG/LPG':'#177c71','Hybrid':'#b5a9dc'};
+  const fmt = new Intl.NumberFormat('en-IN');
+  const list = dialog.querySelector('#fuel-list');
+  let trigger;
+  function open(button) {
+    const [title,total,rows] = data[button.dataset.fuelMix];
+    trigger = button;
+    dialog.querySelector('#fuel-title').textContent = title + ' · fuel distribution';
+    dialog.querySelector('#fuel-total').textContent = fmt.format(total) + ' reported registrations';
+    dialog.querySelector('#fuel-ev').textContent = rows.find(row => row[0] === 'EV')[1].toFixed(2) + '%';
+    list.replaceChildren();
+    const sum = rows.reduce((s,row) => s+row[1],0);
+    let edge=0;
+    const stops=[];
+    for (const [name,share] of rows) {
+      const start=edge; edge+=share/sum*100;
+      stops.push(colors[name]+' '+start+'% '+edge+'%');
+      const row=document.createElement('div'); row.className='fuel-row';
+      const swatch=document.createElement('i'); swatch.style.background=colors[name]; swatch.setAttribute('aria-hidden','true');
+      const label=document.createElement('span'); label.textContent=name;
+      const value=document.createElement('strong'); value.textContent=share.toFixed(2)+'%';
+      const count=document.createElement('small'); count.textContent='≈ '+fmt.format(Math.round(total*share/100))+' registrations';
+      row.append(swatch,label,value,count); list.append(row);
+    }
+    dialog.querySelector('.fuel-donut').style.background='conic-gradient('+stops.join(',')+')';
+    dialog.showModal();
+    dialog.querySelector('.fuel-close').focus();
+  }
+  document.querySelectorAll('[data-fuel-mix]').forEach(button=>button.addEventListener('click',()=>open(button)));
+  dialog.querySelector('.fuel-close').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('click',event=>{
+    if(event.target!==dialog)return;
+    const r=dialog.getBoundingClientRect();
+    if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();
+  });
+  dialog.addEventListener('close',()=>trigger?.focus());
+})();
