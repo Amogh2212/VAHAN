@@ -38,19 +38,19 @@
   setSeries('');
 })();
 
-// Switching views changes only the representation, not the registration data.
+// Every article chart toggles its own view without changing the evidence.
 (() => {
-  const section = document.querySelector('#segments[data-category-chart]');
-  if (!section) return;
-  const buttons = [...section.querySelectorAll('[data-category-view]')];
-  const views = [...section.querySelectorAll('[data-category-panel]')];
-  function selectView(view) {
-    for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.categoryView === view));
-    for (const panel of views) panel.hidden = panel.dataset.categoryPanel !== view;
+  for (const section of document.querySelectorAll('[data-category-chart]')) {
+    const buttons = [...section.querySelectorAll('[data-category-view]')];
+    const views = [...section.querySelectorAll('[data-category-panel]')];
+    function selectView(view) {
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.categoryView === view));
+      for (const panel of views) panel.hidden = panel.dataset.categoryPanel !== view;
+    }
+    section.addEventListener('click', event => {
+      const button = event.target.closest('[data-category-view]');
+      if (button && section.contains(button)) selectView(button.dataset.categoryView);
+    });
+    selectView('bar');
   }
-  section.addEventListener('click', event => {
-    const button = event.target.closest('[data-category-view]');
-    if (button && section.contains(button)) selectView(button.dataset.categoryView);
-  });
-  selectView('bar');
 })();
