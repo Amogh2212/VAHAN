@@ -1,0 +1,335 @@
+{
+  "month": "2026-11",
+  "status": "draft-only",
+  "publishable": false,
+  "brief": {
+    "total": 4204616,
+    "ev": 348004,
+    "mom": {
+      "current": 4204616,
+      "previous": 3215571,
+      "delta": 989045,
+      "pct": 30.76
+    },
+    "yoy": null
+  },
+  "regional": {
+    "leaders": [
+      {
+        "state": "Uttar Pradesh",
+        "total": 721895,
+        "evTotal": 49897,
+        "value": 721895
+      },
+      {
+        "state": "Maharashtra",
+        "total": 410540,
+        "evTotal": 42953,
+        "value": 410540
+      },
+      {
+        "state": "Rajasthan",
+        "total": 337904,
+        "evTotal": 23308,
+        "value": 337904
+      },
+      {
+        "state": "Madhya Pradesh",
+        "total": 327638,
+        "evTotal": 25115,
+        "value": 327638
+      },
+      {
+        "state": "Gujarat",
+        "total": 284900,
+        "evTotal": 11354,
+        "value": 284900
+      }
+    ],
+    "evLeaders": [
+      {
+        "state": "Kerala",
+        "total": 82851,
+        "evTotal": 14180,
+        "value": 17.12
+      },
+      {
+        "state": "Assam",
+        "total": 55848,
+        "evTotal": 9092,
+        "value": 16.28
+      },
+      {
+        "state": "Odisha",
+        "total": 97126,
+        "evTotal": 14559,
+        "value": 14.99
+      },
+      {
+        "state": "Tripura",
+        "total": 6677,
+        "evTotal": 949,
+        "value": 14.21
+      },
+      {
+        "state": "Goa",
+        "total": 9407,
+        "evTotal": 1287,
+        "value": 13.68
+      }
+    ],
+    "growth": [
+      {
+        "state": "Bihar",
+        "total": 269252,
+        "evTotal": 17306,
+        "before": 125941,
+        "value": 113.79
+      },
+      {
+        "state": "Uttar Pradesh",
+        "total": 721895,
+        "evTotal": 49897,
+        "before": 371972,
+        "value": 94.07
+      },
+      {
+        "state": "Madhya Pradesh",
+        "total": 327638,
+        "evTotal": 25115,
+        "before": 171936,
+        "value": 90.56
+      },
+      {
+        "state": "Chhattisgarh",
+        "total": 120420,
+        "evTotal": 7548,
+        "before": 66259,
+        "value": 81.74
+      },
+      {
+        "state": "Rajasthan",
+        "total": 337904,
+        "evTotal": 23308,
+        "before": 193786,
+        "value": 74.37
+      }
+    ],
+    "decline": [
+      {
+        "state": "Andhra Pradesh",
+        "total": 99221,
+        "evTotal": 11412,
+        "before": 145228,
+        "value": -31.68
+      },
+      {
+        "state": "Assam",
+        "total": 55848,
+        "evTotal": 9092,
+        "before": 73190,
+        "value": -23.69
+      },
+      {
+        "state": "Odisha",
+        "total": 97126,
+        "evTotal": 14559,
+        "before": 126833,
+        "value": -23.42
+      },
+      {
+        "state": "West Bengal",
+        "total": 138481,
+        "evTotal": 11473,
+        "before": 161025,
+        "value": -14
+      },
+      {
+        "state": "Meghalaya",
+        "total": 4329,
+        "evTotal": 113,
+        "before": 4980,
+        "value": -13.07
+      }
+    ]
+  },
+  "categories": [
+    {
+      "scope": "2w",
+      "label": "Two-wheelers",
+      "available": false,
+      "coverage": 35
+    },
+    {
+      "scope": "3w",
+      "label": "Three-wheelers",
+      "available": false,
+      "coverage": 0
+    },
+    {
+      "scope": "4w",
+      "label": "Light four-wheelers",
+      "available": false,
+      "coverage": 1
+    }
+  ],
+  "outlook": null,
+  "narrative": {
+    "brief": {
+      "text": "Saved VAHAN state aggregates recorded 42,04,616 registrations in 2026-11 across all 36 states and union territories. Compared with 2026-10, total registrations increased by 9,89,045 (30.76%).",
+      "source": "rules",
+      "ids": [
+        "total",
+        "mom"
+      ]
+    },
+    "categories": {
+      "text": "Verified comparable data is unavailable for this section.",
+      "source": "coverage"
+    },
+    "electric": {
+      "text": "Battery-electric registrations were 3,48,004, or 8.28% of all saved registrations.",
+      "source": "rules",
+      "ids": [
+        "all-ev"
+      ]
+    },
+    "state": {
+      "text": "Uttar Pradesh led the saved state totals with 7,21,895 registrations. Kerala had the highest battery-electric share among states with at least 1,000 registrations, at 17.12%.",
+      "source": "rules",
+      "ids": [
+        "leader",
+        "ev-leader"
+      ]
+    },
+    "drivers": {
+      "text": "Verified comparable data is unavailable for this section.",
+      "source": "coverage"
+    },
+    "outlook": {
+      "text": "Verified comparable data is unavailable for this section.",
+      "source": "coverage"
+    },
+    "watch": {
+      "text": "Compare the next closed month with the same coverage, and check which changes in registration volume and electric share persist.",
+      "source": "rules",
+      "ids": [
+        "next"
+      ]
+    },
+    "manufacturers": {
+      "text": "No reconciled nationwide maker/category evidence in the saved Map source.",
+      "source": "coverage"
+    }
+  },
+  "blockers": [
+    "Prior-year month incomplete",
+    "Vehicle segment coverage incomplete or inconsistent",
+    "Full six-category classification, full fuel mix and reconciled manufacturer breakdown not yet verified",
+    "Three complete historical seasonal pairs unavailable"
+  ],
+  "coverage": [
+    {
+      "month": "2026-11",
+      "scope": "all",
+      "available": 36,
+      "expected": 36
+    },
+    {
+      "month": "2026-11",
+      "scope": "2w",
+      "available": 35,
+      "expected": 36
+    },
+    {
+      "month": "2026-11",
+      "scope": "3w",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2026-11",
+      "scope": "4w",
+      "available": 1,
+      "expected": 36
+    },
+    {
+      "month": "2026-10",
+      "scope": "all",
+      "available": 36,
+      "expected": 36
+    },
+    {
+      "month": "2026-10",
+      "scope": "2w",
+      "available": 1,
+      "expected": 36
+    },
+    {
+      "month": "2026-10",
+      "scope": "3w",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2026-10",
+      "scope": "4w",
+      "available": 2,
+      "expected": 36
+    },
+    {
+      "month": "2025-11",
+      "scope": "all",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2025-11",
+      "scope": "2w",
+      "available": 36,
+      "expected": 36
+    },
+    {
+      "month": "2025-11",
+      "scope": "3w",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2025-11",
+      "scope": "4w",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2025-12",
+      "scope": "all",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2024-11",
+      "scope": "all",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2024-12",
+      "scope": "all",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2023-11",
+      "scope": "all",
+      "available": 0,
+      "expected": 36
+    },
+    {
+      "month": "2023-12",
+      "scope": "all",
+      "available": 0,
+      "expected": 36
+    }
+  ]
+}
