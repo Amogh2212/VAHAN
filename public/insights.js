@@ -129,16 +129,18 @@
     dialog.querySelector('#maker-mix-title').textContent=entry.name;
     dialog.querySelector('#maker-mix-total').textContent=fmt.format(entry.total)+' reported registrations';
     dialog.querySelector('#maker-mix-share').textContent=pct(entry.total,current.total);
+    dialog.querySelector(':scope > p.source').textContent='Only separately reported categories are shown. Omitted categories are not assumed to be zero.';
     const list=dialog.querySelector('#maker-mix-list');list.replaceChildren();
     let end=0;const stops=[];
     entry.counts.forEach((value,i)=>{
-      const row=make('div','fuel-row'+(value===null?' not-reported':''));
+      if (value===null) return;
+      const row=make('div','fuel-row');
       const swatch=make('i');swatch.style.background=catColors[i];
       const label=make('span','',categories[i]);
-      const share=make('strong','',value===null?'—':pct(value,entry.total));
-      const count=make('small','',value===null?'Not separately reported':fmt.format(value)+' registrations');
+      const share=make('strong','',pct(value,entry.total));
+      const count=make('small','',fmt.format(value)+' registrations');
       row.append(swatch,label,share,count);list.append(row);
-      if(value!==null&&value>0){const start=end;end+=100*value/entry.total;stops.push(catColors[i]+' '+start+'% '+end+'%');}
+      if(value>0){const start=end;end+=100*value/entry.total;stops.push(catColors[i]+' '+start+'% '+end+'%');}
     });
     dialog.querySelector('.fuel-donut').style.background='conic-gradient('+stops.join(',')+')';
     dialog.showModal();dialog.querySelector('.fuel-close').focus();
