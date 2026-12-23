@@ -42,3 +42,18 @@ await assert.rejects(collectCategories(period,{client:fixture({badFuel:true}),no
 await assert.rejects(collectCategories("2026-12",{client:fixture(),now}),/closed calendar month/);
 await assert.rejects(collectCategories(period,{client:{page:async()=>{throw Error("HTTP 503")}},now}),/HTTP 503/);
 console.log("Category collector: synthetic checks passed.");
+import {applyOfficialGroups} from "../lib/insights-group-integration.mjs";
+const edition={month:period,periods:{priorYear:"2025-11"},brief:{total:660,ev:66,yoy:null},facts:[],blockers:["Vehicle segment coverage incomplete or inconsistent","Full eleven-group classification, full fuel mix and reconciled manufacturer breakdown not yet verified"]};
+const verified=applyOfficialGroups(edition,result);
+assert.equal(verified.groupCollection.status,"verified");
+assert.equal(verified.officialCategories.length,11);
+assert.equal(verified.electricGroups.rows.length,11);
+assert.equal(verified.growthDrivers.reduce((s,r)=>s+r.delta,0),132);
+assert.equal(verified.facts.length,3);
+assert.equal(applyOfficialGroups({...edition,brief:{...edition.brief,total:661}},result).groupCollection.status,"unavailable");
+assert.equal(applyOfficialGroups({...edition,month:"2026-10"},result).groupCollection.status,"unavailable");
+const tampered=structuredClone(result);tampered.electric.rows[0].total++;
+assert.equal(applyOfficialGroups(edition,tampered).groupCollection.status,"unavailable");
+const badMix=structuredClone(result);badMix.electric.rows.find(r=>r.fuelCoverageComplete).fuels[0].count++;
+assert.equal(applyOfficialGroups(edition,badMix).electricGroups.rows.find(r=>r.group==="Two Wheeler").fuelCoverageComplete,false);
+console.log("Edition integration: matching scope, conflicting totals and fuel integrity checks passed.");
