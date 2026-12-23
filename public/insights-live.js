@@ -55,3 +55,79 @@
   }
 })();
 
+
+// Verified manufacturer editions supplied by the monthly report.
+(() => {
+  const card = document.querySelector('#makers');
+  const dialog = document.querySelector('#maker-mix-dialog');
+  if (!card || !dialog) return;
+  const data=JSON.parse(document.querySelector("#maker-data")?.textContent||"null");if(!data)return;
+  const byYear=data.editions;
+  const categories=data.categories;
+  const colors = ['#4f46b8','#b6673e','#177c71','#7382a3','#b5a9dc','#a67a36','#d9d6e3'];
+  const catColors = ['#4f46b8','#177c71','#b6673e','#7382a3','#b5a9dc','#a67a36'];
+  const fmt = new Intl.NumberFormat('en-IN');
+  const pct = (count,total) => (100*count/total).toFixed(2)+'%';
+  const previousYear=Math.min(...byYear.map(x=>x.year)), currentYear=Math.max(...byYear.map(x=>x.year));let year=currentYear, trigger=null;
+  const years = [...card.querySelectorAll('[data-maker-year]')];
+  const rows = card.querySelector('#combined-maker-rows');
+  const legend = card.querySelector('#combined-maker-legend');
+  const pie = card.querySelector('#combined-maker-pie');
+  const table = card.querySelector('#combined-maker-table');
+  function make(tag, className, value) {
+    const n=document.createElement(tag); if(className)n.className=className;if(value!==undefined)n.textContent=value;return n;
+  }
+  function open(entry, current, source) {
+    trigger=source;
+    dialog.querySelector('#maker-mix-period').textContent='Manufacturer mix · '+current.period;
+    dialog.querySelector('#maker-mix-title').textContent=entry.name;
+    dialog.querySelector('#maker-mix-total').textContent=fmt.format(entry.total)+' reported registrations';
+    dialog.querySelector('#maker-mix-share').textContent=pct(entry.total,current.total);
+    dialog.querySelector(':scope > p.source').textContent='Only reconciled category figures are shown. Missing categories are not assumed to be zero.';
+    const list=dialog.querySelector('#maker-mix-list');list.replaceChildren();
+    let end=0;const stops=[];
+    const counts=Array.isArray(entry.counts)&&entry.counts.length===categories.length&&entry.counts.every(v=>Number.isSafeInteger(v)&&v>=0)&&entry.counts.reduce((s,v)=>s+v,0)===entry.total?entry.counts:null;
+    if(!counts)list.append(make('p','','Category breakdown unavailable until all official group figures reconcile.'));
+    (counts??[]).forEach((value,i)=>{
+      if (value===null||value===0) return;
+      const row=make('div','fuel-row');
+      const swatch=make('i');swatch.style.background=catColors[i%catColors.length];
+      const label=make('span','',categories[i]);
+      const share=make('strong','',pct(value,entry.total));
+      const count=make('small','',fmt.format(value)+' registrations');
+      row.append(swatch,label,share,count);list.append(row);
+      if(value>0){const start=end;end+=100*value/entry.total;stops.push(catColors[i]+' '+start+'% '+end+'%');}
+    });
+    dialog.querySelector('.fuel-donut').style.background=stops.length?'conic-gradient('+stops.join(',')+')':'#e4e3ed';
+    dialog.showModal();dialog.querySelector('.fuel-close').focus();
+  }
+  function render() {
+    const current=byYear.find(x=>x.year===year);
+    years.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.makerYear)===year)));
+    rows.replaceChildren();legend.replaceChildren();pie.replaceChildren();table.replaceChildren();
+    const entries=[...current.top,current.others];
+    const ns='http://www.w3.org/2000/svg';const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 200 200');svg.setAttribute('role','img');svg.setAttribute('aria-label','Combined '+current.period+' manufacturer market shares. Use the legend to view category details.');
+    let angle=-Math.PI/2;
+    entries.forEach((entry,i)=>{
+      const share=entry.total/current.total, end=angle+share*2*Math.PI;
+      const x=a=>100+96*Math.cos(a),y=a=>100+96*Math.sin(a);
+      const wedge=document.createElementNS(ns,'path');wedge.setAttribute('d','M100 100 L'+x(angle)+' '+y(angle)+' A96 96 0 '+(share>.5?1:0)+' 1 '+x(end)+' '+y(end)+' Z');wedge.setAttribute('fill',colors[i]);
+      const title=document.createElementNS(ns,'title');title.textContent=entry.name+' '+pct(entry.total,current.total);wedge.append(title);if(share>0)svg.append(wedge);angle=end;
+      const l=make('button','');l.type='button';l.setAttribute('aria-haspopup','dialog');const dot=make('i');dot.style.background=colors[i];l.append(dot,make('span','',entry.name),make('strong','',pct(entry.total,current.total)));l.addEventListener('click',()=>open(entry,current,l));legend.append(l);wedge.addEventListener('click',()=>open(entry,current,l));
+      if(i<6){
+        const row=make('button','maker-chart-row combined-maker-row');row.type='button';row.setAttribute('aria-haspopup','dialog');
+        const label=make('span','',entry.name);label.append(make('small','',fmt.format(entry.total)+' registrations'));
+        const track=make('span','track');const bar=make('i');bar.style.setProperty('--w',pct(entry.total,current.total));bar.style.background=colors[i];track.append(bar);
+        row.append(label,track,make('strong','',pct(entry.total,current.total)));row.addEventListener('click',()=>open(entry,current,row));rows.append(row);
+        const prior=byYear.find(x=>x.year===previousYear);const now=byYear.find(x=>x.year===currentYear);const a=prior.top.find(x=>x.name===entry.name),b=now.top.find(x=>x.name===entry.name);
+        const tr=make('tr');const d=a&&b?100*(b.total/now.total-a.total/prior.total):null;
+        [entry.name,a?fmt.format(a.total):'—',b?fmt.format(b.total):'—',d===null?'—':(d>0?'+':'')+d.toFixed(2)+' pp'].forEach((v,k)=>tr.append(make('td',k===3&&d!==null?(d>=0?'positive':'negative'):'',v)));table.append(tr);
+      }
+    });
+    pie.append(svg);
+  }
+  years.forEach(b=>b.addEventListener('click',()=>{year=Number(b.dataset.makerYear);render()}));
+  dialog.querySelector('.fuel-close').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();});
+  dialog.addEventListener('close',()=>trigger?.focus());render();
+})();
