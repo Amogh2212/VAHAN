@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {GROUPS} from "../lib/insights-category-collector.mjs";
+import {collectHistoricalPairs,verifyHistoricalPairs,collectManufacturerCandidates,attachManufacturerEvidence} from "../lib/insights-supplemental-collector.mjs";
+const period="2026-11",now=new Date("2026-12-23T00:00:00Z"),names=Array.from({length:6},(_,i)=>"Fixture maker "+(i+1));
+const options=(id,labels)=>'<select id="'+id+'">'+labels.map((l,i)=>'<option value="'+(i+1)+'">'+l+'</option>').join("")+'</select>';
+const html=options("vehicleCategoryGroup",GROUPS)+options("vehicleFuel",["PURE EV","PETROL","ELECTRIC(BOV)"]);
+const fake={page:async()=>html,table:async p=>{const y=Number(p.fromYear),total=y===2026?60:30;const n=p.vehicleMakers?.length?total/6:total;return [{yearAsString:y+"-Nov",registeredVehicleCount:n},{yearAsString:y+"-Dec",registeredVehicleCount:total*2}]}};
+const history=await collectHistoricalPairs(period,{client:fake,now});
+assert.equal(history.pairs.length,3);assert.equal(history.current,60);
+const edition={month:period,periods:{priorYear:"2025-11"},brief:{total:60,yoy:{previous:30}},coverage:history.pairs.flatMap(r=>[{month:r.from,scope:"all",complete:true,total:r.totalFrom},{month:r.to,scope:"all",complete:true,total:r.totalTo}]),blockers:["Manufacturer evidence unavailable"]};
+assert.equal(verifyHistoricalPairs(edition,history)[1].scenario,120);
+assert.equal(verifyHistoricalPairs({...edition,coverage:[]},history),null);
+const maker=await collectManufacturerCandidates(period,{names,client:fake,resolveName:async x=>[x],fetchYear:async({year})=>({months:new Map([[11,year===2026?10:5]])}),delayMs:0,now});
+assert(maker.editions.every(x=>x.rankingVerified));assert.equal(attachManufacturerEvidence(edition,maker).manufacturers.available,true);
+const partial=await collectManufacturerCandidates(period,{names:names.slice(0,5),client:fake,resolveName:async x=>[x],fetchYear:async({year})=>({months:new Map([[11,year===2026?10:5]])}),delayMs:0,now});
+assert(partial.editions.every(x=>!x.rankingVerified));
+assert.equal(attachManufacturerEvidence(edition,partial).manufacturers,undefined);
+console.log("Supplemental collectors: historical source matching, maker candidate ranking, and incomplete evidence passed.");
