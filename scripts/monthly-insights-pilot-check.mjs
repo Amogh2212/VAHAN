@@ -37,6 +37,21 @@ assert.equal(edition.status,"draft-only");
 assert.equal(edition.publishable,false);
 assert.equal(edition.outlook,null);
 assert.equal(edition.manufacturers.available,false);
+const evChange=buildEdition({periods,snapshots:{...snapshots,
+  "2026-11/all":validateSnapshot(payload("2026-11","all",12000,800),"2026-11","all"),
+  "2026-10/all":validateSnapshot(payload("2026-10","all",10000,1000),"2026-10","all"),
+}});
+assert.equal(evChange.electricMom.change,-7200);
+assert.equal(evChange.electricMom.pct,-20);
+assert.equal(evChange.electricMom.shareChangePoints,-3.33);
+assert.equal(evChange.electricMom.otherChange,79200);
+assert.equal(evChange.electricMom.change+evChange.electricMom.otherChange,evChange.brief.mom.delta);
+assert.ok(evChange.facts.some(f=>f.id==="mom-ev"&&f.text.includes("fell")));
+assert.ok(evChange.facts.some(f=>f.id==="next"&&f.text.includes("battery-electric share falls")));
+const noBaseline=buildEdition({periods,snapshots:{...snapshots,"2026-10/all":validateSnapshot(missing,"2026-10","all")}});
+assert.equal(noBaseline.electricMom,null);
+assert.ok(!noBaseline.facts.some(f=>f.id==="mom-ev"));
+
 delete snapshots["2025-11/all"];
 snapshots["2026-11/2w"]=validateSnapshot(missing,"2026-11","2w");
 const partial=buildEdition({periods,snapshots});
