@@ -1,0 +1,13 @@
+# Monthly Insights: draft workflow (branch only)
+
+The approved reference layout remains `public/insights.html`. The renderer reuses its structural styles and reconstructs **every data-bearing section** from the verified edition, never its static sample data. The output is a **draft**, not a publication.
+
+- `npm run insights:generate -- YYYY-MM` reads saved state summaries only.
+- `npm run insights:generate -- YYYY-MM --official-groups` opts into the direct public monthly group collector when the source is reachable. Add `--all-fuels` only when full detail is needed; it is much more expensive.
+- `npm run insights:collect-supplemental -- YYYY-MM --history` reads historical pairs from the same direct source. The generator accepts `--historical-evidence FILE` to cross-check saved coverage and totals; it withholds conflicting scenarios.
+- `npm run insights:collect-supplemental -- YYYY-MM --makers "Exact maker label" ...` reads explicit, catalog-verified candidates using the monthly maker endpoint. A national Top 6 is only shown if the unassigned total is smaller than the sixth maker, mathematically bounding every unmeasured maker. The stock Top5 endpoint cannot establish a monthly ranking. Candidate labels must not be aliases of the same official maker. Category breakdowns remain unavailable unless individual group counts reconcile. Use `--maker-evidence FILE` with the generator. National/prior saved total mismatch withholds the section.
+- Add `--render PATH` to generate HTML alongside the draft JSON. Keep both files private, in an isolated preview directory with the same relative approved CSS/JS assets (system.css, system.js, insights-live.css, insights-live.js, insights-electric-groups.js, insights-growth-groups.js, assets). Do not overwrite or commit the static approved reference or real output.
+- `npm run insights:render -- INPUT.json OUTPUT.html` renders an existing private edition without any network requests. Add `--simulation` for synthetic preview only.
+- Tests: `npm run check:monthly-insights`, `npm run check:insights-category-collector`, `npm run check:insights-render`, and `npm run check:insights-supplemental`. These use in-memory fixtures, not the live DB. `node scripts/insights-render-check.mjs --write-fixtures` writes clearly labeled synthetic HTMLs locally solely for interactive inspection.
+
+Current-month group EV figures are independent of prior-year evidence. Optional individual fuel detail failures do not remove verified group charts. Missing monthly rows are not zero. Fuel definitions must match exactly before joining direct and saved snapshots. No schedules or publication are enabled; live source semantics, full actual dataset and browser acceptance are still required.
