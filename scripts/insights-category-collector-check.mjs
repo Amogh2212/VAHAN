@@ -2,23 +2,23 @@ import {GROUPS,optionsFromHtml,catalogFromHtml,parseMonthCount,queryString,colle
 import assert from "node:assert/strict";
 const period="2026-11",now=new Date("2026-12-15T00:00:00Z");
 const options=(id,labels)=>'<select id="'+id+'">'+labels.map((l,i)=>'<option value="'+(i+1)+'">'+l+'</option>').join("")+'</select>';
-const html=options("vehicleCategoryGroup",GROUPS)+options("vehicleFuel",["PURE EV","PETROL","DIESEL"]);
+const html=options("vehicleCategoryGroup",GROUPS)+options("vehicleFuel",["PURE EV","PETROL","DIESEL","ELECTRIC(BOV)"]);
 const catalog=catalogFromHtml(html);
 assert.equal(catalog.groups.length,11);
-assert.equal(catalog.fuels.filter(f=>f.batteryElectric).length,1);
+assert.equal(catalog.fuels.filter(f=>f.batteryElectric).length,2);
 assert.throws(()=>catalogFromHtml(html.replace("Goods Vehicle","Unmapped")),/not uniquely resolved/);
-assert.throws(()=>catalogFromHtml(html.replace("PURE EV","Unknown fuel")),/No recognized/);
+assert.throws(()=>catalogFromHtml(html.replace("PURE EV","Unknown fuel").replace("ELECTRIC(BOV)","unknown2")),/No recognized/);
 assert.throws(()=>optionsFromHtml("","vehicleFuel"),/Missing/);
 assert.equal(parseMonthCount([{yearAsString:"2026-Nov",registeredVehicleCount:"1,234"}],period),1234);
-assert.equal(parseMonthCount([],period,{filtered:true}),0);
-assert.throws(()=>parseMonthCount([],period),/baseline/);
+assert.throws(()=>parseMonthCount([],period,{filtered:true}),/Missing requested/);
+assert.throws(()=>parseMonthCount([],period),/Missing requested/);
 assert.throws(()=>parseMonthCount([{yearAsString:"2025-Nov",registeredVehicleCount:1}],period),/wrong-year/);
 assert.throws(()=>parseMonthCount([{yearAsString:"2026-Nov",registeredVehicleCount:1},{yearAsString:"2026-Nov",registeredVehicleCount:1}],period),/duplicate/);
 assert.throws(()=>parseMonthCount([{yearAsString:"2026-Nov",registeredVehicleCount:-1}],period),/Malformed/);
 assert.equal(queryString({vehicleFuels:["1","2"]}),"vehicleFuels=1&vehicleFuels=2");
-function fixture({ignoreGroup=false,badTotal=false,badEv=false,badFuel=false}={}){
+function fixture({ignoreGroup=false,badTotal=false,badEv=false,badFuel=false,priorUnavailable=false}={}){
  return {page:async()=>html,table:async p=>{
-  const ids=p.vehicleCategoryGroup, fs=p.vehicleFuels,year=Number(p.fromYear);
+  const ids=p.vehicleCategoryGroup, fs=p.vehicleFuels,year=Number(p.fromYear); if(priorUnavailable&&year===2025)throw Error("missing prior");
   const selected=ids.length&&!ignoreGroup?[Number(ids[0])]:GROUPS.map((_,i)=>i+1);
   let n=selected.reduce((a,i)=>a+(fs.length?(fs.includes("1")?i:fs.includes("2")?9*i:0):(year===2026?10*i:8*i)),0);
   if(badTotal&&!ids.length&&!fs.length&&year===2026)n++;
@@ -38,7 +38,8 @@ assert.equal(result.electric.rows.find(r=>r.group==="Goods Vehicle").fuelCoverag
 await assert.rejects(collectCategories(period,{client:fixture({ignoreGroup:true}),now}),/canary/);
 await assert.rejects(collectCategories(period,{client:fixture({badTotal:true}),now}),/Current groups do not reconcile/);
 await assert.rejects(collectCategories(period,{client:fixture({badEv:true}),now}),/Battery EV groups do not reconcile/);
-await assert.rejects(collectCategories(period,{client:fixture({badFuel:true}),now,fuelGroups:["Two Wheeler"]}),/Fuel breakdown does not reconcile/);
+const fuelPartial=await collectCategories(period,{client:fixture({badFuel:true}),now,fuelGroups:["Two Wheeler","Goods Vehicle"]});
+assert.equal(fuelPartial.electric.rows.length,11);assert.equal(fuelPartial.growth.rows.length,11);assert.equal(fuelPartial.electric.rows.find(r=>r.group==="Two Wheeler").fuelCoverageComplete,false);
 await assert.rejects(collectCategories("2026-12",{client:fixture(),now}),/closed calendar month/);
 await assert.rejects(collectCategories(period,{client:{page:async()=>{throw Error("HTTP 503")}},now}),/HTTP 503/);
 console.log("Category collector: synthetic checks passed.");
@@ -57,3 +58,6 @@ assert.equal(applyOfficialGroups(edition,tampered).groupCollection.status,"unava
 const badMix=structuredClone(result);badMix.electric.rows.find(r=>r.fuelCoverageComplete).fuels[0].count++;
 assert.equal(applyOfficialGroups(edition,badMix).electricGroups.rows.find(r=>r.group==="Two Wheeler").fuelCoverageComplete,false);
 console.log("Edition integration: matching scope, conflicting totals and fuel integrity checks passed.");
+const priorPartial=await collectCategories(period,{client:fixture({priorUnavailable:true}),now});
+assert.equal(priorPartial.electric.rows.length,11);assert.equal(priorPartial.growth.rows.length,0);const pv=applyOfficialGroups(edition,priorPartial);assert.equal(pv.groupCollection.status,"verified");assert.equal(pv.growthGroups,null);assert.equal(pv.electricGroups.rows.length,11);
+const wrongFuel=structuredClone(result);wrongFuel.evidence.evFuelLabels.push("ELECTRIC");assert.equal(applyOfficialGroups(edition,wrongFuel).groupCollection.status,"unavailable");
