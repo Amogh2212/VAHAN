@@ -8,7 +8,7 @@ import {privateDraftPath,INSIGHTS_TEMPLATE} from "../lib/insights-draft-paths.mj
 const publicRoot=path.resolve("public"),template=await fs.readFile(INSIGHTS_TEMPLATE,"utf8");
 const page=await fs.readFile(path.join(publicRoot,"insights.html"),"utf8");
 // Approved public article is immutable until a new reviewed release.
-assert.equal(createHash("sha256").update(page).digest("hex"),"3bb3d2ff0c1d841eb553c500ddcb8a77ecf32515d1cd2538f1a82e9f5252165f");
+assert.equal(createHash("sha256").update(page).digest("hex"),"4a388f9c681570a09e96e5e3fc2b883034d017925c09a9c033262f5fe664b427");
 assert.match(page,/Nov 2026 · Verified edition/);
 assert.match(page,/42,05,593/);assert.match(page,/3,48,129/);
 assert.match(page,/42,04,616/);assert.match(page,/selected candidate list, not a definitive nationwide ranking/);

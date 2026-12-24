@@ -5,6 +5,9 @@ on:
       - codex/monthly-insights-preview
     paths:
       - .github/workflows/insights-final-check.yml
+      - public/insights.html
+      - scripts/insights-final-browser-check.mjs
+      - scripts/insights-release-safety-check.mjs
   workflow_dispatch:
 permissions:
   contents: read
