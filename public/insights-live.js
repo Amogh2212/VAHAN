@@ -83,7 +83,7 @@
     dialog.querySelector('#maker-mix-title').textContent=entry.name;
     dialog.querySelector('#maker-mix-total').textContent=fmt.format(entry.total)+' reported registrations';
     dialog.querySelector('#maker-mix-share').textContent=pct(entry.total,current.total);
-    dialog.querySelector(':scope > p.source').textContent='Only reconciled category figures are shown. Missing categories are not assumed to be zero.';
+    dialog.querySelector(':scope > p.source').textContent=entry.detailScope||'Only reconciled category figures are shown. Missing categories are not assumed to be zero.';
     const list=dialog.querySelector('#maker-mix-list');list.replaceChildren();
     let end=0;const stops=[];
     const counts=Array.isArray(entry.counts)&&entry.counts.length===categories.length&&entry.counts.every(v=>Number.isSafeInteger(v)&&v>=0)&&entry.counts.reduce((s,v)=>s+v,0)===entry.total?entry.counts:null;
@@ -119,7 +119,7 @@
         const label=make('span','',entry.name);label.append(make('small','',fmt.format(entry.total)+' registrations'));
         const track=make('span','track');const bar=make('i');bar.style.setProperty('--w',pct(entry.total,current.total));bar.style.background=colors[i];track.append(bar);
         row.append(label,track,make('strong','',pct(entry.total,current.total)));row.addEventListener('click',()=>open(entry,current,row));rows.append(row);
-        const prior=byYear.find(x=>x.year===previousYear);const now=byYear.find(x=>x.year===currentYear);const a=prior.top.find(x=>x.name===entry.name),b=now.top.find(x=>x.name===entry.name);
+        const prior=byYear.find(x=>x.year===previousYear);const now=byYear.find(x=>x.year===currentYear);const a=(prior.allCandidates||prior.top).find(x=>x.name===entry.name),b=(now.allCandidates||now.top).find(x=>x.name===entry.name);
         const tr=make('tr');const d=a&&b?100*(b.total/now.total-a.total/prior.total):null;
         [entry.name,a?fmt.format(a.total):'—',b?fmt.format(b.total):'—',d===null?'—':(d>0?'+':'')+d.toFixed(2)+' pp'].forEach((v,k)=>tr.append(make('td',k===3&&d!==null?(d>=0?'positive':'negative'):'',v)));table.append(tr);
       }

@@ -7,7 +7,7 @@
  let input=[];try{input=JSON.parse(source?.textContent||"[]")}catch{}
  if(!Array.isArray(input))input=[];
  const valid=n=>Number.isSafeInteger(n)&&n>=0;
- const rows=GROUPS.map(group=>{const matches=input.filter(r=>r.group===group),r=matches[0];return matches.length===1&&r.complete===true&&valid(r.total)&&valid(r.ev)&&r.ev<=r.total?{...r,group,available:true,share:r.total>0?r.ev/r.total*100:null}:{group,available:false,total:null,ev:null,share:null}});
+ const rows=GROUPS.map(group=>{const matches=input.filter(r=>r.group===group),r=matches[0];return matches.length===1&&r.complete===true&&valid(r.total)&&(r.ev===null||valid(r.ev)&&r.ev<=r.total)?{...r,group,available:true,share:r.total>0&&valid(r.ev)?r.ev/r.total*100:null}:{group,available:false,total:null,ev:null,share:null}});
  const ranked=rows.every(r=>r.available);
  if(ranked)rows.sort((a,b)=>b.total-a.total||a.group.localeCompare(b.group));
  status.textContent=ranked?"Top 4 by total registrations":"Ranking pending · official categories shown";
