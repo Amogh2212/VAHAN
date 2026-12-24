@@ -1,0 +1,3 @@
+import {collectHistoricalPairs,collectManufacturerCandidates} from "../lib/insights-supplemental-collector.mjs";
+const [period,mode,...names]=process.argv.slice(2);
+if(!period||!["--history","--makers"].includes(mode)||(mode==="--history"&&names.length)||(mode==="--makers"&&!names.length)){console.error('Usage: node scripts/collect-insights-supplemental.mjs YYYY-MM --history | --makers "Exact maker name" ...');process.exitCode=2;}else try{const data=mode==="--history"?await collectHistoricalPairs(period):await collectManufacturerCandidates(period,{names});console.log(JSON.stringify(data,null,2));}catch(error){console.error(error.message);process.exitCode=1;}

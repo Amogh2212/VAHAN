@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import {GROUPS,queryString} from "../lib/insights-category-collector.mjs";
+import {collectDirectOfficial,collectDirectMakers,buildDirectEdition,DETAIL_CATEGORIES} from "../lib/insights-official-direct.mjs";
+import {renderInsights} from "../lib/render-insights-edition.mjs";
+import {privateDraftPath} from "../lib/insights-draft-paths.mjs";
+import {writeNarrative,editionMonths} from "../lib/monthly-insights-pilot.mjs";
+const now=new Date("2040-04-15T00:00:00Z"),month="2040-03",periods=editionMonths(month,now),names=Array.from({length:6},(_,i)=>"Fixture maker "+(i+1));
+const fuels=["PURE EV","ELECTRIC(BOV)","PETROL","DIESEL","CNG ONLY","PETROL/HYBRID","NOT APPLICABLE"];
+const select=(id,items)=>'<select id="'+id+'">'+items.map(n=>'<option value="'+n+'">'+n+'</option>').join("")+'</select>';
+const html=select("vehicleCategoryGroup",GROUPS)+select("vehicleFuel",fuels);
+const data=[];
+for(let i=0;i<GROUPS.length;i++)for(let j=0;j<Math.max(2,25-i*2);j++){
+ // Bus rows also belong to Public Service Vehicle.
+ const memberships=[GROUPS[i],...(GROUPS[i]==="Bus"?["Public Service Vehicle"]:[])];
+ data.push({groups:memberships,fuel:GROUPS[i]==="Trailer"?"NOT APPLICABLE":fuels[j%fuels.length],maker:j<2?"Unmeasured maker "+j:names[j%6]});
+}
+const amount=(g,f,m)=>data.filter(r=>(!g.length||g.some(x=>r.groups.includes(x)))&&(!f.length||f.includes(r.fuel))&&(!m.length||m.includes(r.maker))).length;
+const rows=(p,includeZero=false)=>{const n=amount(p.vehicleCategoryGroup??[],p.vehicleFuels??[],p.vehicleMakers??[]);const year=Number(p.fromYear);return n||includeZero?Array.from({length:12},(_,i)=>({yearAsString:year+"-"+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][i],registeredVehicleCount:n})):[];};
+const client={page:async()=>html,table:async p=>rows(p)};
+assert.equal(queryString({vehicleFuels:["1","2"]},{arrayFormat:"brackets"}),"vehicleFuels%5B%5D=1&vehicleFuels%5B%5D=2");
+const e=await collectDirectOfficial(month,{client,allFuels:true,now});
+assert.equal(e.current.total,data.length);
+assert(e.overlap.currentSum>e.current.total);
+assert.equal(e.overlap.currentUnion,data.length);
+assert.equal(e.groups.length,11);
+assert.equal(e.groups.find(r=>r.group==="Trailer").ev,0);
+assert(e.groups.find(r=>r.group==="Trailer").evZeroByReconciliation);
+assert(e.groups.every(r=>r.fuelCoverageComplete&&r.fuels.reduce((x,f)=>x+f.count,0)===r.total));
+assert.equal(e.history.length,3);
+const m=await collectDirectMakers(month,{client,names,resolveName:async n=>[n],fetchYear:async({maker})=>({months:new Map(Array.from({length:12},(_,i)=>[i+1,amount([],[],[maker])]))}),now});
+assert(m.editions.every(x=>x.union===x.rows.reduce((a,r)=>a+r.total,0)));
+assert(m.editions.every(x=>x.rows.every(r=>r.counts?.reduce((a,n)=>a+n,0)===r.total)));
+const saved={month,periods,brief:{total:19},regional:{leaders:[{state:"Fixture State",total:19,value:19}],evLeaders:[],growth:[],decline:[]},coverage:[{month,scope:"all",available:36,expected:36,complete:true,total:19}],facts:[],blockers:[]};
+const draft=buildDirectEdition(saved,e,m);
+assert.equal(draft.brief.total,data.length);assert.equal(draft.regional.leaders[0].total,19);assert.equal(draft.groupCollection.status,"verified_independent_scopes");
+assert(draft.growthGroups.independentScopes);assert.equal(draft.electricGroups.rows.length,11);assert(draft.manufacturers.available&&draft.manufacturers.selectedOnly);assert.equal(draft.outlook.scenarios.length,3);assert.equal(draft.publishable,false);
+const corrupt=structuredClone(e);corrupt.overlap.currentUnion++;assert.throws(()=>buildDirectEdition(saved,corrupt,m),/union/);
+const badPeriod=structuredClone(e);badPeriod.period="2040-02";assert.throws(()=>buildDirectEdition(saved,badPeriod,m),/scope/);
+const badFuel=structuredClone(e);badFuel.groups[0].fuels[0].count++;assert.equal(buildDirectEdition(saved,badFuel,m).electricGroups.rows[0].fuelCoverageComplete,false);
+const badMaker=structuredClone(m);badMaker.editions[0].rows[0].total++;assert.equal(buildDirectEdition(saved,e,badMaker).manufacturers.available,false);
+const missingHistory=structuredClone(e);missingHistory.history[0].complete=false;assert.equal(buildDirectEdition(saved,missingHistory,m).outlook,null);
+const sourceWrong=structuredClone(e);sourceWrong.source="https://example.invalid";assert.throws(()=>buildDirectEdition(saved,sourceWrong,m),/scope/);
+let requests=0;const written=await writeNarrative(draft,{env:{GROQ_API_KEY:"mock-only"},fetchImpl:async(url,opts)=>{requests++;const body=JSON.parse(opts.body),facts=JSON.parse(body.messages[1].content);return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({ids:facts.map(f=>f.id).reverse()})}}]})}}});
+assert(requests>0);assert.equal(written.narrative.manufacturers.source,"groq-selected");assert(written.narrative.manufacturers.text.includes("Fixture maker"));
+const rejected=await writeNarrative(draft,{env:{GROQ_API_KEY:"mock-only"},fetchImpl:async()=>({ok:true,json:async()=>({choices:[{message:{content:'{"ids":["invented"]}'}}]})})});
+assert.equal(rejected.narrative.brief.source,"rules");
+const template=await fs.readFile(new URL("../templates/insights-layout.html",import.meta.url),"utf8"),output=renderInsights(template,written);
+assert(output.includes("2040")&&output.includes("State rankings use a separate saved state snapshot")&&output.includes("Selected manufacturer registrations"));
+assert.equal(JSON.parse(output.match(/<script id="ev-group-data" type="application\/json">(.*?)<\/script>/s)[1]).length,11);
+assert.equal(JSON.parse(output.match(/<script id="maker-data" type="application\/json">(.*?)<\/script>/s)[1]).editions.length,2);
+await assert.rejects(collectDirectOfficial("2040-04",{client,now}),/closed calendar month/);
+if(process.argv[2]==="--write-fixture"){const outputPath=await privateDraftPath(process.argv[3]);await fs.writeFile(outputPath,renderInsights(template,written,{simulation:true}),{mode:0o600});}
+console.log("Direct official collector, overlap, zero residual, candidate maker scope, historical, narrative and renderer checks passed.");

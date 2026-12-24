@@ -1,0 +1,38 @@
+name: Insights November release check
+on:
+  push:
+    branches:
+      - codex/monthly-insights-preview
+    paths:
+      - .github/workflows/insights-final-check.yml
+      - public/insights.html
+      - scripts/insights-final-browser-check.mjs
+      - scripts/insights-release-safety-check.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/codex/monthly-insights-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install test dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run full repository regression and release safety suites
+        env:
+          DATABASE_URL: ''
+          GROQ_API_KEY: ''
+          GEMINI_API_KEY: ''
+          TELEGRAM_BOT_TOKEN: ''
+          TELEGRAM_ENABLE_POLLING: '0'
+        run: npm test
