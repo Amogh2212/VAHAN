@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -6,8 +7,14 @@ import {spawnSync} from "node:child_process";
 import {privateDraftPath,INSIGHTS_TEMPLATE} from "../lib/insights-draft-paths.mjs";
 const publicRoot=path.resolve("public"),template=await fs.readFile(INSIGHTS_TEMPLATE,"utf8");
 const page=await fs.readFile(path.join(publicRoot,"insights.html"),"utf8");
-assert.match(page,/not been published yet/);
-assert.doesNotMatch(page,/FADA|42,05,593|41\.72L|Synthetic maker|ev-group-data/);
+// Approved public article is immutable until a new reviewed release.
+assert.equal(createHash("sha256").update(page).digest("hex"),"3bb3d2ff0c1d841eb553c500ddcb8a77ecf32515d1cd2538f1a82e9f5252165f");
+assert.match(page,/Nov 2026 · Verified edition/);
+assert.match(page,/42,05,593/);assert.match(page,/3,48,129/);
+assert.match(page,/42,04,616/);assert.match(page,/selected candidate list, not a definitive nationwide ranking/);
+assert.doesNotMatch(page,/FADA|41\.72L|Synthetic maker|SIMULATED DATA|Draft only|VAHAN data draft|not been published yet/);
+assert.match(await fs.readFile(path.join(publicRoot,"system.js"),"utf8"),/SHOW_INSIGHTS_NAV = true/);
+
 assert.doesNotMatch(template,/FADA|41\.72L|42,05,593|<article class="hero"/);
 for(const f of ["insights-generated.html","insights.js"])await assert.rejects(fs.access(path.join(publicRoot,f)),/ENOENT/);
 for(const dest of [path.join(publicRoot,"unsafe.html"),INSIGHTS_TEMPLATE,path.resolve(".git","unsafe.json")])
@@ -24,4 +31,4 @@ try{
  assert.notEqual(renderCall.status,0);assert.match(renderCall.stderr,/outside public/);
  await assert.rejects(fs.access(path.join(publicRoot,"unsafe.html")),/ENOENT/);
 }finally{await fs.rm(temp,{recursive:true,force:true});}
-console.log("Release safety: no public prototype or old draft, private-only output, and no collection for rejected paths.");
+console.log("Release safety: exact approved public article, no public prototype or old draft, private-only draft outputs, and no collection for rejected paths.");

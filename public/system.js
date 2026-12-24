@@ -4,7 +4,7 @@
   const header = document.querySelector('#systemHeader');
   const route = location.pathname === '/index.html' ? '/' : location.pathname;
   // Reviewed edition publication is a separate explicit release step.
-  const SHOW_INSIGHTS_NAV = false;
+  const SHOW_INSIGHTS_NAV = true;
   const link = (href, label) => `<a href="${href}"${route === href ? ' aria-current="page"' : ''}>${label}</a>`;
   if (header) {
     // Daily Trends and Local Insights remain implemented at their direct routes for a future RTO-product phase.

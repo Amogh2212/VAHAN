@@ -1,0 +1,15 @@
+import fs from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {INSIGHTS_TEMPLATE, privateDraftPath} from "../lib/insights-draft-paths.mjs";
+import {renderInsights} from "../lib/render-insights-edition.mjs";
+const expected="0f0ffb79e3cf1553cbb21b6afdb914bb69c286969c23c37216013fe9bc1315a2";
+const [input,out,flag,...rest]=process.argv.slice(2);
+if(!input||!out||flag!=="--owner-approved-november-2026"||rest.length)throw Error("Usage: node scripts/prepare-november-insights-release.mjs REVIEWED_EDITION.json PRIVATE_OUTPUT.html --owner-approved-november-2026");
+const output=await privateDraftPath(out);
+const raw=await fs.readFile(input);
+if(createHash("sha256").update(raw).digest("hex")!==expected)throw Error("Input is not the reviewed November edition.");
+const e=JSON.parse(raw),template=await fs.readFile(INSIGHTS_TEMPLATE,"utf8");
+if(e.month!=="2026-11"||e.brief.total!==4205593||e.brief.ev!==348129||e.electricGroups.rows.length!==11||!e.electricGroups.rows.every(r=>r.complete&&r.fuelCoverageComplete&&r.fuels.reduce((n,f)=>n+f.count,0)===r.total)||e.growthGroups.rows.length!==11)throw Error("Release evidence is incomplete.");
+const result=renderInsights(template,e,{release:true});
+await fs.writeFile(output,result,{mode:0o600,flag:"wx"});
+console.log("Reviewed November release candidate created. Explicitly review and install this HTML; no publication or deploy performed.");

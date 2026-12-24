@@ -1,4 +1,4 @@
-name: Insights final merge check
+name: Insights November release check
 on:
   push:
     branches:
