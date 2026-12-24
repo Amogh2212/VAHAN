@@ -131,3 +131,30 @@
   dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();});
   dialog.addEventListener('close',()=>trigger?.focus());render();
 })();
+
+// An edition switch is populated only from the static reviewed archive index.
+// It never runs a query or uses a URL supplied by a visitor.
+(async () => {
+  const issue = document.querySelector('.issue-head');
+  if (!issue) return;
+  const validMonth = m => typeof m==='string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(m);
+  try {
+    const response=await fetch('/insights-editions.json',{credentials:'same-origin',cache:'no-cache'});
+    if(!response.ok)return;
+    const d=await response.json();
+    if(d.version!==1||!validMonth(d.latest)||!Array.isArray(d.editions)||d.editions.length>120)return;
+    const editions=d.editions;
+    if(!editions.every(e=>validMonth(e.month)&&e.path===(e.month===d.latest?'/insights.html':'/insights-'+e.month+'.html')&&(e.status==='published'||d.preview===true&&e.status==='draft'))||new Set(editions.map(e=>e.month)).size!==editions.length||!editions.some(e=>e.month===d.latest&&e.status==='published'))return;
+    const current=editions.find(e=>e.path===location.pathname);
+    if(!current||editions.length<2)return;
+    const field=document.createElement('label');field.className='insights-edition-picker';
+    const caption=document.createElement('span');caption.textContent='Edition';
+    const select=document.createElement('select');select.setAttribute('aria-label','Monthly edition');
+    const formatter=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+    for(const e of [...editions].sort((a,b)=>b.month.localeCompare(a.month))){
+      const option=document.createElement('option');option.value=e.path;option.textContent=formatter.format(new Date(e.month+'-01T00:00:00Z'))+(e.status==='draft'?' (preview)':'');option.selected=e.path===current.path;select.append(option);
+    }
+    select.addEventListener('change',()=>{const item=editions.find(e=>e.path===select.value);if(item)location.assign(item.path);});
+    field.append(caption,select);issue.append(field);
+  }catch{/* The article remains usable if the archive index is unavailable. */}
+})();

@@ -1,0 +1,77 @@
+name: Insights monthly draft pilot
+on:
+  push:
+    branches:
+      - codex/insights-monthly-automation
+    paths:
+      - .github/workflows/insights-monthly-draft-pilot.yml
+      - lib/insights-monthly-runner.mjs
+      - public/insights-live.js
+      - public/insights-editions.json
+      - scripts/insights-monthly-runner-check.mjs
+      - scripts/insights-archive-browser-check.mjs
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "Closed edition month (YYYY-MM); leave blank for last closed IST month"
+        required: false
+        type: string
+      collect:
+        description: "Explicitly collect real data for one private draft pilot"
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: insights-monthly-draft-pilot
+  cancel-in-progress: false
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/codex/insights-monthly-automation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Repository regression and archive browser checks
+        env:
+          DATABASE_URL: ''
+          GROQ_API_KEY: ''
+          GEMINI_API_KEY: ''
+          TELEGRAM_BOT_TOKEN: ''
+          TELEGRAM_ENABLE_POLLING: '0'
+        run: npm test
+      - name: Check live Groq with verified fictional fact IDs
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: node scripts/insights-groq-live-check.mjs
+  real-draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.collect && github.ref == 'refs/heads/codex/insights-monthly-automation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    needs: regression
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate private draft, never publish
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          EDITION_MONTH: ${{ inputs.month }}
+        run: |
+          args=()
+          if [ -n "$EDITION_MONTH" ]; then args+=(--month "$EDITION_MONTH"); fi
+          node scripts/run-monthly-insights-draft.mjs "$RUNNER_TEMP/insights-draft" "${args[@]}"
+      # Do not upload draft or raw evidence to the public repository's artifacts.
+      # This validation run prints only its review status/hash, not article contents.

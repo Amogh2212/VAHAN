@@ -5,7 +5,7 @@
   const route = location.pathname === '/index.html' ? '/' : location.pathname;
   // Reviewed edition publication is a separate explicit release step.
   const SHOW_INSIGHTS_NAV = true;
-  const link = (href, label) => `<a href="${href}"${route === href ? ' aria-current="page"' : ''}>${label}</a>`;
+  const link = (href, label) => `<a href="${href}"${(route === href || href === '/insights.html' && /^\/insights-20\d{2}-(0[1-9]|1[0-2])\.html$/.test(route)) ? ' aria-current="page"' : ''}>${label}</a>`;
   if (header) {
     // Daily Trends and Local Insights remain implemented at their direct routes for a future RTO-product phase.
     // They are intentionally not exposed in the current navigation; do not classify them as dead code.
