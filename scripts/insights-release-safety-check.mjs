@@ -9,6 +9,12 @@ const publicRoot=path.resolve("public"),template=await fs.readFile(INSIGHTS_TEMP
 const page=await fs.readFile(path.join(publicRoot,"insights.html"),"utf8");
 // Approved public article is immutable until a new reviewed release.
 assert.equal(createHash("sha256").update(page).digest("hex"),"4a388f9c681570a09e96e5e3fc2b883034d017925c09a9c033262f5fe664b427");
+const october=await fs.readFile(path.join(publicRoot,"insights-2026-10.html"),"utf8");
+assert.equal(createHash("sha256").update(october).digest("hex"),"8186d3b3750cf96c14cf6225a7ca66221120ba941c43795b3c4334147582cf17");
+assert.match(october,/Oct 2026 · Verified edition/);assert.match(october,/32,15,887/);assert.match(october,/3,59,187/);
+assert.doesNotMatch(october,/FADA|SIMULATED DATA|Draft only|VAHAN data draft|not been published yet/);
+const manifest=JSON.parse(await fs.readFile(path.join(publicRoot,"insights-editions.json"),"utf8"));
+assert.deepEqual(manifest,{version:1,latest:"2026-11",editions:[{month:"2026-10",path:"/insights-2026-10.html",status:"published"},{month:"2026-11",path:"/insights.html",status:"published"}]});
 assert.match(page,/Nov 2026 · Verified edition/);
 assert.match(page,/42,05,593/);assert.match(page,/3,48,129/);
 assert.match(page,/42,04,616/);assert.match(page,/selected candidate list, not a definitive nationwide ranking/);
