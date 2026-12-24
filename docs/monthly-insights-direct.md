@@ -13,3 +13,5 @@ node scripts/generate-monthly-insights.mjs YYYY-MM --direct-evidence /private/of
 ```
 
 The saved state summary remains a read-only request in replay mode. With `GROQ_API_KEY` supplied through the process environment (never committed), Groq orders verified fact IDs for each eligible section. The validated fact text comes only from the generator. Invalid, incomplete, or failed responses use deterministic ordering. There is no publication or production schedule. Review a complete closed-month edition and its evidence before enabling publishing.
+
+**Release boundary:** the approved layout template is private to the repository (outside public/); no static prototype or outdated draft is served. Draft commands reject public paths. The Overview navigation intentionally does not expose Insights until a reviewed edition is explicitly released. A merge of these changes alone does not publish any report.

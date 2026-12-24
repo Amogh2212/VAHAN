@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
 import {renderInsights} from "../lib/render-insights-edition.mjs";
 import {GROUPS} from "../lib/insights-category-collector.mjs";
 import {applyOfficialGroups} from "../lib/insights-group-integration.mjs";
@@ -17,7 +19,7 @@ const makeMaker=(period,year,total)=>({period,year,total,top:Array.from({length:
 const complete=await writeNarrative({...groupEdition,manufacturers:{available:true,categories:GROUPS,editions:[makeMaker("2025-11",2025,180000),makeMaker(period,2026,360000)]}},{env:{}});
 const partial=await writeNarrative(buildEdition({periods,snapshots:{"2026-11/all":snapshots["2026-11/all"]}}),{env:{}});
 const onlyCurrent=await writeNarrative(applyOfficialGroups(partial,{...collection,evidence:{...evidence,previousTotal:null},growth:{rows:[]}}),{env:{}});
-const template=await fs.readFile(new URL("../public/insights.html",import.meta.url),"utf8");
+const template=await fs.readFile(new URL("../templates/insights-layout.html",import.meta.url),"utf8");
 const html=renderInsights(template,complete,{simulation:true});
 const phtml=renderInsights(template,partial,{simulation:true});
 const currentHtml=renderInsights(template,onlyCurrent,{simulation:true});
@@ -27,5 +29,5 @@ assert.match(currentHtml,/"group":"Two Wheeler"/);assert.match(currentHtml,/"gro
 assert.doesNotMatch(html,/<strong>41.72L<\/strong>|FADA November 2026 release|insights\.js\?v=reported-maker/);
 const fake=structuredClone(complete);fake.facts.push({section:"watch",id:"html",text:"<script>alert(1)</script>"});assert.doesNotMatch(renderInsights(template,fake),/<script>alert\(1\)<\/script>/);
 assert.throws(()=>renderInsights(template,{...complete,publishable:true}));
-if(process.argv.includes("--write-fixtures")){for(const [name,data] of [["fixture-full.html",html],["fixture-partial.html",phtml],["fixture-current.html",currentHtml]])await fs.writeFile(new URL("../public/"+name,import.meta.url),data);}
+if(process.argv.includes("--write-fixtures")){const dir=await fs.mkdtemp(path.join(os.tmpdir(),"insights-fixtures-"));for(const [name,data] of [["fixture-full.html",html],["fixture-partial.html",phtml],["fixture-current.html",currentHtml]])await fs.writeFile(path.join(dir,name),data,{mode:0o600});console.log("Private fixtures:",dir);}
 console.log("Approved-layout rendering: full, partial, current-only, source isolation and escaping passed.");

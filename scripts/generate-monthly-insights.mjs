@@ -1,11 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import {fileURLToPath} from "node:url";
 import {collectSaved,buildEdition,writeNarrative} from "../lib/monthly-insights-pilot.mjs";
 import {collectCategories,GROUPS} from "../lib/insights-category-collector.mjs";
 import {applyOfficialGroups} from "../lib/insights-group-integration.mjs";
 import {attachManufacturerEvidence,verifyHistoricalPairs} from "../lib/insights-supplemental-collector.mjs";
 import {collectDirectOfficial,collectDirectMakers,buildDirectEdition} from "../lib/insights-official-direct.mjs";
+import {privateDraftPath,INSIGHTS_TEMPLATE} from "../lib/insights-draft-paths.mjs";
 import {renderInsights} from "../lib/render-insights-edition.mjs";
 const [month,...args]=process.argv.slice(2);
 const flags=new Set(),files={};
@@ -20,6 +20,8 @@ if(!valid||(allFuels&&!withGroups&&!direct)||(collectMakers&&!direct)||(direct&&
  console.error("Usage: node scripts/generate-monthly-insights.mjs YYYY-MM [--official-groups [--all-fuels]] [--official-direct [--all-fuels] [--collect-makers] | --direct-evidence FILE [--direct-maker-evidence FILE]] [--evidence-out DIR] [--maker-evidence FILE] [--historical-evidence FILE] [--render FILE]");
  process.exitCode=2;
 }else try{
+ const output=files["--render"]?await privateDraftPath(files["--render"]):null;
+ const evidenceDir=files["--evidence-out"]?await privateDraftPath(files["--evidence-out"]):null;
  const snapshot=await collectSaved(month);
  let edition=buildEdition(snapshot);
  if(direct){
@@ -27,7 +29,7 @@ if(!valid||(allFuels&&!withGroups&&!direct)||(collectMakers&&!direct)||(direct&&
   let makers=null;if(files["--direct-maker-evidence"])makers=JSON.parse(await fs.readFile(files["--direct-maker-evidence"],"utf8"));else if(collectMakers)try{makers=await collectDirectMakers(month)}catch(error){console.error("Maker evidence withheld: "+error.message);}
   edition=buildDirectEdition(edition,official,makers);
   if(files["--evidence-out"]){
-   const dir=path.resolve(files["--evidence-out"]);await fs.mkdir(dir,{recursive:true,mode:0o700});
+   const dir=evidenceDir;await fs.mkdir(dir,{recursive:true,mode:0o700});
    await fs.writeFile(path.join(dir,"official-"+month+".json"),JSON.stringify(official,null,2),{mode:0o600,flag:"wx"});
    if(makers)await fs.writeFile(path.join(dir,"makers-"+month+".json"),JSON.stringify(makers,null,2),{mode:0o600,flag:"wx"});
   }
@@ -41,9 +43,7 @@ if(!valid||(allFuels&&!withGroups&&!direct)||(collectMakers&&!direct)||(direct&&
  }
  const draft=await writeNarrative(edition);
  if(files["--render"]){
-  const reference=fileURLToPath(new URL("../public/insights.html",import.meta.url)),output=path.resolve(files["--render"]);
-  if(output===path.resolve(reference))throw Error("Do not overwrite approved static reference");
-  await fs.writeFile(output,renderInsights(await fs.readFile(reference,"utf8"),draft),{mode:0o600});
+  await fs.writeFile(output,renderInsights(await fs.readFile(INSIGHTS_TEMPLATE,"utf8"),draft),{mode:0o600});
  }
  console.log(JSON.stringify(draft,null,2));
 }catch(error){console.error(error.message);process.exitCode=1;}

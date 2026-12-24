@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import {GROUPS,queryString} from "../lib/insights-category-collector.mjs";
 import {collectDirectOfficial,collectDirectMakers,buildDirectEdition,DETAIL_CATEGORIES} from "../lib/insights-official-direct.mjs";
 import {renderInsights} from "../lib/render-insights-edition.mjs";
+import {privateDraftPath} from "../lib/insights-draft-paths.mjs";
 import {writeNarrative,editionMonths} from "../lib/monthly-insights-pilot.mjs";
 const now=new Date("2040-04-15T00:00:00Z"),month="2040-03",periods=editionMonths(month,now),names=Array.from({length:6},(_,i)=>"Fixture maker "+(i+1));
 const fuels=["PURE EV","ELECTRIC(BOV)","PETROL","DIESEL","CNG ONLY","PETROL/HYBRID","NOT APPLICABLE"];
@@ -44,9 +45,10 @@ let requests=0;const written=await writeNarrative(draft,{env:{GROQ_API_KEY:"mock
 assert(requests>0);assert.equal(written.narrative.manufacturers.source,"groq-selected");assert(written.narrative.manufacturers.text.includes("Fixture maker"));
 const rejected=await writeNarrative(draft,{env:{GROQ_API_KEY:"mock-only"},fetchImpl:async()=>({ok:true,json:async()=>({choices:[{message:{content:'{"ids":["invented"]}'}}]})})});
 assert.equal(rejected.narrative.brief.source,"rules");
-const template=await fs.readFile(new URL("../public/insights.html",import.meta.url),"utf8"),output=renderInsights(template,written);
+const template=await fs.readFile(new URL("../templates/insights-layout.html",import.meta.url),"utf8"),output=renderInsights(template,written);
 assert(output.includes("2040")&&output.includes("State rankings use a separate saved state snapshot")&&output.includes("Selected manufacturer registrations"));
 assert.equal(JSON.parse(output.match(/<script id="ev-group-data" type="application\/json">(.*?)<\/script>/s)[1]).length,11);
 assert.equal(JSON.parse(output.match(/<script id="maker-data" type="application\/json">(.*?)<\/script>/s)[1]).editions.length,2);
 await assert.rejects(collectDirectOfficial("2040-04",{client,now}),/closed calendar month/);
+if(process.argv[2]==="--write-fixture"){const outputPath=await privateDraftPath(process.argv[3]);await fs.writeFile(outputPath,renderInsights(template,written,{simulation:true}),{mode:0o600});}
 console.log("Direct official collector, overlap, zero residual, candidate maker scope, historical, narrative and renderer checks passed.");
