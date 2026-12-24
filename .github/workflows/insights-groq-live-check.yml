@@ -1,0 +1,24 @@
+name: Insights Groq live check
+on:
+  push:
+    branches:
+      - codex/monthly-insights-preview
+    paths:
+      - .github/workflows/insights-groq-live-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  groq-live:
+    if: github.ref == 'refs/heads/codex/monthly-insights-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live Groq narrative contract
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: node scripts/insights-groq-live-check.mjs
