@@ -50,9 +50,11 @@ console.log('Cross-section checks: matched periods, EV contrast, growth share vs
 console.log('Blog tests: November + October, signed changes, all 8 sections, unsupported facts, changed numeric/period slots, retry, fallback passed.');
 if(process.argv.includes('--live')){
  assert(process.env.GROQ_API_KEY,'Groq key unavailable');
- const edition=fixtures[0];const written=await writeBlogNarrative(edition,{env:process.env,onAttempt:a=>console.log('Groq attempt '+JSON.stringify(a))});
- const accepted=Object.entries(written.narrative).filter(([s,n])=>validateBlogNarrative(edition.facts,s,n));
- const paragraphs=Object.fromEntries(accepted.map(([s,n])=>[s,n.paragraph]));
- console.log('NOVEMBER_BLOG_REPLAY '+JSON.stringify({accepted:accepted.length,eligible:8,paragraphs}));
- assert.equal(accepted.length,8);
+ for(const edition of fixtures){
+  const written=await writeBlogNarrative(edition,{env:process.env,onAttempt:a=>console.log('Groq attempt '+JSON.stringify({month:edition.month,...a}))});
+  const accepted=Object.entries(written.narrative).filter(([s,n])=>validateBlogNarrative(edition.facts,s,n));
+  const paragraphs=Object.fromEntries(accepted.map(([s,n])=>[s,n.paragraph]));
+  console.log('BLOG_EDITION_REPLAY '+JSON.stringify({month:edition.month,accepted:accepted.length,eligible:8,paragraphs}));
+  assert.equal(accepted.length,8);
+ }
 }
