@@ -131,3 +131,58 @@
   dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();});
   dialog.addEventListener('close',()=>trigger?.focus());render();
 })();
+
+// An edition switch is populated only from the static reviewed archive index.
+// It never runs a query or uses a URL supplied by a visitor.
+(async () => {
+  const issue = document.querySelector('.issue-head');
+  if (!issue) return;
+  const validMonth = m => typeof m==='string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(m);
+  try {
+    const response=await fetch('/insights-editions.json',{credentials:'same-origin',cache:'no-cache'});
+    if(!response.ok)return;
+    const d=await response.json();
+    if(d.version!==1||!validMonth(d.latest)||!Array.isArray(d.editions)||d.editions.length>120)return;
+    const editions=d.editions;
+    if(!editions.every(e=>validMonth(e.month)&&e.path===(e.month===d.latest?'/insights.html':'/insights-'+e.month+'.html')&&(e.status==='published'||d.preview===true&&e.status==='draft'))||new Set(editions.map(e=>e.month)).size!==editions.length||!editions.some(e=>e.month===d.latest&&e.status==='published'))return;
+    const current=editions.find(e=>e.path===location.pathname);
+    if(!current||editions.length<2)return;
+    const make=(tag,cls,label)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(label!==undefined)el.textContent=label;return el;};
+    const full=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+    const monthName=new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'});
+    const date=m=>new Date(m+'-01T00:00:00Z');
+    const trigger=make('button','insights-archive-trigger');trigger.type='button';trigger.setAttribute('aria-haspopup','dialog');
+    trigger.append(make('span','archive-trigger-label','Browse reports'),make('span','archive-trigger-current',full.format(date(current.month))),make('span','archive-trigger-arrow','▾'));issue.append(trigger);
+    const dialog=make('dialog','insights-archive-dialog');dialog.setAttribute('aria-labelledby','archive-title');
+    const top=make('header','archive-top');const heading=make('div');const title=make('h2','','Report archive');title.id='archive-title';heading.append(make('span','archive-kicker','VAHAN INSIGHTS'),title,make('p','','Choose a month to read its registration report.'));
+    const close=make('button','archive-close','×');close.type='button';close.setAttribute('aria-label','Close report archive');top.append(heading,close);
+    const toolbar=make('div','archive-toolbar');const yearLabel=make('label','archive-year-label','Year');const yearSelect=make('select','archive-year');yearSelect.setAttribute('aria-label','Report year');
+    const years=[...new Set(editions.map(e=>e.month.slice(0,4)))].sort().reverse();for(const y of years){const opt=make('option','',y);opt.value=y;yearSelect.append(opt);}yearLabel.append(yearSelect);
+    const count=make('span','archive-count');toolbar.append(yearLabel,count);
+    const grid=make('div','archive-grid');const foot=make('footer','archive-footer','Only available editions can be opened. New reports appear here after release.');
+    dialog.append(top,toolbar,grid,foot);document.body.append(dialog);
+    function render(year){
+      grid.replaceChildren();
+      const available=editions.filter(e=>e.month.startsWith(year+'-')).length;
+      count.textContent=available+' of 12 editions available';
+      for(let i=1;i<=12;i++){
+        const key=year+'-'+String(i).padStart(2,'0');const entry=editions.find(e=>e.month===key);
+        const card=make(entry?'a':'div','archive-month'+(entry?' is-available':' is-unavailable')+(key===current.month?' is-current':''));
+        card.append(make('span','archive-month-name',monthName.format(date(key))));
+        if(entry){
+          card.href=entry.path;
+          if(key===current.month)card.setAttribute('aria-current','page');
+          const status=entry.status==='draft'?'Preview':key===d.latest?'Latest edition':'Published';
+          card.append(make('span','archive-month-status',status),make('span','archive-month-action',key===current.month?'Currently reading':'Read report →'));
+          card.addEventListener('click',e=>{if(key===current.month){e.preventDefault();dialog.close();}});
+        }else{card.append(make('span','archive-month-status','Not available'));}
+        grid.append(card);
+      }
+    }
+    yearSelect.addEventListener('change',()=>render(yearSelect.value));
+    trigger.addEventListener('click',()=>{yearSelect.value=current.month.slice(0,4);render(yearSelect.value);dialog.showModal();close.focus();});
+    close.addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
+    dialog.addEventListener('close',()=>trigger.focus());
+  }catch{/* The article remains usable if the archive index is unavailable. */}
+})();

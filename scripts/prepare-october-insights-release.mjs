@@ -1,0 +1,13 @@
+import fs from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {INSIGHTS_TEMPLATE,privateDraftPath} from "../lib/insights-draft-paths.mjs";
+import {renderInsights} from "../lib/render-insights-edition.mjs";
+import {reviewGate} from "../lib/insights-monthly-runner.mjs";
+const [input,out,flag,...rest]=process.argv.slice(2);
+if(!input||!out||flag!=="--owner-approved-october-2026"||rest.length)throw Error("Usage: node scripts/prepare-october-insights-release.mjs REVIEWED_EDITION.json PRIVATE_OUTPUT.html --owner-approved-october-2026");
+const raw=await fs.readFile(input);
+if(createHash("sha256").update(raw).digest("hex")!=="4afbd2cbd8a4c4e15cf3d5b6f72463bc37516b1e33dcd478d53c163df950e772")throw Error("Input is not the reviewed October edition.");
+const e=JSON.parse(raw);
+if(e.month!=="2026-10"||e.brief.total!==3215887||e.brief.ev!==359187||reviewGate(e).status!=="ready-for-review")throw Error("Release evidence incomplete.");
+await fs.writeFile(await privateDraftPath(out),renderInsights(await fs.readFile(INSIGHTS_TEMPLATE,"utf8"),e,{release:true}),{mode:0o600,flag:"wx"});
+console.log("Reviewed October release candidate created; no publication or deploy performed.");
