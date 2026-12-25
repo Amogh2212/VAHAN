@@ -32,6 +32,8 @@ for(const e of fixtures){
  assert(Object.values((await writeNarrative(e,{env:{INSIGHTS_NARRATIVE_STYLE:'blog'}})).narrative).every(n=>n.source==='rules'));
 }
 const nov=fixtures[0],oct=fixtures[1];
+const optionReplay=await writeBlogNarrative(nov,{env:{GROQ_API_KEY:'test'},fetchImpl:async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({choices:Object.fromEntries(BLOG_SECTIONS.map(s=>[s,'option-2']))})}}]})})});
+assert(Object.values(optionReplay.narrative).every(n=>n.source==='groq-blog'));
 assert.match(expandBlog(blogChoices(nov.facts,'electric'),blogChoices(nov.facts,'electric').options[0]),/contrasts with the overall market, which rose by 30.78%/);
 assert.match(expandBlog(blogChoices(nov.facts,'drivers'),blogChoices(nov.facts,'drivers').options[0]),/80.79% of the current market but accounted for 94.01%/);
 assert.match(expandBlog(blogChoices(nov.facts,'outlook'),blogChoices(nov.facts,'outlook').options[0]),/37.14% below/);
@@ -48,7 +50,7 @@ console.log('Cross-section checks: matched periods, EV contrast, growth share vs
 console.log('Blog tests: November + October, signed changes, all 8 sections, unsupported facts, changed numeric/period slots, retry, fallback passed.');
 if(process.argv.includes('--live')){
  assert(process.env.GROQ_API_KEY,'Groq key unavailable');
- const edition=fixtures[0];const written=await writeNarrative(edition,{env:{...process.env,INSIGHTS_NARRATIVE_STYLE:'blog'}});
+ const edition=fixtures[0];const written=await writeBlogNarrative(edition,{env:process.env,onAttempt:a=>console.log('Groq attempt '+JSON.stringify(a))});
  const accepted=Object.entries(written.narrative).filter(([s,n])=>validateBlogNarrative(edition.facts,s,n));
  const paragraphs=Object.fromEntries(accepted.map(([s,n])=>[s,n.paragraph]));
  console.log('NOVEMBER_BLOG_REPLAY '+JSON.stringify({accepted:accepted.length,eligible:8,paragraphs}));
