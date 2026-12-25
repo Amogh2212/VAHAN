@@ -1,0 +1,41 @@
+name: Insights controlled blog writing pilot
+on:
+  push:
+    branches: [codex/insights-natural-blog-pilot]
+    paths:
+      - '.github/workflows/insights-blog-pilot.yml'
+      - 'lib/insights-blog-writer.mjs'
+      - 'scripts/insights-blog-writer-check.mjs'
+      - 'lib/insights-private-delivery.mjs'
+      - 'scripts/insights-private-delivery-check.mjs'
+      - 'package.json'
+      - 'public/insights.html'
+      - 'public/insights-2026-10.html'
+      - 'scripts/insights-release-safety-check.mjs'
+permissions:
+  contents: read
+jobs:
+  blog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Full repository regression and browser checks
+        env:
+          DATABASE_URL: ''
+          GROQ_API_KEY: ''
+          GEMINI_API_KEY: ''
+          TELEGRAM_BOT_TOKEN: ''
+          TELEGRAM_ENABLE_POLLING: '0'
+        run: npm test
+      - name: Validate protected writing and live Groq using published October and November facts only
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: node scripts/insights-blog-writer-check.mjs --live

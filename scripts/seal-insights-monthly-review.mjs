@@ -1,0 +1,11 @@
+import fs from 'node:fs/promises';
+import {reviewGate} from '../lib/insights-monthly-runner.mjs';
+import {seal,envelopeLines,loadBundle,validateBundle} from '../lib/insights-private-delivery.mjs';
+const [dir,requested]=process.argv.slice(2);const path=(await import('node:path')).default;const month=JSON.parse(await fs.readFile(path.join(dir,'receipt.json'),'utf8')).month;if(requested&&month!==requested)throw Error('Requested month does not match receipt');
+const pub=await fs.readFile(new URL('../config/insights-monthly-review-public.pem',import.meta.url));
+const p=await loadBundle(dir,month),edition=validateBundle(p,month);
+const gate=reviewGate(edition);
+if(gate.status!==p.receipt.status||gate.modelSections!==p.receipt.modelSections||JSON.stringify(gate.reasons)!==JSON.stringify(p.receipt.reasons))throw Error('Review gate mismatch');
+const meta={kind:'monthly-draft',month,runId:process.env.GITHUB_RUN_ID,commit:process.env.GITHUB_SHA};
+for(const l of envelopeLines(seal(p,pub,meta)))console.log(l);
+console.log('Private draft sealed for owner review. Nothing published.');

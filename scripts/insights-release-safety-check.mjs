@@ -8,15 +8,15 @@ import {privateDraftPath,INSIGHTS_TEMPLATE} from "../lib/insights-draft-paths.mj
 const publicRoot=path.resolve("public"),template=await fs.readFile(INSIGHTS_TEMPLATE,"utf8");
 const page=await fs.readFile(path.join(publicRoot,"insights.html"),"utf8");
 // Approved public article is immutable until a new reviewed release.
-assert.equal(createHash("sha256").update(page).digest("hex"),"4a388f9c681570a09e96e5e3fc2b883034d017925c09a9c033262f5fe664b427");
+assert.equal(createHash("sha256").update(page).digest("hex"),"4fcfa0ca8b52370dd261d6798cd36a7e6b985057d00553ac813c4228883c5607");
 const october=await fs.readFile(path.join(publicRoot,"insights-2026-10.html"),"utf8");
-assert.equal(createHash("sha256").update(october).digest("hex"),"8186d3b3750cf96c14cf6225a7ca66221120ba941c43795b3c4334147582cf17");
-assert.match(october,/Oct 2026 · Verified edition/);assert.match(october,/32,15,887/);assert.match(october,/3,59,187/);
+assert.equal(createHash("sha256").update(october).digest("hex"),"57f644adc30a631bb250c483c681bf314ca1f2e7333b78a6565abf018306c680");
+assert.match(october,/Oct 2026 · Verified edition/);assert.match(october,/32,15,887/);assert.match(october,/3,59,187/);assert.match(october,/13\.92% above the actual October 2026 registration total/);
 assert.doesNotMatch(october,/FADA|SIMULATED DATA|Draft only|VAHAN data draft|not been published yet/);
 const manifest=JSON.parse(await fs.readFile(path.join(publicRoot,"insights-editions.json"),"utf8"));
 assert.deepEqual(manifest,{version:1,latest:"2026-11",editions:[{month:"2026-10",path:"/insights-2026-10.html",status:"published"},{month:"2026-11",path:"/insights.html",status:"published"}]});
 assert.match(page,/Nov 2026 · Verified edition/);
-assert.match(page,/42,05,593/);assert.match(page,/3,48,129/);
+assert.match(page,/42,05,593/);assert.match(page,/3,48,129/);assert.match(page,/80\.79% of the current market but accounted for 94\.01%/);assert.match(page,/37\.14% below the actual November 2026 registration total/);
 assert.match(page,/42,04,616/);assert.match(page,/selected candidate list, not a definitive nationwide ranking/);
 assert.doesNotMatch(page,/FADA|41\.72L|Synthetic maker|SIMULATED DATA|Draft only|VAHAN data draft|not been published yet/);
 assert.match(await fs.readFile(path.join(publicRoot,"system.js"),"utf8"),/SHOW_INSIGHTS_NAV = true/);
