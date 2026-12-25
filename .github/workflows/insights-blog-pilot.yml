@@ -6,6 +6,9 @@ on:
       - '.github/workflows/insights-blog-pilot.yml'
       - 'lib/insights-blog-writer.mjs'
       - 'scripts/insights-blog-writer-check.mjs'
+      - 'lib/insights-private-delivery.mjs'
+      - 'scripts/insights-private-delivery-check.mjs'
+      - 'package.json'
 permissions:
   contents: read
 jobs:

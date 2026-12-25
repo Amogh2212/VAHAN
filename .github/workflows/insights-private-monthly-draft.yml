@@ -1,0 +1,73 @@
+name: Private monthly Insights draft
+on:
+  push:
+    branches: [codex/insights-natural-blog-pilot]
+    paths:
+      - '.github/workflows/insights-private-monthly-draft.yml'
+      - 'lib/insights-private-delivery.mjs'
+      - 'scripts/insights-private-delivery-check.mjs'
+      - 'scripts/seal-insights-monthly-review.mjs'
+      - 'config/insights-monthly-review-public.pem'
+  schedule:
+    - cron: '30 6 3 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Closed month YYYY-MM; blank means latest closed IST month'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: insights-private-monthly-draft
+  cancel-in-progress: false
+jobs:
+  rehearsal:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/insights-natural-blog-pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/insights-private-delivery-check.mjs --rehearsal
+  monthly:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Collect and render privately
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          INSIGHTS_NARRATIVE_STYLE: blog
+          EDITION_MONTH: ${{ inputs.month }}
+        run: |
+          args=()
+          if [ -n "$EDITION_MONTH" ]; then args+=(--month "$EDITION_MONTH"); fi
+          # Report, raw observations and Groq response must never be printed in public logs.
+          set +e
+          node scripts/run-monthly-insights-draft.mjs "$RUNNER_TEMP/insights-review" "${args[@]}" > "$RUNNER_TEMP/insights-private.log" 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
+            echo "Private collection did not complete; no report produced."
+            exit 1
+          fi
+          echo "Private collection completed; sealing review bundle."
+      - name: Encrypt report and receipt for owner-only review
+        env:
+          EDITION_MONTH: ${{ inputs.month }}
+        run: |
+          node scripts/seal-insights-monthly-review.mjs "$RUNNER_TEMP/insights-review" "${EDITION_MONTH:-}"
+        # Only authenticated ciphertext is emitted. No raw draft, scrape evidence,
+        # model text or secret is uploaded or committed.
