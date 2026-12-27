@@ -28,7 +28,7 @@ try{
  const page=await context.newPage();page.on("pageerror",e=>errors.push(e.message));
  await page.goto(base+"/");assert.equal(await page.getByRole("link",{name:"Insights",exact:true}).count(),1);await page.getByRole("link",{name:"Insights",exact:true}).click();
  assert.equal(new URL(page.url()).pathname,"/insights.html");
- const article=await page.locator("main").innerText();assert.match(article,/Nov 2026 · Verified edition/);assert.match(article,/42,05,593/);assert.match(article,/3,48,129/);assert.match(article,/42,04,616/);assert.match(article,/26.44L/);assert.doesNotMatch(article,/SIMULATED DATA|Draft only|VAHAN data draft|not been published yet/);
+ const article=await page.locator("main").innerText();assert.match(article,/Nov 2026 · Verified edition/);assert.match(article,/42,06,820/);assert.match(article,/3,48,289/);assert.match(article,/separate saved snapshot of 42,06,820/);assert.match(article,/26.44L/);assert.doesNotMatch(article,/SIMULATED DATA|Draft only|VAHAN data draft|not been published yet/);
  assert.equal(await page.locator(".plot-group button.bar").count(),6);
  await page.locator(".plot-group button.bar").last().click();assert.equal(await page.locator(".hero-chart").getAttribute("data-active-series"),"two");await page.keyboard.press("Escape");
  await page.locator("#segments [data-category-view=pie]").click();assert.equal(await page.locator("#segments .pie-legend strong").count(),5);
@@ -40,7 +40,7 @@ try{
  await page.locator("#makers [data-category-view=pie]").click();assert.equal(await page.locator("#combined-maker-legend button").count(),7);
  await page.locator("#makers [data-maker-year='2025']").click();await page.locator("#combined-maker-legend button").first().click();assert(await page.locator("#maker-mix-dialog").isVisible());assert(await page.locator("#maker-mix-list .fuel-row").count()>0);await page.keyboard.press("Escape");
  assert.equal(await page.locator("#sources details").evaluate(el=>el.open),false);
- await page.locator("#sources summary").click();assert.match(await page.locator("#sources").innerText(),/2026-12-24T09:20:43.461Z/);assert.match(await page.locator("#sources").innerText(),/2026-12-24T11:22:51.854Z/);
+ await page.locator("#sources summary").click();assert.match(await page.locator("#sources").innerText(),/2026-12-27T09:30:21.812Z/);assert.match(await page.locator("#sources").innerText(),/2026-12-27T09:30:25.718Z/);
  await page.setViewportSize({width:390,height:844});await page.reload();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await page.setViewportSize({width:1440,height:1000});
 
@@ -61,3 +61,4 @@ try{
  assert.deepEqual(errors,[]);assert.deepEqual(network,[]);
  console.log("Final browser checks passed: verified public article and navigation, private fixture, all chart interactions, maker year/detail, mobile, no external requests or page errors.");
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));await fs.rm(temp,{recursive:true,force:true});}
+
