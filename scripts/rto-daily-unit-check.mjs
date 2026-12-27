@@ -264,7 +264,11 @@ assert.match(dailyRunnerSource, /RTO_DAILY_PROGRESS_LOG_INTERVAL_MS[\s\S]+30_000
 assert.match(dailyRunnerSource, /args\.neon[\s\S]+assertNeonDatabaseUrl/, "Neon mode should validate the configured database before scraping");
 assert.match(dailyRunnerSource, /storage: args\.neon \? \"neon\"/, "Neon runs should identify their persistence target in output");
 assert.match(dailyRunnerSource, /--require-complete/, "the RTO worker should expose strict hosted-load-test completion gating");
-assert.match(dailyRunnerSource, /fetchPublicRtoRegistrationSegment/, "the fixed RTO worker should use the Public Dashboard monthly-registration endpoint");
+const registrationRecoverySource = fs.readFileSync(new URL("../lib/rto-registration-recovery.mjs", import.meta.url), "utf8");
+assert.match(dailyRunnerSource, /import \{ fetchRegistrationCategory \} from "\.\.\/lib\/rto-registration-recovery\.mjs"/, "the fixed RTO worker must import the registration collector");
+assert.match(dailyRunnerSource, /await fetchRegistrationCategory\(/, "the fixed RTO worker must use the registration collector");
+assert.match(registrationRecoverySource, /fetchSegment=fetchPublicRtoRegistrationSegment/, "the registration collector must default to the Public Dashboard monthly-registration endpoint");
+assert.doesNotMatch(registrationRecoverySource, /fetchPublicRtoStockSegment|createVahanMakerSession/, "the registration collector must not use stock or legacy maker data");
 assert.doesNotMatch(dailyRunnerSource, /fetchPublicRtoStockSegment/, "the Daily worker must not collect As-On-Date active stock");
 assert.doesNotMatch(dailyRunnerSource, /createVahanMakerSession/, "the fixed RTO worker should not depend on the retired legacy dashboard session");
 assert.match(hostedLoadTestWorkflow, /workflow_dispatch:/, "the hosted load test must be manually triggered");
