@@ -5,9 +5,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { closePool } from "../lib/db.mjs";
 import {
-  RTO_DAILY_CATEGORY_FILTERS,
   RTO_DAILY_CATEGORIES,
-  RTO_DAILY_FUEL_FILTERS,
   RTO_DAILY_FUEL_GROUPS,
   buildRankedRegistrationSnapshotRows,
   claimRtoDailyJob,
@@ -30,7 +28,7 @@ import {
   upsertRtoDailyConfigs,
   validateRtoDailyReport,
 } from "../lib/rto-daily-snapshots.mjs";
-import { fetchPublicRtoRegistrationSegment } from "../lib/public-dashboard-client.mjs";
+import { fetchRegistrationCategory } from "../lib/rto-registration-recovery.mjs";
 import { acquireVahanScrapeLock } from "../lib/vahan-scrape-lock.mjs";
 import { createTerminalProgress } from "../lib/terminal-progress.mjs";
 import {
@@ -246,23 +244,16 @@ async function scrapeJob({ job, workerId, rateLimit }) {
   // A retry must have a distinct ledger identity. Reusing only the job attempt
   // number collides when a stopped run is resumed after partial persistence.
   const attemptId = `${job.id}:${job.attempts ?? 1}:${Date.now()}`;
-  for (const fuelGroup of RTO_DAILY_FUEL_GROUPS) {
-    for (const vehicleCategory of RTO_DAILY_CATEGORIES) {
-      await heartbeatRtoDailyJob({ jobId: job.id, workerId });
-      const categoryFilters = RTO_DAILY_CATEGORY_FILTERS[vehicleCategory];
-      let segment;
-      try {
-        segment = await fetchPublicRtoRegistrationSegment({
-          state: job.state,
-          rto: job.rto,
-          targetMonth: job.targetMonth,
-          fuels: RTO_DAILY_FUEL_FILTERS[fuelGroup],
-          vehicleCategories: categoryFilters.vehicleCategories,
-          vehicleClasses: categoryFilters.vehicleClasses,
-          beforeRequest: rateLimit,
-        });
-      } catch (error) {
-        unavailableSegments.push({ fuelGroup, vehicleCategory, error: error.message });
+  for (const vehicleCategory of RTO_DAILY_CATEGORIES) {
+    await heartbeatRtoDailyJob({ jobId: job.id, workerId });
+    const collected = await fetchRegistrationCategory({
+      state: job.state, rto: job.rto, targetMonth: job.targetMonth,
+      vehicleCategory, beforeRequest: rateLimit,
+    });
+    for (const fuelGroup of RTO_DAILY_FUEL_GROUPS) {
+      const segment = collected[fuelGroup]?.segment;
+      if (!segment) {
+        unavailableSegments.push({ fuelGroup, vehicleCategory, error: collected[fuelGroup]?.error ?? "No accepted registration evidence." });
         continue;
       }
       const report = {
