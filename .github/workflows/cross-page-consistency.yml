@@ -1,0 +1,39 @@
+name: VAHAN read-only cross-page consistency
+on:
+  workflow_dispatch:
+  schedule:
+    # After the daily Map evidence refresh and archive revision check.
+    - cron: '30 14 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: vahan-cross-page-consistency-readonly
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check monitor contracts
+        run: node scripts/cross-page-consistency-check.mjs
+      - name: Compare deployed saved evidence
+        run: |
+          mkdir -p artifacts
+          set +e
+          node scripts/check-cross-page-consistency.mjs > artifacts/cross-page-consistency.json 2>&1
+          result=$?
+          cat artifacts/cross-page-consistency.json
+          exit "$result"
+      - name: Save read-only result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-page-consistency
+          path: artifacts/cross-page-consistency.json
+          if-no-files-found: warn
+          retention-days: 14
