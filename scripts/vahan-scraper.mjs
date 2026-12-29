@@ -1879,6 +1879,7 @@ async function scrape(args) {
       const label = `${reportItem.year} ${reportItem.state} ${reportItem.rto || "All RTOs"}`;
       try {
         console.log(`[${index + 1}/${reportItems.length}] ${label}`);
+        const capturedAt = new Date().toISOString();
         const scrapeResult = args.dimension === "fuel"
           ? await scrapeDirectReportWithRetries(args.outputDir, reportItem)
           : await scrapeReportWithRetries(context, page, args.outputDir, reportItem);
@@ -1906,13 +1907,20 @@ async function scrape(args) {
               norms_filter: reportItem.norms_filter,
               vehicle_class_filter: reportItem.vehicle_class_filter,
               vehicle_count: reportRow.explicitZero ? 0 : vehicleCount,
-              scraped_at: new Date().toISOString(),
+              scraped_at: capturedAt,
               source_url: SOURCE_URL,
             };
             newRows.push(args.dimension === "maker"
               ? { ...common, maker: reportRow.label }
               : { ...common, fuel_segment: fuelSegment(reportRow.label), fuel_type: reportRow.label });
           }
+        }
+        if (args.persist) {
+          const upsertResult = args.dimension === "maker"
+            ? await replaceMakerRegistrationRows(newRows)
+            : await replaceRegistrationRows(newRows);
+          neonSkipped = neonSkipped || upsertResult.skipped;
+          neonUpserted += upsertResult.count;
         }
         scrapedRows.push(...newRows);
         const replacementKeys = new Set(newRows.map((row) => keyForItem(row)));
@@ -1923,14 +1931,7 @@ async function scrape(args) {
         }
         rows.push(...newRows);
         succeeded += newRows.length;
-        if (args.persist) {
-          const upsertResult = args.dimension === "maker"
-            ? await replaceMakerRegistrationRows(newRows)
-            : await replaceRegistrationRows(newRows);
-          neonSkipped = neonSkipped || upsertResult.skipped;
-          neonUpserted += upsertResult.count;
-          await writeFileWithRetry(outputFile, toCsv(rows, args.dimension));
-        }
+        if (args.persist) await writeFileWithRetry(outputFile, toCsv(rows, args.dimension));
       } catch (error) {
         failed += reportItem.items.length;
         for (const item of reportItem.items) {
