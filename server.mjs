@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
+import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
 import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
 import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
@@ -5179,6 +5180,7 @@ function mapSummaryPayload(rows, filters, liveRefresh = null) {
       totalStates: states.length,
       rowCount: resultRows.length,
       latestMonth: freshness(rows).latestMonth,
+      observationWindow: filters.metric === "ev_share" ? mapObservationWindow(states) : null,
     },
     liveRefresh,
   };
@@ -5468,6 +5470,8 @@ function summarizeMapStateRows(rows, filters = {}) {
       evTotal: audit.evTotal,
       evShare: audit.evShare,
       status: audit.status,
+      evidenceFrom: audit.status === "complete" ? evidenceWindow(audit.months.flatMap(m => [m.totalCapturedAt, ...m.evCapturedAt])).from : null,
+      evidenceThrough: audit.status === "complete" ? evidenceWindow(audit.months.flatMap(m => [m.totalCapturedAt, ...m.evCapturedAt])).to : null,
       missingMonths: audit.missingMonths,
       rowCount: normalizedRows.filter((row) => row.state === audit.state && row.rto === ALL_RTO).length,
       rtoCount: new Set(normalizedRows.filter((row) => row.state === audit.state && row.rto !== ALL_RTO).map((row) => row.rto)).size,
@@ -5635,7 +5639,7 @@ export function dashboardPayload({
     comparisonEvidence: dashboardComparisonEvidence(filters, resultRows),
     fuelBreakdown: registrationFuelBreakdown(resultRows, fuelDistribution),
     rows: resultRows,
-    freshness: freshnessInfo ?? freshness(rows),
+    freshness: { ...(freshnessInfo ?? freshness(resultRows)), lastFetchedAt: freshnessInfo && Object.hasOwn(freshnessInfo, "lastFetchedAt") ? freshnessInfo.lastFetchedAt : evidenceWindow(resultRows.map(row => row.scraped_at)).from },
     scraper,
     liveRefresh,
     refreshContext,
@@ -8199,7 +8203,7 @@ const server = http.createServer(async (request, response) => {
         trend: summary.trend,
         fuelBreakdown: summary.fuelBreakdown,
         rows: resultRows,
-        freshness: useDatabase ? await freshnessFromDb() : freshness(rows),
+        freshness: { ...freshness(resultRows), lastFetchedAt: evidenceWindow(resultRows.map(row => row.scraped_at)).from },
       });
       return;
     }
