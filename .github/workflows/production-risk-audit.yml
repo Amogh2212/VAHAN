@@ -39,5 +39,8 @@ jobs:
       - name: Run full release and security gate
         run: npm test
 
+      - name: Verify guarded registration database and national rollout
+        run: npm run check:registration-freshness:db && npm run check:national-refresh-rollout
+
       - name: Verify query repair in Chromium
         run: npm run check:query-phase1:browser

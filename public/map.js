@@ -787,6 +787,13 @@ function renderMapData(data) {
   const range = latestMapFilters?.from === latestMapFilters?.to
     ? latestMapFilters?.from : [latestMapFilters?.from, latestMapFilters?.to].filter(Boolean).join(" to ");
   coverageText.textContent = `${fmt.format(availableStates)} / ${fmt.format(totalStates)} states & UTs covered${range ? ` · ${range}` : ""}`;
+  const observed = data.coverage.observationWindow;
+  if (observed?.completeStates) {
+    const label = value => new Intl.DateTimeFormat("en-IN", {day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit",timeZone:"Asia/Kolkata"}).format(new Date(value));
+    const times = observed.from && observed.to ? (observed.from === observed.to ? label(observed.from) : `${label(observed.from)} to ${label(observed.to)}`) + " IST" : "unavailable";
+    coverageText.textContent += ` · Saved observations: ${times}`;
+    if (observed.completeStates < observed.totalStates) coverageText.textContent += " · Partial coverage, not a national total";
+  }
   stateData = new Map(data.states.map((item) => [item.state, item]));
   renderMapHeading(data.filters);
   applyMapData(data.states);

@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
+import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
 import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
 import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
@@ -51,6 +52,7 @@ import { getDailyOemTracking, validateOemDailyRequest } from "./lib/rto-oem-trac
 import { getRtoTopMakers } from "./lib/rto-top-makers.mjs";
 import {
   REGISTRATION_HEADERS,
+  RegistrationFreshnessConflict,
   loadRegistrationRowsFromDb,
   queryAvailableMonthFuelTypes,
   queryAvailableMonths,
@@ -58,6 +60,7 @@ import {
   queryRegistrationRows,
   queryRtos,
   readRegistrationsCsv,
+  readSavedRegistrationContexts,
   replaceRegistrationRows,
   savedFuelContextCandidates,
   upsertRegistrationRows,
@@ -1528,25 +1531,33 @@ function mergeRtoCatalogs(primary, fallback) {
   };
 }
 
-async function persistScrapedRows(rows, { replaceContexts = false, rolling = false } = {}) {
-  if (!rows.length) return;
-
-  const csvRows = mergeRegistrationRows(await readRegistrationsCsv(DATA_FILE), rows, { replaceContexts: rolling });
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, toRegistrationsCsv(csvRows), "utf8");
-
+// Persist to the authoritative database before updating the local cache.
+ // If the freshness gate rejects rows, neither CSV nor the query result may
+ // pretend that those rows were saved. A database outage is not permission
+ // to replace the last verified CSV snapshot with an unverified observation.
+export async function persistScrapedRows(rows, { replaceContexts = false, rolling = false, cacheFile = DATA_FILE } = {}) {
+  if (!rows.length) return { skipped: true, count: 0 };
+  let cacheRows = rows;
   if (hasDatabaseUrl()) {
+    const persist = replaceContexts ? replaceRegistrationRows : upsertRegistrationRows;
+    await persist(rows);  // Conflict or DB failure propagates before any CSV write.
+    databaseUnavailable = false;
+    dataCache = null;
     try {
-      const persist = replaceContexts ? replaceRegistrationRows : upsertRegistrationRows;
-      await persist(rows);
-      databaseUnavailable = false;
+      cacheRows = await readSavedRegistrationContexts(rows);
+      const csvRows = mergeRegistrationRows(await readRegistrationsCsv(cacheFile), cacheRows, { replaceContexts: true });
+      await fs.mkdir(path.dirname(cacheFile), { recursive: true });
+      await fs.writeFile(cacheFile, toRegistrationsCsv(csvRows), "utf8");
     } catch (error) {
-      databaseUnavailable = true;
-      console.warn(`[persist] Saved scraped rows to CSV, but Neon upsert failed: ${safeErrorMessage(error)}`);
-      return { databaseSaved: false };
+      // Neon committed successfully; the local fallback is not authoritative.
+      console.warn(`[persist] Neon saved, but fallback cache could not refresh: ${safeErrorMessage(error)}`);
     }
+    return { databaseSaved: true, savedRows: cacheRows };
   }
-  return { databaseSaved: true };
+  const csvRows = mergeRegistrationRows(await readRegistrationsCsv(cacheFile), rows, { replaceContexts: rolling });
+  await fs.mkdir(path.dirname(cacheFile), { recursive: true });
+  await fs.writeFile(cacheFile, toRegistrationsCsv(csvRows), "utf8");
+  return { databaseSaved: true, savedRows: cacheRows };
 }
 
 async function canonicalRtoInput(input = {}) {
@@ -5179,6 +5190,7 @@ function mapSummaryPayload(rows, filters, liveRefresh = null) {
       totalStates: states.length,
       rowCount: resultRows.length,
       latestMonth: freshness(rows).latestMonth,
+      observationWindow: filters.metric === "ev_share" ? mapObservationWindow(states) : null,
     },
     liveRefresh,
   };
@@ -5362,7 +5374,7 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
           job.runs.push(run);
         }
         const isMakerRun = run.dimension === "maker";
-        if (run.rows?.length && !isMakerRun) {
+        if (run.rows?.length && !isMakerRun && !hasDatabaseUrl()) {
           job.liveRows = mergeRegistrationRows(job.liveRows, run.rows);
         }
         const save = {
@@ -5380,6 +5392,7 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
             .then((result) => {
               save.status = result.skipped ? "skipped" : "saved";
               save.rowsSaved = result.count ?? 0;
+              if (!isMakerRun && hasDatabaseUrl() && !result.skipped) job.liveRows = mergeRegistrationRows(job.liveRows,result.savedRows??run.rows);
             })
             .catch((error) => {
               save.status = "failed";
@@ -5414,9 +5427,12 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
         }
       }
       await Promise.allSettled(job.saveTasks);
-      const combinedRows = mergeRegistrationRows(baseRows, freshRows);
-      job.status = runs.some((run) => !run.success) ? "failed" : "complete";
-      job.error = job.status === "failed" ? runs.find((run) => !run.success)?.error ?? "One or more VAHAN scrape runs failed." : null;
+      const failedSaves = job.saveStatuses.filter(save=>save.status==="failed");
+      const combinedRows = hasDatabaseUrl() && failedSaves.length
+        ? await loadRegistrationRowsFromDb()
+        : mergeRegistrationRows(baseRows,job.liveRows);
+      job.status = runs.some((run) => !run.success) || failedSaves.length ? "failed" : "complete";
+      job.error = job.status === "failed" ? failedSaves[0]?.error ?? runs.find((run) => !run.success)?.error ?? "One or more VAHAN scrape runs failed." : null;
       if (job.status === "failed" && !job.repair) {
         const failedRuns = runs.filter((run) => !run.success);
         notifyTelegramAlert([
@@ -5468,6 +5484,8 @@ function summarizeMapStateRows(rows, filters = {}) {
       evTotal: audit.evTotal,
       evShare: audit.evShare,
       status: audit.status,
+      evidenceFrom: audit.status === "complete" ? evidenceWindow(audit.months.flatMap(m => [m.totalCapturedAt, ...m.evCapturedAt])).from : null,
+      evidenceThrough: audit.status === "complete" ? evidenceWindow(audit.months.flatMap(m => [m.totalCapturedAt, ...m.evCapturedAt])).to : null,
       missingMonths: audit.missingMonths,
       rowCount: normalizedRows.filter((row) => row.state === audit.state && row.rto === ALL_RTO).length,
       rtoCount: new Set(normalizedRows.filter((row) => row.state === audit.state && row.rto !== ALL_RTO).map((row) => row.rto)).size,
@@ -5635,7 +5653,7 @@ export function dashboardPayload({
     comparisonEvidence: dashboardComparisonEvidence(filters, resultRows),
     fuelBreakdown: registrationFuelBreakdown(resultRows, fuelDistribution),
     rows: resultRows,
-    freshness: freshnessInfo ?? freshness(rows),
+    freshness: { ...(freshnessInfo ?? freshness(resultRows)), lastFetchedAt: freshnessInfo && Object.hasOwn(freshnessInfo, "lastFetchedAt") ? freshnessInfo.lastFetchedAt : evidenceWindow(resultRows.map(row => row.scraped_at)).from },
     scraper,
     liveRefresh,
     refreshContext,
@@ -5764,7 +5782,7 @@ function startLiveRefreshJob({
     try {
       const runs = await withPublicDashboardRefreshSlot(() => scrape(filters, refreshGroups));
       job.scraperRuns = runs;
-      const freshRows = rolling
+      let freshRows = rolling
         ? validatedRollingRefreshRows(filters, refreshGroups, runs)
         : runs.flatMap((run) => run.rows ?? []);
       job.freshRows = freshRows;
@@ -5790,6 +5808,11 @@ function startLiveRefreshJob({
       if (freshRows.length > 0) {
         const persistence = await save(freshRows, { replaceContexts: true, rolling });
         job.persistenceStatus = persistence.skipped ? "skipped" : persistence.databaseSaved === false ? "partial" : "saved";
+        if (Array.isArray(persistence.savedRows)) {
+          freshRows = persistence.savedRows;
+          job.freshRows = freshRows;
+          if (rolling) combinedCoverage = mergeRegistrationRows(combinedCoverage,freshRows,{replaceContexts:true});
+        }
         if (hasDatabaseUrl()) {
           dataCache = null;
         } else {
@@ -5837,6 +5860,18 @@ function startLiveRefreshJob({
     } catch (error) {
       job.status = "failed";
       job.error = error.message;
+      let savedRows = baseRows, savedCoverage = baseCoverageRows;
+      if (error instanceof RegistrationFreshnessConflict && hasDatabaseUrl()) {
+        job.persistenceStatus = "skipped";
+        try {
+          const variants = answerFilterVariants({ ...filters, state: filters.state ?? INDIA_TOTAL });
+          savedCoverage = mergeRegistrationRows([], (await Promise.all(variants.map(variant =>
+            queryRegistrationRows(variant, { includeFuel: !rolling })))).flat());
+          savedRows = preferAnswerFuelContextRows(filterRows(savedCoverage,filters),filters);
+        } catch (readError) {
+          console.warn(`[refresh] Could not reload saved rows: ${safeErrorMessage(readError)}`);
+        }
+      }
       void Promise.all(job.auditIds.map((entryId) => updateQueryRefreshAudit(entryId, {
         outcome: "failed",
         refreshJobId: job.id,
@@ -5849,14 +5884,14 @@ function startLiveRefreshJob({
       ].join("\n"));
       job.payload = dashboardPayload({
         filters,
-        rows: baseRows,
+        rows: savedRows,
         scraperRuns: job.scraperRuns,
-        missingMonths: rolling ? baseMissingMonths : findMissingAnswerMonths(filters, baseRows),
+        missingMonths: rolling ? rollingQueryPlan(filters,savedCoverage).missingMonths : findMissingAnswerMonths(filters, savedRows),
         llmFilters,
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
-        freshnessInfo: rolling ? queryResultFreshness(filters, baseRows, baseCoverageRows) : freshness(baseRows),
-        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, baseRows),
+        freshnessInfo: rolling ? queryResultFreshness(filters, savedRows, savedCoverage) : freshness(savedRows),
+        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, savedRows),
       });
       console.error(`[refresh:${id}] ${safeErrorMessage(error)}`);
     }
@@ -6743,7 +6778,8 @@ async function fetchMissingTelegramSummaryRows(filters, rows, onFetchStart = nul
   const runs = await runScraperForMapFiltersWithProgress(filters, refreshGroups, progress, (run) => {
     if (run.rows?.length) saveTasks.push(queueScrapedRowsPersistence(run.rows));
   });
-  await Promise.allSettled(saveTasks);
+  const saves = await Promise.allSettled(saveTasks);
+  const failedSaves = saves.filter(result => result.status === "rejected");
 
   const freshRows = runs.flatMap((run) => run.rows ?? []);
   if (freshRows.length) {
@@ -6754,12 +6790,14 @@ async function fetchMissingTelegramSummaryRows(filters, rows, onFetchStart = nul
     }
   }
 
+  const acceptedRows = hasDatabaseUrl() ? saves.flatMap(result => result.status === "fulfilled" ? result.value.savedRows ?? [] : []) : freshRows;
+  const currentRows = hasDatabaseUrl() && failedSaves.length ? await loadRegistrationRowsFromDb() : mergeRegistrationRows(rows, acceptedRows);
   return {
-    rows: mergeRegistrationRows(rows, freshRows),
+    rows: currentRows,
     refreshGroups,
     runs,
-    fetchedRows: freshRows.length,
-    failedRuns: runs.filter((run) => !run.success),
+    fetchedRows: acceptedRows.length,
+    failedRuns: [...runs.filter((run) => !run.success), ...failedSaves.map(result => ({success:false,error:result.reason?.message??"Save failed"}))],
   };
 }
 
@@ -7334,7 +7372,7 @@ async function monthlySalesBackfillTrendFromCsv(monthKeys = [], locationScope = 
       dataCache = null;
       databaseUnavailable = false;
     } catch (error) {
-      databaseUnavailable = true;
+      if (!(error instanceof RegistrationFreshnessConflict)) databaseUnavailable = true;
       console.warn(`[monthly-report] Cached trend backfill could not upsert to Neon: ${safeErrorMessage(error)}`);
     }
   } else {
@@ -8199,7 +8237,7 @@ const server = http.createServer(async (request, response) => {
         trend: summary.trend,
         fuelBreakdown: summary.fuelBreakdown,
         rows: resultRows,
-        freshness: useDatabase ? await freshnessFromDb() : freshness(rows),
+        freshness: { ...freshness(resultRows), lastFetchedAt: evidenceWindow(resultRows.map(row => row.scraped_at)).from },
       });
       return;
     }
