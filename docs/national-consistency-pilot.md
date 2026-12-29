@@ -53,3 +53,30 @@ proves the page state. A large historical import holds the transaction lock
 until it finishes; schedule bulk imports separately from frequent queries.
 The production data refresh and approved Insights revision remain separate
 release decisions. This branch does not include any production data mutation.
+
+## Controlled rollout (approval required)
+
+The new manual workflow is deliberately limited to October and November 2026,
+and cannot run a production write from a branch. A normal dry-run command is
+`node scripts/refresh-national-consistency.mjs --dry-run`. It obtains a fresh
+complete official receipt and checks every one of the 72 state-month pairs
+against the saved public Map endpoint; no database credentials are used by
+that dry run. A prior receipt is not a production write permit.
+
+After the owner explicitly approves the release, merge only after CI passes.
+Wait for the deployed /health build commit to match main and verify old
+registration writers have drained (including any active Map collection).
+Dispatch the main-only "Guarded national consistency refresh" manually with
+the exact confirmation phrase in its input. The workflow collects fresh
+evidence, checks /health before and after, verifies Map's exact filters and
+every state, then checks the corresponding 216 state rows again inside the
+shared registration writer lock. Expired receipts or mismatched/newer contexts
+hold the entire six-row batch. After commit, it verifies public saved
+Dashboard/Compare registration responses and Map again, including timestamp.
+No state row, daily cohort, manufacturer data, or Insights edition is changed.
+A post-commit verification failure is reported separately; never automatically
+roll back over possibly newer source data.
+
+Run `npm run check:national-refresh-rollout` for the disposable database gate.
+The published Insights pair still needs separately approved publication, and
+should be revalidated against the same reconciled figures before release.
