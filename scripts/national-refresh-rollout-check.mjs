@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -33,11 +34,14 @@ const nationalPayloads=Object.fromEntries(plan.months.map(m=>[m.period,Object.fr
 await check("saved readback requires exact totals, EV rows and timestamps",()=>{verifySavedNational(plan,nationalPayloads);const p=structuredClone(nationalPayloads);p["2026-10"].ev.rows[0].scraped_at="2026-01-01Z";assert.throws(()=>verifySavedNational(plan,p),/freshness/);});
 const dir=await fs.mkdtemp(path.join(os.tmpdir(),"vahan-rollout-"));
 const probe=net.createServer();await new Promise(resolve=>probe.listen(0,"127.0.0.1",resolve));const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
-const pg=new EmbeddedPostgres({databaseDir:dir,user:"testuser",password:"test-only",port,persistent:false,postgresFlags:["-h","127.0.0.1","-k",""],initdbFlags:["--locale=C"],onLog:()=>{}});
+const password=randomBytes(24).toString("hex");
+const pg=new EmbeddedPostgres({databaseDir:dir,user:"testuser",password,port,persistent:false,postgresFlags:["-h","127.0.0.1","-k",""],initdbFlags:["--locale=C"],onLog:()=>{}});
 let failure;
 try{
  await pg.initialise();await pg.start();await pg.createDatabase("rollout_test");
- process.env.DATABASE_URL=`postgresql://testuser:test-only@127.0.0.1:${port}/rollout_test?sslmode=disable`;process.env.PGSSL="false";
+ const localUrl = new URL(`postgresql://127.0.0.1:${port}/rollout_test?sslmode=disable`);
+  localUrl.username="testuser";localUrl.password=password;
+  process.env.DATABASE_URL=localUrl.toString();process.env.PGSSL="false";
  const schema=await fs.readFile(new URL("../db/schema.sql",import.meta.url),"utf8");await query(schema.slice(0,schema.indexOf("create table if not exists",1)));
  const old=plan.rows.map(r=>({...r,vehicle_count:1,scraped_at:"2026-12-28T00:00:00Z"}));
  const stateRows=plan.months.flatMap(m=>m.states.flatMap(s=>{

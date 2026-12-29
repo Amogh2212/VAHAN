@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -15,12 +16,15 @@ const verified=reconcileNationalEvidence(evidence);
 assert.ok(verified.eligible,verified.issues.join("; "));
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),"vahan-consistency-"));
 const port=57426;
-const pg=new EmbeddedPostgres({databaseDir:directory,user:"testuser",password:"test-only",port,persistent:false,postgresFlags:["-h","127.0.0.1","-k",""],initdbFlags:["--locale=C"],onLog:()=>{}});
+const password=randomBytes(24).toString("hex");
+const pg=new EmbeddedPostgres({databaseDir:directory,user:"testuser",password,port,persistent:false,postgresFlags:["-h","127.0.0.1","-k",""],initdbFlags:["--locale=C"],onLog:()=>{}});
 try {
   await pg.initialise();
   await pg.start();
   await pg.createDatabase("consistency_test");
-  process.env.DATABASE_URL=`postgresql://testuser:test-only@127.0.0.1:${port}/consistency_test?sslmode=disable`;
+  const localUrl = new URL(`postgresql://127.0.0.1:${port}/consistency_test?sslmode=disable`);
+  localUrl.username="testuser";localUrl.password=password;
+  process.env.DATABASE_URL=localUrl.toString();
   process.env.PGSSL="false";
   const schema=await fs.readFile(new URL("../db/schema.sql",import.meta.url),"utf8");
   await query(schema.slice(0,schema.indexOf("create table if not exists",1)));

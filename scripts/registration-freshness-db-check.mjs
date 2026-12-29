@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -21,7 +22,8 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),"vahan-freshness-"));
 const probe=net.createServer();await new Promise(resolve=>probe.listen(0,"127.0.0.1",resolve));
 const port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
-const pg=new EmbeddedPostgres({databaseDir:directory,user:"testuser",password:"test-only",port,persistent:false,postgresFlags:["-h","127.0.0.1","-k",""],initdbFlags:["--locale=C"],onLog:()=>{}});
+const password=randomBytes(24).toString("hex");
+const pg=new EmbeddedPostgres({databaseDir:directory,user:"testuser",password,port,persistent:false,postgresFlags:["-h","127.0.0.1","-k",""],initdbFlags:["--locale=C"],onLog:()=>{}});
 const oldTime="2026-12-29T05:00:00.000Z",newTime="2026-12-29T06:00:00.000Z";
 const india="INDIA TOTAL",rto="All Vahan4 Running Office",evs=["ELECTRIC(BOV)","PURE EV"];
 const row=(month,fuel,count,time,state=india)=>({year:2026,month,state,rto,fuel_type:fuel,fuel_segment:fuel==="ALL"?"NON_EV":"EV",fuel_filter:fuel==="ALL"?"ALL":evs.join("|"),vehicle_category_filter:"ALL",norms_filter:"ALL",vehicle_class_filter:"ALL",vehicle_count:count,scraped_at:time,source_url:"https://example.invalid/fixture"});
@@ -59,7 +61,9 @@ let failure;
 try {
   await pg.initialise();await pg.start();await pg.createDatabase("freshness_test");
   // Set the database URL only to this freshly created loopback database.
-  process.env.DATABASE_URL=`postgresql://testuser:test-only@127.0.0.1:${port}/freshness_test?sslmode=disable`;
+  const localUrl = new URL(`postgresql://127.0.0.1:${port}/freshness_test?sslmode=disable`);
+  localUrl.username="testuser";localUrl.password=password;
+  process.env.DATABASE_URL=localUrl.toString();
   process.env.PGSSL="false";
   const schema=await fs.readFile(new URL("../db/schema.sql",import.meta.url),"utf8");
   await query(schema.slice(0,schema.indexOf("create table if not exists",1)));
