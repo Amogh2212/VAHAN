@@ -42,5 +42,8 @@ jobs:
       - name: Verify guarded registration database and national rollout
         run: npm run check:registration-freshness:db && npm run check:national-refresh-rollout && npm run check:state-aliases:db
 
+      - name: Validate isolated least-privilege database pilot
+        run: npm run check:security-roles:pilot
+
       - name: Verify query repair in Chromium
         run: npm run check:query-phase1:browser
