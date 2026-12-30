@@ -24,9 +24,9 @@ The SQL creates NOLOGIN capability groups in a disposable database. Actual LOGIN
 roles must have distinct generated credentials and must inherit only the approved
 group, not a schema-owner or elevated Neon role. The web remains allowed to write
 aggregate refresh results until the scraper is separately isolated.
-The existing OEM database URL may represent a separate database; it must be
-inventoried independently. The pilot does not grant access to OEM tracking tables
-or change existing OEM workflows.
+The OEM database is treated independently. The separate review-only OEM SQL
+provides reader and collector capability groups in a disposable OEM database,
+without changing existing OEM workflows.
 
 ## Run
 
@@ -59,3 +59,57 @@ command after a controlled migration stage and tested rollback are available.
 
 Do not execute the pilot grants on production, rotate credentials, or change
 workflow/database connections just because the fixture test passes.
+
+## Extended two-database rehearsal
+
+The main schema and OEM tracking schema are independently initialized in disposable
+PostgreSQL databases. The primary web and Daily/report roles require a second,
+read-only OEM connection for report views; the OEM writer role is not passed to
+the web application. Do not fall back to old OEM tables in the main database when
+the split database is configured. Legacy objects outside the maintained schema
+remain ungranted by default and are not dropped or migrated.
+
+Additional capability groups (all NOLOGIN):
+- Main annual OEM collector: frozen cohort read; annual run and evidence writes.
+- Main closed-month collector: validated closed-month evidence writes only.
+  Rebuild monthly reports separately using the Daily/report role.
+- OEM reader: the seven tables needed to read current/historical maker selections,
+  observations, and refresh status; no writes or replacement-history access.
+- OEM collector: baseline, scope, maker, run and chart version writes; scoped
+  observations, refresh-attempt and append-only history writes; only the
+  retention path may delete old observations under existing triggers.
+
+The expanded isolated runner exercises real Daily persistence and report
+generation against a synthetic 100-RTO cohort; annual and OEM evidence
+integration, source/document creation, two separate database connections,
+and restricted HTTP report reads. The optional chart rotation case does not
+turn that feature on. Denial of schema changes, account reads by collectors,
+legacy writes, and baseline/history modification by readers is tested.
+
+## Safe cutover checklist (not executed by this PR)
+
+1. Confirm each service/workflow's actual database endpoint, role membership,
+   tables and sequences. Create verified backups or schema-only rehearsal
+   branches, with a retention/restore rehearsal. No account data should be copied
+   outside the owner's approved environment.
+2. Keep production's current credentials while creating new runtime logins,
+   each restricted to one capability group. Use separate direct migration
+   credentials; do not grant cloud administrative membership to runtime roles.
+3. Before changing Daily's credentials, give the Daily/report job an explicit
+   OEM read-only connection. Its existing scheduled workflow currently sets a
+   primary database URL and runs schema application using that same URL.
+   Split schema application into the migration step and ensure the restricted
+   URL is used only for runtime. OEM collectors similarly need a restricted
+   primary cohort-read connection plus OEM writer connection. Never add
+   production login passwords to source or workflow logs.
+4. Switch one consumer at a time (readers first, then collectors, then web),
+   verify read/insert/update requirements with a disposable schema and
+   monitored production smoke checks before declaring success. Verify current
+   Daily, Map, Compare, Dashboard and Insights behavior and OEM API responses.
+   Do not trigger real collection as part of this isolated rehearsal.
+5. Roll back by reverting each consumer to the retained prior connection and
+   original start command if any tested path fails. Do not revoke old credentials
+   or delete old tables until all jobs have completed at least one verified
+   cycle. Restore from a verified backup only if needed, not as a first remedy.
+   Keep schema and source revision in the rollout record. The live credential
+   changes, workflow switches and any final revocation require separate approval.

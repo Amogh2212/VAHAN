@@ -17,6 +17,12 @@ begin
   if not exists (select 1 from pg_roles where rolname='vahan_analytics_reader') then
     create role vahan_analytics_reader nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
   end if;
+  if not exists (select 1 from pg_roles where rolname='vahan_annual_collector') then
+    create role vahan_annual_collector nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+  end if;
+  if not exists (select 1 from pg_roles where rolname='vahan_closed_month_collector') then
+    create role vahan_closed_month_collector nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+  end if;
 end $$;
 -- New, isolated database only. A live revoke must be reviewed against other users.
 revoke create on schema public from public;
@@ -84,4 +90,11 @@ grant usage, select on sequence users_id_seq, query_refresh_audits_id_seq,
   rto_factor_sources_id_seq, rto_factor_documents_id_seq, rto_factor_events_id_seq,
   rto_factor_event_targets_id_seq, rto_factor_validations_id_seq,
   rto_report_explanations_id_seq, rto_report_explanation_reviews_id_seq to vahan_web_runtime;
+-- Separate annual collection must read the frozen cohort and write its own evidence only.
+grant usage on schema public to vahan_annual_collector,vahan_closed_month_collector;
+grant select on rto_daily_run_cohort_members to vahan_annual_collector;
+grant select,insert,update on rto_oem_annual_collection_runs,rto_oem_annual_observations to vahan_annual_collector;
+grant usage,select on sequence rto_oem_annual_collection_runs_id_seq to vahan_annual_collector;
+-- Closed-month source collection is separate from the report-generation role.
+grant select,insert,update on rto_closed_month_registrations to vahan_closed_month_collector;
 commit;

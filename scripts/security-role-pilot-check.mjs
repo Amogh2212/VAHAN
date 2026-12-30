@@ -6,7 +6,12 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import {spawn} from 'node:child_process';
 import EmbeddedPostgres from 'embedded-postgres';
-import {query, closePool} from '../lib/db.mjs';
+import {query, queryOem, closePool} from '../lib/db.mjs';
+import {withRegistrationEvidence} from './fixtures/rto-stock-evidence.mjs';
+import {completeRtoDailyJob, finalizeRtoDailyCycle, RTO_DAILY_FUEL_GROUPS, RTO_DAILY_CATEGORIES, snapshotDateKey} from '../lib/rto-daily-snapshots.mjs';
+import {getRtoReportReadiness} from '../lib/rto-reports.mjs';
+import {createRtoFactorSource, createRtoFactorDocument} from '../lib/rto-factor-events.mjs';
+import {getDailyOemTracking, getActiveOemBaseline} from '../lib/rto-oem-tracking.mjs';
 import {upsertRegistrationRows,queryRegistrationRows,queryRegistrationFreshness} from '../lib/registrations.mjs';
 import {upsertGoogleUser,createSession,currentUser,exportUserData,destroySession} from '../lib/auth.mjs';
 import {createRtoDailyPin,listRtoDailyPins,enqueueRtoDailyJob,claimRtoDailyJob,upsertRtoDailyConfigs,previewRtoDailyCycle,rtoDailyCycleSummary} from '../lib/rto-daily-snapshots.mjs';
@@ -28,19 +33,23 @@ const url=(name,pass)=>{const u=new URL('postgresql://127.0.0.1:'+pgPort+'/role_
 const setRole=async(dsn)=>{await closePool();process.env.DATABASE_URL=dsn};
 const ok=(label)=>{pass++;console.log('PASS '+label)};
 const denied=async(label,sql)=>{await assert.rejects(()=>query(sql),e=>e.code==='42501');ok(label)};
+const runScript=async(file,env)=>{const result=await new Promise((resolve,reject)=>{const child=spawn(process.execPath,[file],{env:{...process.env,...env},stdio:'inherit'});child.on('error',reject);child.on('exit',resolve)});assert.equal(result,0,file)};
 const schema=await fs.readFile(new URL('../db/schema.sql',import.meta.url),'utf8');
 const grants=await fs.readFile(new URL('../db/security-role-pilot.sql',import.meta.url),'utf8');
 try{
- await pg.initialise();await pg.start();await pg.createDatabase('role_fixture');
+ await pg.initialise();await pg.start();await pg.createDatabase('role_fixture');await pg.createDatabase('oem_role_fixture');await pg.createDatabase('oem_chart_fixture');
  const admin=url('pilot_owner',ownerPassword);
  await setRole(admin);
  await query(schema);
+ // Name-only synthetic placeholders model ungranted legacy objects.
+ // They have no data and must remain off-limits to restricted runtime roles.
+ for(const t of ['legacy_ungranted_one','legacy_ungranted_two','legacy_ungranted_three','rto_oem_tracking_baselines','rto_oem_tracking_daily_runs','rto_oem_tracking_makers','rto_oem_tracking_observation_history','rto_oem_tracking_observations','rto_oem_tracking_refresh_attempts','rto_oem_tracking_scopes']) await query('create table '+t+' (fixture_only integer)');
  await query(grants);
  await query(grants);
  ok('role groups created and grants idempotent; no production connection');
  const dsns={};
- for(const [key,group] of Object.entries({web:'vahan_web_runtime',map:'vahan_map_collector',daily:'vahan_daily_collector',reader:'vahan_analytics_reader'})){
-   const role='fixture_'+key, password=pw();
+ for(const [key,group] of Object.entries({web:'vahan_web_runtime',map:'vahan_map_collector',daily:'vahan_daily_collector',reader:'vahan_analytics_reader',annual:'vahan_annual_collector',closedMonth:'vahan_closed_month_collector'})){
+   const role='fixture_'+key.toLowerCase(), password=pw();
    // hard-coded role names and generated hex passwords, only disposable cluster
    await query("create role "+role+" login password '"+password+"' nosuperuser nocreatedb nocreaterole noreplication nobypassrls");
    await query('grant '+group+' to '+role);
@@ -69,9 +78,11 @@ try{
  ok('web role can perform normal account/session operations');
  const pin=await createRtoDailyPin({userId:user.id,state:'Delhi',rto:'fixture office'});
  assert(pin.created); assert.equal((await listRtoDailyPins({userId:user.id})).length,1);ok('web role can save user pin');
- const job=await enqueueRtoDailyJob({state:'Delhi',rto:'fixture office',snapshotDate:'2026-12-30',targetMonth:'2026-12'});
+ const job=await enqueueRtoDailyJob({state:'Delhi',rto:'fixture office',snapshotDate:snapshotDateKey(),targetMonth:snapshotDateKey().slice(0,7)});
  assert.equal(job.status,'queued');ok('web role can enqueue existing admin collection flow');
  await upsertRegistrationRows([{...record,vehicle_count:124,scraped_at:'2026-12-03T00:00:00Z'}]);ok('web role retains on-demand refresh save permission');
+ await denied('web runtime cannot read obsolete tracking table','select * from legacy_ungranted_one');
+ await denied('web runtime cannot write legacy OEM evidence','insert into rto_oem_tracking_observations values(1)');
  await denied('web runtime cannot create schema objects','create table unauthorized_runtime_table (id int)');
  await denied('web runtime cannot change table schema','alter table registrations add column unauthorized text');
  await denied('web runtime cannot truncate historical data','truncate registrations');
@@ -98,6 +109,65 @@ try{
  await denied('daily role cannot read Telegram codes','select code from telegram_link_codes');
  await denied('daily role cannot change national aggregate totals','update registrations set vehicle_count=0');
  await denied('daily role cannot alter database schema','alter table rto_daily_jobs add column unauthorized text');
+ const now=new Date().toISOString();
+ const reports=[];
+ for(const fuelGroup of RTO_DAILY_FUEL_GROUPS) for(const vehicleCategory of RTO_DAILY_CATEGORIES) reports.push(withRegistrationEvidence({status:'success',state:claimed.state,rto:claimed.rto,fuelGroup,vehicleCategory,filtersConfirmed:true,reportTotal:0,explicitZero:true,rows:[],attempts:1,scrapedAt:now,targetMonth:claimed.targetMonth}));
+ const completed=await completeRtoDailyJob({job:claimed,workerId:'fixture-worker',reports,rows:[]});
+ assert.equal(completed.acceptedScopes,6);assert.equal(completed.observations,6);ok('restricted daily worker validates and persists all six synthetic observations');
+ await finalizeRtoDailyCycle(job.runId);ok('restricted daily worker finalizes collection');
+ const readiness=await getRtoReportReadiness({runId:job.runId});
+ assert.equal(readiness.dailyRegistrationEligible,false);ok('incomplete cohort is correctly held from daily publication');
+ await setRole(dsns.web);
+ const src=await createRtoFactorSource({sourceKey:'fixture-gov',publisher:'Fixture',sourceTier:'A',sourceType:'government',canonicalHost:'example.invalid',createdByLabel:'test'});
+ assert(src.id);const doc=await createRtoFactorDocument({sourceId:src.id,canonicalUrl:'https://example.invalid/notice',title:'Synthetic administrative source',publishedAt:'2026-07-20T06:30:00Z',evidenceExcerpt:'Synthetic fixture evidence only.',reviewStatus:'pending',createdByLabel:'test'});assert(doc.id);ok('restricted web role can create append-only factor source and evidence document');
+ await denied('web role cannot change factor source records',"update rto_factor_sources set publisher='changed'");
+ await closePool();
+ process.env.DATABASE_URL=admin;
+ await runScript('scripts/rto-oem-annual-integration-check.mjs',{DATABASE_URL:dsns.annual,ROLE_FIXTURE_ANNUAL_RESTRICTED:'1'});ok('restricted annual collector completes annual observation integration');
+ await setRole(dsns.annual);
+ await denied('annual collector cannot read account records','select email from users');
+ await denied('annual collector cannot update registration aggregates','update registrations set vehicle_count=0');
+ await setRole(dsns.closedMonth);
+ await query("insert into rto_closed_month_registrations (target_month,state,rto,ev,ice,evidence,observed_at) values ('2026-10-01','Fixture','Fixture Office',1,2,'[{}, {}, {}, {}, {}, {}]'::jsonb,now())");ok('closed-month collector can save scoped evidence');
+ await denied('closed-month collector cannot update users',"update users set email='fixture@example.invalid'");
+ await denied('closed-month collector cannot write Daily report tables','update rto_reports set status=status');
+ const oemOwner=admin.replace('/role_fixture?','/oem_role_fixture?');
+ await setRole(oemOwner);
+ await query(await fs.readFile(new URL('../db/rto-oem-tracking.sql',import.meta.url),'utf8'));
+ await query(await fs.readFile(new URL('../db/security-oem-role-pilot.sql',import.meta.url),'utf8'));
+ const opw=pw(),rpw=pw();
+ await query("create role fixture_oem_writer login password '"+opw+"' nosuperuser nocreatedb nocreaterole noreplication nobypassrls");
+ await query("create role fixture_oem_reader login password '"+rpw+"' nosuperuser nocreatedb nocreaterole noreplication nobypassrls");
+ await query('grant vahan_oem_collector to fixture_oem_writer');await query('grant vahan_oem_reader to fixture_oem_reader');
+ const ow=url('fixture_oem_writer',opw).replace('/role_fixture?','/oem_role_fixture?'),orr=url('fixture_oem_reader',rpw).replace('/role_fixture?','/oem_role_fixture?');
+ await runScript('scripts/rto-oem-tracking-integration-check.mjs',{DATABASE_URL:ow,OEM_DATABASE_URL:ow,ROLE_FIXTURE_OEM_RESTRICTED:"1"});ok('restricted OEM collector completes the full baseline/observations/refresh integration');
+ await runScript('scripts/rto-reports-integration-check.mjs',{DATABASE_URL:admin,ROLE_FIXTURE_DAILY_DSN:dsns.daily,OEM_DATABASE_URL:orr});ok('restricted daily role completed full 100-RTO report integration using OEM read-only role');
+ await setRole(admin);process.env.OEM_DATABASE_URL=orr;
+ const baseline=await getActiveOemBaseline();assert(baseline);ok('OEM reader accesses verified baseline through split database adapter');
+ const oemParams={state:'Uttarakhand',rto:'DEHRADUN RTO - UK7',date:snapshotDateKey()};
+ const readPayload=await getDailyOemTracking(oemParams);
+ assert.equal(String(readPayload.baselineId),String(baseline.id));assert.equal(readPayload.segments.length,6);
+ ok('OEM read-only role resolves actual web report payload');
+ child.kill();await new Promise(r=>{if(child.exitCode!==null)return r();child.once('exit',r);setTimeout(r,1500)});
+ const dualPort=await freePort(),dualOrigin='http://127.0.0.1:'+dualPort;
+ child=spawn(process.execPath,['server.mjs'],{cwd:process.cwd(),env:{PATH:process.env.PATH,HOME:process.env.HOME,PORT:String(dualPort),BIND_HOST:'127.0.0.1',NODE_ENV:'production',DATABASE_URL:dsns.web,OEM_DATABASE_URL:orr,PGSSL:'false',APP_BASE_URL:'https://example.invalid',CSRF_SECRET:pw(),RATE_LIMIT_STORE:'database',REQUIRE_DATABASE_FOR_READINESS:'1',VAHAN_DISABLE_LIVE_REFRESH:'1',AI_QUERY_PROVIDER:'none',FACTOR_AGENT_ENABLED:'0',TELEGRAM_ENABLE_POLLING:'0'},stdio:'ignore'});
+ let dualReady=false;for(let i=0;i<100;i++){try{if((await fetch(dualOrigin+'/ready',{signal:AbortSignal.timeout(500)})).ok){dualReady=true;break}}catch{}if(child.exitCode!==null)break;await new Promise(r=>setTimeout(r,100))}
+ assert(dualReady);
+ const dualResponse=await fetch(dualOrigin+'/api/rto-reports/oem-daily?'+new URLSearchParams(oemParams));
+ assert.equal(dualResponse.status,200);assert.equal(String((await dualResponse.json()).baselineId),String(baseline.id));ok('HTTP OEM report reads through two restricted database connections');
+
+ await assert.rejects(()=>queryOem('update rto_oem_tracking_baselines set is_active=false'),e=>e.code==='42501');ok('OEM reader cannot modify baseline');
+ await assert.rejects(()=>queryOem('select * from rto_oem_tracking_observation_history'),e=>e.code==='42501');ok('OEM reader cannot access raw replacement history');
+ await closePool();process.env.OEM_DATABASE_URL=ow;
+ await assert.rejects(()=>queryOem('truncate rto_oem_tracking_observations'),e=>e.code==='42501');ok('OEM writer cannot truncate');
+ await assert.rejects(()=>queryOem('alter table rto_oem_tracking_baselines add column unauthorized text'),e=>e.code==='42501');ok('OEM writer cannot change schema');
+ await closePool();delete process.env.OEM_DATABASE_URL;
+ const chartOwner=admin.replace('/role_fixture?','/oem_chart_fixture?');
+ await setRole(chartOwner);
+ await query(await fs.readFile(new URL('../db/rto-oem-tracking.sql',import.meta.url),'utf8'));
+ await query(await fs.readFile(new URL('../db/security-oem-role-pilot.sql',import.meta.url),'utf8'));
+ await runScript('scripts/rto-oem-chart-rotation-integration-check.mjs',{DATABASE_URL:ow.replace('/oem_role_fixture?','/oem_chart_fixture?'),ROLE_FIXTURE_OEM_CHART_RESTRICTED:'1'});ok('restricted OEM collector completes optional chart rotation fixture');
+
  await setRole(admin);
  await query(schema);ok('schema owner can still rerun migrations');
  console.log('TOTAL SECURITY ROLE PILOT CHECKS:',pass);
