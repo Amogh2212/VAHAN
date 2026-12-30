@@ -40,7 +40,7 @@ jobs:
         run: npm test
 
       - name: Verify guarded registration database and national rollout
-        run: npm run check:registration-freshness:db && npm run check:national-refresh-rollout
+        run: npm run check:registration-freshness:db && npm run check:national-refresh-rollout && npm run check:state-aliases:db
 
       - name: Verify query repair in Chromium
         run: npm run check:query-phase1:browser

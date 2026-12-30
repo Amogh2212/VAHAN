@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
+import { canonicalAggregateState, matchesRegistrationState, reconcileAggregateStateAliases } from "./lib/state-aggregate-aliases.mjs";
 import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
 import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
@@ -470,6 +471,11 @@ const STATE_NAME_ALIAS_ENTRIES = [
   ["nagaland", "Nagaland"], ["manipur", "Manipur"], ["mizoram", "Mizoram"],
   ["arunachal pradesh", "Arunachal Pradesh"], ["chandigarh", "Chandigarh"],
   ["puducherry", "Puducherry"], ["pondicherry", "Puducherry"],
+  ["andaman and nicobar islands", "Andaman and Nicobar Islands"],
+  ["andaman & nicobar island", "Andaman and Nicobar Islands"],
+  ["dadra and nagar haveli", "Dadra and Nagar Haveli"],
+  ["ut of dnh and dd", "Dadra and Nagar Haveli"],
+  ["jammu and kashmir", "Jammu & Kashmir"], ["jammu & kashmir", "Jammu & Kashmir"],
 ];
 
 // Exact location parsing keeps backward compatibility with known city aliases,
@@ -1281,14 +1287,8 @@ function queryFiltersFromSearchParams(searchParams, extra = {}) {
 }
 
 function normalizeMapStateName(state) {
-  const lookup = {
-    "Andaman & Nicobar Island": "Andaman and Nicobar Islands",
-    "UT of DNH and DD": "Dadra and Nagar Haveli",
-    "Jammu and Kashmir": "Jammu & Kashmir",
-  };
-  return lookup[state] ?? state;
+  return canonicalAggregateState(state);
 }
-
 function toVahanStateName(state) {
   return MAP_TO_VAHAN_STATE.get(state) ?? state;
 }
@@ -3792,7 +3792,7 @@ function strictAiSingleLabel(value, allowedLabels, field, issues) {
 }
 
 function canonicalAiState(value) {
-  const normalized = normalizeLookup(value);
+  const normalized = normalizeLookup(canonicalAggregateState(value));
   if (!normalized) return null;
   const officialStates = uniqueLabelValues(STATE_NAME_ALIAS_ENTRIES.map((entry) => entry[1]));
   return officialStates.find((state) => normalizeLookup(state) === normalized) ?? null;
@@ -4285,8 +4285,8 @@ function completeLoadedMonthKeys(filters, rows) {
   const loadedKeys = new Set();
   const fuelsByMonth = new Map();
 
-  for (const row of rows) {
-    if (stateFilter && row.state !== stateFilter) continue;
+  for (const row of reconcileAggregateStateAliases(rows)) {
+    if (stateFilter && !matchesRegistrationState(row, stateFilter)) continue;
     if (rtoFilter && row.rto !== rtoFilter) continue;
     if (!rtoFilter && rtoSearch) {
       if (!row.rto.toLowerCase().includes(String(rtoSearch).toLowerCase())) continue;
@@ -4320,8 +4320,8 @@ function findMissingMonths(filters, rows) {
   const rtoSearch = filters.rtoSearch ?? filters.rto; // search needle
   // Get all year-month keys present in CSV for this location
   const loadedKeys = new Set();
-  for (const row of rows) {
-    if (stateFilter && row.state !== stateFilter) continue;
+  for (const row of reconcileAggregateStateAliases(rows)) {
+    if (stateFilter && !matchesRegistrationState(row, stateFilter)) continue;
     if (rtoFilter && row.rto !== rtoFilter) continue;
     if (!rtoFilter && rtoSearch) {
       // RTO not formally resolved yet — fuzzy match
@@ -4374,7 +4374,7 @@ function monthIndex(key) {
 
 function queryScopeRows(filters, rows) {
   const state = filters.state ?? INDIA_TOTAL;
-  return rows.filter((row) => row.state === state
+  return rows.filter((row) => matchesRegistrationState(row, state)
     && (filters.rto ? row.rto === filters.rto : filters.rtoSearch
       ? row.rto.toLowerCase().includes(filters.rtoSearch.toLowerCase()) : row.rto === ALL_RTO)
     && rowMatchesAnswerContext(row, filters));
@@ -4382,7 +4382,7 @@ function queryScopeRows(filters, rows) {
 
 function queryCoverageRows(filters, rows) {
   const fuels = new Set((filters.selectedFuelTypes ?? []).map(normalizeLookup));
-  const matching = queryScopeRows(filters, rows).filter((row) =>
+  const matching = queryScopeRows(filters, reconcileAggregateStateAliases(rows)).filter((row) =>
     !fuels.size || fuels.has(normalizeLookup(row.fuel_type)));
   return selectRegistrationAnswerRows(preferAnswerFuelContextRows(matching, filters));
 }
@@ -4423,7 +4423,7 @@ export function validatedRollingRefreshRows(filters, groups, runs) {
     const scope = { ...(group.filters ?? filters), state: filters.state ?? INDIA_TOTAL };
     const returned = run.rows ?? [];
     const matching = queryScopeRows(scope, returned);
-    if (matching.length !== returned.length || matching.some((row) =>
+    if (reconcileAggregateStateAliases(matching).length !== matching.length || matching.length !== returned.length || matching.some((row) =>
       row.year !== group.year || !group.months.includes(row.month)
       || !Number.isSafeInteger(row.vehicle_count) || row.vehicle_count < 0
       || !row.scraped_at || !Number.isFinite(Date.parse(row.scraped_at)))) {
@@ -4663,7 +4663,7 @@ function aggregateComparisonKey(row) {
   return [
     row.year,
     row.month,
-    row.state,
+    row.rto === ALL_RTO ? canonicalAggregateState(row.state) : row.state,
     row.rto,
     row.fuel_segment,
     row.fuel_type,
@@ -4674,7 +4674,7 @@ function monthTotalComparisonKey(row) {
   return [
     row.year,
     row.month,
-    row.state,
+    row.rto === ALL_RTO ? canonicalAggregateState(row.state) : row.state,
     row.rto,
   ].join("||");
 }
@@ -4919,11 +4919,11 @@ function filterRows(rows, filters) {
   const selectedFuelTypes = new Set((filters.selectedFuelTypes ?? []).map((value) => normalizeLookup(value)));
   const excludedFuelTypes = new Set((filters.excludedFuelTypes ?? []).map((value) => normalizeLookup(value)));
   const targetState = filters.state ?? INDIA_TOTAL;
-  const dimensionRows = rows.filter((row) => {
+  const dimensionRows = reconcileAggregateStateAliases(rows).filter((row) => {
     const key = monthKey(row.year, row.month);
     if (filters.from && key < filters.from) return false;
     if (filters.to && key > filters.to) return false;
-    if (row.state !== targetState) return false;
+    if (!matchesRegistrationState(row, targetState)) return false;
     if (filters.rto && row.rto !== filters.rto) return false;
     if (!filters.rto && filters.rtoSearch && !row.rto.toLowerCase().includes(String(filters.rtoSearch).toLowerCase())) return false;
     if (filters.state && !filters.rto && !filters.rtoSearch && row.rto !== ALL_RTO) return false;
@@ -4959,12 +4959,12 @@ function filterMapRows(rows, filters) {
   const shouldApplyFuelFilter = filters.metric !== "ev_share";
   const selectedFuelTypes = new Set((filters.selectedFuelTypes ?? []).map((value) => normalizeLookup(value)));
   const excludedFuelTypes = new Set((filters.excludedFuelTypes ?? []).map((value) => normalizeLookup(value)));
-  return rows.filter((row) => {
+  return reconcileAggregateStateAliases(rows).filter((row) => {
     const key = monthKey(row.year, row.month);
     if (filters.from && key < filters.from) return false;
     if (filters.to && key > filters.to) return false;
-    if (row.state === INDIA_TOTAL) return false;
-    if (filters.state && row.state !== filters.state) return false;
+    if (!VAHAN_FETCH_STATES.includes(normalizeMapStateName(row.state))) return false;
+    if (filters.state && normalizeMapStateName(row.state) !== normalizeMapStateName(filters.state)) return false;
     if (filters.rto && row.rto !== filters.rto) return false;
     if (filters.rtoSearch && !row.rto.toLowerCase().includes(String(filters.rtoSearch).toLowerCase())) return false;
     if (shouldApplyFuelFilter && selectedFuelTypes.size && !selectedFuelTypes.has(normalizeLookup(row.fuel_type))) return false;
@@ -4993,6 +4993,7 @@ function hasMapCoverageFor(rows, filters, state, year, month) {
 }
 
 function mapRefreshGroupsForFilters(filters, rows) {
+  rows = reconcileAggregateStateAliases(rows);
   const groups = availableMonthGroups(monthsByYear(filters.from, filters.to));
   const refreshGroups = [];
   for (const group of groups) {
@@ -5007,6 +5008,7 @@ function mapRefreshGroupsForFilters(filters, rows) {
 }
 
 function mapSavedStateCount(filters, rows) {
+  rows = reconcileAggregateStateAliases(rows);
   if (filters.metric === "ev_share" && filters.from && filters.to) {
     return auditMapStateEvidence(rows, { states: VAHAN_FETCH_STATES, from: filters.from, to: filters.to, context: filterContext(filters) })
       .filter((item) => item.status === "complete").length;
@@ -5492,7 +5494,7 @@ function summarizeMapStateRows(rows, filters = {}) {
     })).sort((a, b) => a.state.localeCompare(b.state));
   }
   const byState = new Map();
-  for (const state of INDIA_STATES) {
+  for (const state of VAHAN_FETCH_STATES) {
     byState.set(state, {
       state,
       total: 0,
@@ -5506,17 +5508,7 @@ function summarizeMapStateRows(rows, filters = {}) {
 
   for (const row of rows) {
     const stateName = normalizeMapStateName(row.state);
-    if (!byState.has(stateName)) {
-      byState.set(stateName, {
-        state: stateName,
-        total: 0,
-        evTotal: 0,
-        evShare: null,
-        rowCount: 0,
-        rtoCount: 0,
-        hasRtoData: false,
-      });
-    }
+    if (!byState.has(stateName)) continue;
     const item = byState.get(stateName);
     item.total += row.vehicle_count;
     if (row.fuel_segment === "EV") item.evTotal += row.vehicle_count;
@@ -5630,7 +5622,7 @@ export function dashboardPayload({
 }) {
   const scraper = summarizeScraperRuns(scraperRuns);
   const resultRows = selectRegistrationAnswerRows(
-    filters.ambiguousRtos ? [] : preFiltered ? rows : filterRows(rows, filters),
+    filters.ambiguousRtos ? [] : preFiltered ? reconcileAggregateStateAliases(rows) : filterRows(rows, filters),
   );
   const status = liveRefresh?.status === "pending"
     ? resolveImmediateDataStatus({ rows: resultRows, missingMonths, liveRefresh })
