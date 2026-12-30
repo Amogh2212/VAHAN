@@ -8,6 +8,8 @@ const url = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
 if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("Integration checks require a local database.");
 const client = new pg.Client({ connectionString: url.href, ssl: false });
 const schema = `annual_oem_test_${process.pid}`;
+const restricted=process.env.ROLE_FIXTURE_ANNUAL_RESTRICTED==='1';
+if(restricted){assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/role_fixture');assert.equal(url.username,'fixture_annual');}
 const params = { state: "Uttarakhand", rto: "DEHRADUN RTO - UK7", date: "2026-10-01" };
 const cohort = Array.from({ length: 100 }, (_, index) => ({ rank: index + 1, state: index ? "Test state" : params.state, rto: index ? `Test RTO ${index}` : params.rto }));
 const execute = (sql, values) => client.query(sql, values);
@@ -20,9 +22,7 @@ const makeEvidence = async (date, scenario = {}) => {
 const run = async (date) => (await execute("insert into rto_oem_annual_collection_runs (source_cohort_run_id,cohort_hash,cohort,calendar_year,observation_date) values (1,'test',$1::jsonb,$2,$3) returning id", [JSON.stringify(cohort),Number(date.slice(0,4)),date])).rows[0].id;
 await client.connect();
 try {
-  await execute(`create schema ${schema}`);
-  await execute(`set search_path to ${schema}`);
-  await execute(await fs.readFile(new URL("../db/rto-oem-annual.sql", import.meta.url), "utf8"));
+  if(!restricted){await execute(`create schema ${schema}`);await execute(`set search_path to ${schema}`);await execute(await fs.readFile(new URL("../db/rto-oem-annual.sql", import.meta.url), "utf8"));}
   const runId = await run(params.date);
   const context = { runId, ...params, fuelGroup: "EV", vehicleCategory: "2W" };
   const first = await makeEvidence(params.date);
@@ -55,7 +55,6 @@ try {
   assert.equal((await getAnnualOemRankings(params, execute)).segments[0].makers[0].name, "Maker C");
   console.log("Annual OEM PostgreSQL checks passed: replacement, rollback, frozen scope, date selection, failure isolation and year boundary.");
 } finally {
-  await execute("set search_path to public").catch(() => {});
-  await execute(`drop schema if exists ${schema} cascade`).catch(() => {});
+  if(!restricted){await execute("set search_path to public").catch(() => {});await execute(`drop schema if exists ${schema} cascade`).catch(() => {});}
   await client.end();
 }

@@ -21,6 +21,18 @@ const SOURCE = "vahan-public-dashboard";
 const SOURCE_CONTRACT = "public-registration-mtd-v1";
 const OEM_REASON = "The Public Dashboard maker chart does not expose an exact target-month contract.";
 
+const ownerDsn=process.env.DATABASE_URL;
+const dailyDsn=process.env.ROLE_FIXTURE_DAILY_DSN;
+if(dailyDsn){
+  const owner=new URL(ownerDsn),restricted=new URL(dailyDsn);
+  assert.equal(owner.hostname,'127.0.0.1');
+  assert.equal(restricted.hostname,'127.0.0.1');
+  assert.equal(owner.pathname,'/role_fixture');
+  assert.equal(restricted.pathname,owner.pathname);
+  assert.equal(restricted.port,owner.port);
+  assert.equal(restricted.username,'fixture_daily');
+}
+const switchDsn=async(dsn)=>{if(dailyDsn){await closePool();process.env.DATABASE_URL=dsn;}};
 let previousRunId = null;
 let currentRunId = null;
 
@@ -36,6 +48,7 @@ try {
   await seedScrapeReports(currentRunId, CURRENT_DATE, 10);
   await freezeCurrentCohort();
 
+  await switchDsn(dailyDsn);
   const baselineReadiness = await getRtoReportReadiness({ runId: currentRunId });
   assert.equal(baselineReadiness.collectionEligible, true);
   assert.equal(baselineReadiness.cohortSize, 100);
@@ -149,9 +162,11 @@ try {
 
   const monthly = rollups.find(({ cadence }) => cadence === "monthly");
   const [firstMonthly] = await listRtoReportsForBatch(monthly.batchId);
+  await switchDsn(ownerDsn);
   await query(`insert into rto_closed_month_registrations (target_month, state, rto, ev, ice, evidence, observed_at)
     values ($1::date, $2, $3, 40, 60, $4::jsonb, '2025-09-01T02:00:00Z')`,
   [`${TARGET_MONTH}-01`, FIXTURE_STATE, firstMonthly.rto, JSON.stringify(Array.from({ length: 6 }, (_, segment) => ({ segment })))]);
+  await switchDsn(dailyDsn);
   const [closed] = await reconcileRtoRegistrationPeriods({ monthlyOnly: CURRENT_DATE });
   assert.equal(closed.batchId, monthly.batchId);
   assert.equal(closed.coverageCount, 0, "monthly source evidence must not inflate Daily coverage");
@@ -169,6 +184,7 @@ try {
 
   console.log("RTO registration report Postgres integration checks passed.");
 } finally {
+  await switchDsn(ownerDsn);
   await cleanupFixture().catch((error) => {
     console.error(`Fixture cleanup failed: ${error.message}`);
   });

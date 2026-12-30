@@ -13,6 +13,8 @@ const url = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
 if (!["localhost","127.0.0.1","[::1]"].includes(url.hostname)) throw new Error("A local scratch PostgreSQL database is required.");
 const client = new pg.Client({ connectionString:url.href, ssl:false });
 const schema = `oem_monthly_test_${process.pid}`;
+const restricted=process.env.ROLE_FIXTURE_OEM_CHART_RESTRICTED==='1';
+if(restricted){assert.equal(url.hostname,'127.0.0.1');assert.equal(url.pathname,'/oem_chart_fixture');assert.equal(url.username,'fixture_oem_writer');}
 const context = { state:"Uttarakhand",rto:"DEHRADUN RTO - UK7",fuelGroup:"EV",vehicleCategory:"2W" };
 const cohort = Array.from({length:100},(_,i)=>({ rank:i+1,state:i?"Test state":context.state,rto:i?`Test office ${i}`:context.rto }));
 const options = { ...context,year:2025,...RTO_DAILY_CATEGORY_FILTERS["2W"],fuels:RTO_DAILY_FUEL_FILTERS.EV };
@@ -27,11 +29,7 @@ const fallbackScope = { ...context,vehicleCategory:"3W" };
 const group3 = await fetchOemTrackingBaselineSegment({ ...options,...RTO_DAILY_CATEGORY_FILTERS["3W"],fetchImpl:trackingSourceFixture().fetchImpl });
 await client.connect();
 try {
-  await execute(`create schema ${schema}`);
-  await execute(`set search_path to ${schema}`);
-  const ddl=await fs.readFile(new URL("../db/rto-oem-tracking.sql",import.meta.url),"utf8");
-  await execute(ddl);
-  await execute(ddl); // additive and repeatable on every scheduled run
+  if(!restricted){await execute(`create schema ${schema}`);await execute(`set search_path to ${schema}`);const ddl=await fs.readFile(new URL("../db/rto-oem-tracking.sql",import.meta.url),"utf8");await execute(ddl);await execute(ddl);}
   const annual = await createOemBaseline({ sourceCohortRunId:1,cohort },transact);
   await execute("update rto_oem_tracking_baselines set is_active=true,activated_at='2026-11-15T00:00:00Z' where id=$1",[annual.id]);
   await saveOemBaselineScope({baselineId:annual.id,...context,evidence:annualEvidence},transact);

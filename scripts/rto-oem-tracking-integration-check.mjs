@@ -11,6 +11,12 @@ const url = new URL(process.env.DATABASE_URL ?? "postgres://invalid");
 if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("OEM integration checks require a local PostgreSQL database.");
 const client = new pg.Client({ connectionString: url.href, ssl: false });
 const schema = `oem_tracking_test_${process.pid}`;
+const restricted = process.env.ROLE_FIXTURE_OEM_RESTRICTED === '1';
+if(restricted){
+  assert.equal(url.hostname,'127.0.0.1');
+  assert.equal(url.pathname,'/oem_role_fixture');
+  assert.equal(url.username,'fixture_oem_writer');
+}
 const date = snapshotDateKey();
 const prior = new Date(`${date}T00:00:00Z`); prior.setUTCDate(prior.getUTCDate() - 1);
 const previousDate = prior.toISOString().slice(0, 10);
@@ -26,9 +32,11 @@ const currentEvidence = async (day, counts = { "Maker A": 20, "Maker B": 9 }) =>
 };
 await client.connect();
 try {
-  await execute(`create schema ${schema}`);
-  await execute(`set search_path to ${schema}`);
-  await execute(await fs.readFile(new URL("../db/rto-oem-tracking.sql", import.meta.url), "utf8"));
+  if(!restricted){
+    await execute(`create schema ${schema}`);
+    await execute(`set search_path to ${schema}`);
+    await execute(await fs.readFile(new URL("../db/rto-oem-tracking.sql", import.meta.url), "utf8"));
+  }
   const baseline = await createOemBaseline({ sourceCohortRunId: 1, cohort }, transact);
   assert.equal((await getOemBaselineScopes({ baselineId: baseline.id }, execute)).length, 600);
   assert.equal(await getActiveOemBaseline(execute), null);
@@ -98,7 +106,7 @@ try {
   assert.equal(promoted.segments[0].refresh.status,'verified');
   await assert.rejects(saveOemDailyScopeRefresh(refreshInput,transact),/older/);
   await assert.rejects(execute("delete from rto_oem_tracking_observations where status='verified'"),/immutable/);
-  await assert.rejects(execute('delete from rto_oem_tracking_observation_history'),/immutable/);
+  await assert.rejects(execute('delete from rto_oem_tracking_observation_history'),restricted ? e=>e.code==='42501' : /immutable/);
   const refresh = await createOemBaseline({ sourceCohortRunId: 2, cohort }, transact);
   assert.equal((await getActiveOemBaseline(execute)).id, baseline.id);
   assert.equal(refresh.is_active, false);
@@ -108,7 +116,9 @@ try {
   assert.equal((await getActiveOemBaseline(execute)).id, refresh.id);
   console.log("OEM tracking PostgreSQL checks passed: 600 initialized scopes, historical-year separation, immutable rankings/observations, failed-item retry, atomic activation, adjacent daily changes and raw-retention reads.");
 } finally {
-  await execute("set search_path to public").catch(() => {});
-  await execute(`drop schema if exists ${schema} cascade`).catch(() => {});
+  if(!restricted){
+    await execute("set search_path to public").catch(() => {});
+    await execute(`drop schema if exists ${schema} cascade`).catch(() => {});
+  }
   await client.end();
 }
