@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
+import {loadPublishedSnapshots,publishedMonths,withoutPublishedMonths,projectPublishedRows,publishedMetadata,observedCandidateStatus} from "./lib/published-national-snapshot.mjs";
 import { canonicalAggregateState, matchesRegistrationState, reconcileAggregateStateAliases } from "./lib/state-aggregate-aliases.mjs";
 import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
@@ -167,6 +168,11 @@ const MAKER_DATA_FILE = path.join(__dirname, "data", "vahan", "vahan_maker_month
 const LEGACY_MAKER_DATA_FILE = path.join(__dirname, "data", "vahan", "vahan_state_maker_fuel.csv");
 const RTO_CATALOG_FILE = path.join(__dirname, "data", "vahan", "rto_catalog.json");
 const PUBLIC_DIR = path.join(__dirname, "public");
+// Immutable release bundle and report HTML come from the same deployed commit.
+const publishedSnapshots=loadPublishedSnapshots();
+const publishedAnswer=(rows,filters)=>projectPublishedRows(publishedSnapshots,rows,filters);
+const publishedMap=(rows,filters,preserveRtos=false)=>projectPublishedRows(publishedSnapshots,rows,filters,{map:true,preserveRtos});
+const snapshotNotes=metadata=>metadata.length ? ["Published verified snapshot for "+metadata.map(m=>m.month).join(", ")+". New source observations are staged until a matching Insights release is approved."] : [];
 const SOURCE_LABEL = "VAHAN public dashboard aggregate data";
 const SCRAPED_ROWS_MARKER = "VAHAN_SCRAPED_ROWS_JSON:";
 const execFileAsync = promisify(execFile);
@@ -2522,6 +2528,11 @@ function deterministicInterpretationEvidence(query, ruleFilters, rulePlan, vocab
   }
 
   const normalizedPositive = normalizeDashboardQueryText(positiveText);
+  // Explicit country-wide wording is not an unknown state or an RTO.
+  if(!ruleFilters.state&&!ruleFilters.rto&&!ruleFilters.locationText){
+    const country=normalizedPositive.match(/\b(?:in india|across india|all india|pan india)\b/i)?.[0];
+    if(country)evidence.push(interpretationEvidenceEntry("location","exact",country,[INDIA_TOTAL]));
+  }
   appendDefinitionEvidence(evidence, "subject", positiveText, INTERPRETATION_SUBJECT_ALIASES);
   const positiveFuelMatches = findFilterDefinitionMatches(positiveText, FUEL_FILTER_ALIASES);
   for (const match of positiveFuelMatches) {
@@ -5169,19 +5180,20 @@ async function loadMapRows(filters, { rtoScope = "aggregate" } = {}) {
       const baseRows = await queryRegistrationRows(queryFilters, {
         stateRtoMode: rtoScope === "all" ? "all" : "aggregate",
       });
-      if (filters.metric !== "ev_share" || filters.fuelFilters?.length || filters.selectedFuelTypes?.length) return baseRows;
+      if (filters.metric !== "ev_share" || filters.fuelFilters?.length || filters.selectedFuelTypes?.length) return publishedMap(baseRows,filters,rtoScope==="all");
       const evRows = await queryRegistrationRows({ ...queryFilters, fuelFilters: MAP_EV_FUELS, selectedFuelTypes: MAP_EV_FUELS }, {
         stateRtoMode: rtoScope === "all" ? "all" : "aggregate",
       });
-      return [...baseRows, ...evRows];
+      return publishedMap([...baseRows, ...evRows],filters,rtoScope==="all");
     } catch (error) {
       console.warn(`[map] Neon read failed, falling back to CSV: ${safeErrorMessage(error)}`);
     }
   }
-  return filterMapRows(await loadRows(), queryFilters);
+  return publishedMap(filterMapRows(await loadRows(), queryFilters),filters,rtoScope==="all");
 }
 
 function mapSummaryPayload(rows, filters, liveRefresh = null) {
+  rows=publishedMap(rows,filters);
   const resultRows = filterMapRows(rows, filters);
   const states = summarizeMapStateRows(resultRows, filters);
   return {
@@ -5195,6 +5207,7 @@ function mapSummaryPayload(rows, filters, liveRefresh = null) {
       observationWindow: filters.metric === "ev_share" ? mapObservationWindow(states) : null,
     },
     liveRefresh,
+    publishedSnapshots:publishedMetadata(publishedSnapshots,filters,{map:true}),
   };
 }
 
@@ -5620,6 +5633,13 @@ export function dashboardPayload({
   refreshContext = null,
   fuelDistribution = null,
 }) {
+  const snapshotMetadata=publishedMetadata(publishedSnapshots,filters);
+  if(snapshotMetadata.length){
+    rows=publishedAnswer(rows,filters);
+    missingMonths=withoutPublishedMonths(missingMonths??[],snapshotMetadata.map(m=>m.month));
+    freshnessInfo=null; // use the actual selected release observation times
+    fuelDistribution=null; // never mix a new fuel chart with a pinned total
+  }
   const scraper = summarizeScraperRuns(scraperRuns);
   const resultRows = selectRegistrationAnswerRows(
     filters.ambiguousRtos ? [] : preFiltered ? reconcileAggregateStateAliases(rows) : filterRows(rows, filters),
@@ -5649,7 +5669,9 @@ export function dashboardPayload({
     scraper,
     liveRefresh,
     refreshContext,
+    publishedSnapshots:snapshotMetadata,
     warnings: [
+      ...snapshotNotes(snapshotMetadata),
       ...dataQualityWarnings,
       llmFilters?.decodeWarning,
       liveRefresh?.rolling && missingMonths.length && resultRows.length ? "The saved total does not cover the full requested period." : null,
@@ -5696,7 +5718,7 @@ async function withSavedDashboardComparisons(payload, options) {
         const rows = options.database
           ? await queryRegistrationRows({ ...filters, state: filters.state ?? INDIA_TOTAL })
           : options.rows;
-        return filterRows(rows, filters);
+        return filterRows(publishedAnswer(rows,filters), filters);
       }),
       new Promise((resolve) => { timer = setTimeout(resolve, 1200, null); }),
     ]);
@@ -5846,7 +5868,7 @@ function startLiveRefreshJob({
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
         freshnessInfo: rolling ? queryResultFreshness(filters, combinedRows, combinedCoverage) : freshness(combinedRows),
-        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, combinedRows),
+        fuelDistribution: rolling || publishedMonths(publishedSnapshots,filters).length ? null : await publicFuelDistributionForQuery(filters, combinedRows),
       });
       job.payload = await withSavedDashboardComparisons(finalPayload, job.comparisonOptions);
     } catch (error) {
@@ -5883,7 +5905,7 @@ function startLiveRefreshJob({
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
         freshnessInfo: rolling ? queryResultFreshness(filters, savedRows, savedCoverage) : freshness(savedRows),
-        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, savedRows),
+        fuelDistribution: rolling || publishedMonths(publishedSnapshots,filters).length ? null : await publicFuelDistributionForQuery(filters, savedRows),
       });
       console.error(`[refresh:${id}] ${safeErrorMessage(error)}`);
     }
@@ -6437,12 +6459,18 @@ export async function queryData(input, {
       console.warn(`[data] Neon query failed, using CSV rows: ${safeErrorMessage(error)}`);
     }
   }
+  const pinned=publishedMonths(publishedSnapshots,filters);
+  if(pinned.length){
+    immediateRows=publishedAnswer(immediateRows,filters);
+    if(rolling)coverageRows=publishedAnswer(coverageRows,filters);
+    immediateRowsNeedFiltering=true;
+  }
   const refreshEligibility = publicDashboardRefreshEligibility(filters);
   const requestedMonths = requestedMonthGroups(filters);
   const rollingPlan = rolling ? rollingQueryPlan(filters, coverageRows) : null;
-  const refreshGroups = !LIVE_REFRESH_DISABLED && refreshEligibility.eligible && !filters.ambiguousRtos && !filters.unresolvedLocation
+  const refreshGroups = withoutPublishedMonths(!LIVE_REFRESH_DISABLED && refreshEligibility.eligible && !filters.ambiguousRtos && !filters.unresolvedLocation
     ? rollingPlan?.refreshGroups ?? directQueryRefreshGroups(filters)
-    : [];
+    : [],pinned);
   const loadedMissingMonths = rollingPlan?.missingMonths ?? (hasRequiredScrapeFilters(filters) && !filters.ambiguousRtos && !filters.unresolvedLocation
     ? useDatabaseStorage()
       ? await findMissingAnswerMonthsFromDb(filters)
@@ -6451,7 +6479,7 @@ export async function queryData(input, {
   const answerRows = immediateRowsNeedFiltering ? filterRows(immediateRows, filters) : immediateRows;
   const comparisonOptions = input.includeComparisons === true
     ? { database: queryUsesDatabase && !databaseUnavailable, rows } : null;
-  const missingMonths = loadedMissingMonths;
+  const missingMonths = withoutPublishedMonths(loadedMissingMonths,pinned);
   const dataQualityWarnings = [];
   if (requestedMonths.length && !refreshGroups.length && !refreshEligibility.eligible) {
     dataQualityWarnings.push(`Public-dashboard refresh was not started: ${refreshEligibility.reason}`);
@@ -6500,7 +6528,7 @@ export async function queryData(input, {
     coverage,
   };
 
-  const fuelDistribution = rolling ? null : await publicFuelDistributionForQuery(filters, answerRows);
+  const fuelDistribution = rolling || pinned.length ? null : await publicFuelDistributionForQuery(filters, answerRows);
   const payload = dashboardPayload({
     filters,
     rows: answerRows,
@@ -7555,10 +7583,10 @@ async function serveStatic(request, response) {
     return;
   }
   const ext = path.extname(resolved);
-  const contentType = ({ '.js':'text/javascript', '.css':'text/css', '.ttf':'font/ttf', '.woff2':'font/woff2', '.svg':'image/svg+xml', '.webp':'image/webp', '.txt':'text/plain; charset=utf-8' })[ext] ?? 'text/html';
+  const contentType = ({ '.js':'text/javascript', '.css':'text/css', '.ttf':'font/ttf', '.woff2':'font/woff2', '.svg':'image/svg+xml', '.webp':'image/webp', '.txt':'text/plain; charset=utf-8', '.json':'application/json' })[ext] ?? 'text/html';
   response.writeHead(200, securityHeaders({
     "content-type": contentType,
-    "cache-control": ext === ".html" ? "no-cache" : "public, max-age=3600",
+    "cache-control": ext === ".html" || ["insights-editions.json","published-national-snapshots.json"].includes(requestedPath) ? "no-cache" : "public, max-age=3600",
   }));
   response.end(request.method === "HEAD" ? undefined : content);
 }
@@ -8214,14 +8242,32 @@ const server = http.createServer(async (request, response) => {
       }));
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/published-snapshot-status") {
+      await enforceRateLimit(request, "public");
+      // Read only the two latest known published periods. No refresh, no
+      // arbitrary filters, no release mutation.
+      const entries=[...publishedSnapshots.values()].sort((a,b)=>b.month.localeCompare(a.month)).slice(0,2);
+      const candidates=[];
+      for(const entry of entries){
+        if(!hasDatabaseUrl()){candidates.push({month:entry.month,releaseId:entry.id,status:"candidate_incomplete"});continue;}
+        const rawFilters={from:entry.month,to:entry.month,rto:ALL_RTO};
+        const [all,ev]=await Promise.all([
+          queryRegistrationRows(rawFilters),
+          queryRegistrationRows({...rawFilters,fuelFilters:MAP_EV_FUELS,selectedFuelTypes:MAP_EV_FUELS})
+        ]);
+        candidates.push(observedCandidateStatus(entry,[...all,...ev]));
+      }
+      sendJson(response,200,{candidates});return;
+    }
     if (request.method === "GET" && url.pathname === "/api/registrations") {
       const useDatabase = hasDatabaseUrl();
       const rows = useDatabase ? [] : await loadRows();
       const catalog = await loadCatalog(rows);
       const filters = resolveRto(queryFiltersFromSearchParams(url.searchParams), rows, catalog);
-      const resultRows = selectRegistrationAnswerRows(useDatabase && !filters.ambiguousRtos
+      const rawRows=useDatabase && !filters.ambiguousRtos
         ? await queryRegistrationRows({ ...filters, state: filters.state ?? INDIA_TOTAL })
-        : filterRows(rows, filters));
+        : filterRows(rows, filters);
+      const resultRows = selectRegistrationAnswerRows(publishedAnswer(rawRows,filters));
       const summary = summarize(resultRows);
       sendJson(response, 200, {
         filters,
@@ -8230,6 +8276,7 @@ const server = http.createServer(async (request, response) => {
         fuelBreakdown: summary.fuelBreakdown,
         rows: resultRows,
         freshness: { ...freshness(resultRows), lastFetchedAt: evidenceWindow(resultRows.map(row => row.scraped_at)).from },
+        publishedSnapshots:publishedMetadata(publishedSnapshots,filters),
       });
       return;
     }
@@ -8329,7 +8376,7 @@ const server = http.createServer(async (request, response) => {
         return;
       }
       const rows = await loadMapRows(filters);
-      const refreshGroups = LIVE_REFRESH_DISABLED ? [] : freshMapGroupsForFilters(filters);
+      const refreshGroups = withoutPublishedMonths(LIVE_REFRESH_DISABLED ? [] : freshMapGroupsForFilters(filters),publishedMonths(publishedSnapshots,filters,{map:true}));
       const savedStateCount = mapSavedStateCount(filters, rows);
       if (!refreshGroups.length) {
         sendJson(response, 200, mapSummaryPayload(rows, filters, mapSavedRefreshInfo(groups)));

@@ -46,6 +46,28 @@ const mismatched=nov.facts.map(f=>f.id==='group-leader'?{...f,text:f.text.replac
 assert.equal(deriveCrossLink(mismatched,'drivers'),null);
 assert.equal(deriveCrossLink(nov.facts.filter(f=>f.id!=='total'),'electric'),null);
 assert.equal(deriveCrossLink(nov.facts,'state'),null);
+const shared=structuredClone(oct);
+shared.facts.find(f=>f.id==='state-scope').text='State rankings use the same reconciled snapshot of 32,15,887 registrations as the national total.';
+const choice=blogChoices(shared.facts,'state');assert.equal(choice.options.length,2);assert.deepEqual(choice.linkedIds,['brief:total']);
+assert.match(expandBlog(choice,choice.options[0]),/same reconciled snapshot of 32,15,887/);
+const wrongShared=structuredClone(shared);wrongShared.facts.find(f=>f.id==='state-scope').text='State rankings use the same reconciled snapshot of 32,15,888 registrations as the national total.';assert.equal(blogChoices(wrongShared.facts,'state'),null);
+const wrongLeader=structuredClone(shared);wrongLeader.facts.find(f=>f.id==='state-leader').text='Maharashtra led that saved snapshot with 42,00,000 registrations.';assert.equal(blogChoices(wrongLeader.facts,'state'),null);
+const original=applyBlogResponse(shared,Object.fromEntries(BLOG_SECTIONS.filter(s=>s!=='state').map(s=>[s,blogChoices(shared.facts,s).options[0]])));
+assert.equal(original.narrative.state.source,'rules');
+let targetedCalls=0;
+const repaired=await writeBlogNarrative(original,{env:{GROQ_API_KEY:'test'},onlySections:['state'],fetchImpl:async(_url,options)=>{
+ targetedCalls++;const request=JSON.parse(options.body),pending=JSON.parse(request.messages[1].content);assert.deepEqual(Object.keys(pending),['state']);assert.match(request.messages[0].content,/state section only/);assert.match(request.messages[0].content,/"choice":"option-1"/);
+ return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({choice:'option-2'})}}]})};
+}});
+assert.equal(targetedCalls,1);assert.ok(BLOG_SECTIONS.every(s=>validateBlogNarrative(shared.facts,s,repaired.narrative[s])));
+for(const s of BLOG_SECTIONS.filter(s=>s!=='state'))assert.deepEqual(repaired.narrative[s],original.narrative[s]);
+const invalidChoice=await writeBlogNarrative(original,{env:{GROQ_API_KEY:'test'},onlySections:['state'],fetchImpl:async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({choice:'option-3'})}}]})})});
+assert.equal(invalidChoice.narrative.state.source,'rules');
+for(const s of BLOG_SECTIONS.filter(s=>s!=='state'))assert.deepEqual(invalidChoice.narrative[s],original.narrative[s]);
+const forged={...original,narrative:{...original.narrative,brief:{...original.narrative.brief,text:'wrong'}}};
+await assert.rejects(writeBlogNarrative(forged,{onlySections:['state'],env:{}}),/Cannot preserve unverified paragraphs/);
+await assert.rejects(writeBlogNarrative(original,{onlySections:['state','state'],env:{}}),/Invalid targeted blog sections/);
+console.log('Shared snapshot state wording and targeted Groq replay: matched facts, unsupported mismatches, preserved seven sections and rejected tampering passed.');
 console.log('Cross-section checks: matched periods, EV contrast, growth share vs volume share, scenario delta, missing and conflicting evidence, no state/national blending passed.');
 console.log('Blog tests: November + October, signed changes, all 8 sections, unsupported facts, changed numeric/period slots, retry, fallback passed.');
 if(process.argv.includes('--live')){

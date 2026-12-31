@@ -37,6 +37,7 @@
     "check:state-aliases:db": "node scripts/state-aggregate-alias-db-check.mjs",
     "check:registration-freshness:db": "node scripts/registration-freshness-db-check.mjs",
     "check:cross-page-consistency": "node scripts/cross-page-consistency-check.mjs",
+    "check:published-national-snapshot": "node scripts/published-national-snapshot-check.mjs",
     "check:national-consistency": "node scripts/national-consistency-check.mjs",
     "check:map-evidence": "node scripts/map-evidence-unit-check.mjs",
     "audit:map-evidence": "node scripts/audit-map-evidence.mjs",

@@ -794,6 +794,7 @@ function renderMapData(data) {
     coverageText.textContent += ` · Saved observations: ${times}`;
     if (observed.completeStates < observed.totalStates) coverageText.textContent += " · Partial coverage, not a national total";
   }
+  if(data.publishedSnapshots?.length) coverageText.textContent += " · Published verified snapshot: "+data.publishedSnapshots.map(s=>s.month).join(", ");
   stateData = new Map(data.states.map((item) => [item.state, item]));
   renderMapHeading(data.filters);
   applyMapData(data.states);

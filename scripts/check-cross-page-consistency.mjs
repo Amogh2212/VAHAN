@@ -107,22 +107,37 @@ export async function run(read=get) {
   const manifest=await read('/insights-editions.json');
   const editions=publishedEditions(manifest);
   const results=[];
-  for(const {month,path} of editions){
+  for(const {month,path,snapshotId} of editions){
     const q=new URLSearchParams({state:'INDIA TOTAL',from:month,to:month});
     const all='/api/registrations?'+q;
     for(const fuel of MAP_EV_FUELS)q.append('fuelFilters',fuel);
     const sources={},issues=[];
+    const readSnapshot=async (p,type)=>{
+      const data=await read(p,type);
+      if(snapshotId){
+        require(/^[a-f0-9]{64}$/.test(snapshotId),"Invalid snapshot ID");
+        if(type==="html")require(data.includes('<meta name="vahan-published-snapshot" content="'+snapshotId+'">'),"Insights snapshot ID differs");
+        else require(data.publishedSnapshots?.some(s=>s.month===month&&s.id===snapshotId),"Published snapshot ID differs");
+      }
+      return data;
+    };
     for(const [name,fn] of [
-      ['dashboardCompare',async()=>registrationEvidence(month,await read(all),await read('/api/registrations?'+q))],
-      ['map',async()=>mapEvidence(month,await read('/api/map/summary?'+new URLSearchParams({from:month,to:month,metric:'ev_share'})))],
-      ['insights',async()=>insightEvidence(month,await read(path,'html'))]
+      ['dashboardCompare',async()=>registrationEvidence(month,await readSnapshot(all),await readSnapshot('/api/registrations?'+q))],
+      ['map',async()=>mapEvidence(month,await readSnapshot('/api/map/summary?'+new URLSearchParams({from:month,to:month,metric:'ev_share'})))],
+      ['insights',async()=>insightEvidence(month,await readSnapshot(path,'html'))]
     ])try{sources[name]=await fn();}catch(e){issues.push(name+': '+e.message);}
     results.push(compare(month,sources,issues));
+  }
+  let candidates=null;
+  if(editions.some(e=>e.snapshotId)){
+    const status=await read('/api/published-snapshot-status');
+    require(Array.isArray(status.candidates)&&status.candidates.length===editions.length&&editions.every(e=>status.candidates.some(c=>c.month===e.month&&c.releaseId===e.snapshotId&&['candidate_changed','candidate_unchanged','candidate_incomplete','candidate_older_or_mixed'].includes(c.status))), 'Candidate status unavailable or release changed');
+    candidates=status.candidates;
   }
   const after=await read('/health'),afterManifest=await read('/insights-editions.json');
   require(after.status==='ok'&&after.storage==='postgres'&&after.database?.status==='ok'&&after.buildCommit===before.buildCommit&&
     JSON.stringify(publishedEditions(afterManifest))===JSON.stringify(editions),'Deployment or published editions changed during check; retry later');
-  return {checkedAt:new Date().toISOString(),buildCommit:before.buildCommit,results};
+  return {checkedAt:new Date().toISOString(),buildCommit:before.buildCommit,results,...(candidates?{candidates}:{})};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   try{
