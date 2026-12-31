@@ -38,6 +38,51 @@ for(const p of manifest.editions)p.snapshotId=bundle.editions.find(e=>e.month===
 const published=validatePublishedBundle(bundle,manifest,p=>html[p]);
 check("complete national and individually reconciled 36-state fuel components",()=>assert.equal(entries.length,3));
 check("missing fuel observation fails instead of inventing zero",()=>{const e=structuredClone(evidence);delete e.states.DL["PURE EV"];assert.throws(()=>verifiedCandidate(e),/Incomplete state scopes/);});
+const rewriteReceipt=(receipt,apply)=>{
+ const body=JSON.parse(receipt.responseJson);apply(body);receipt.responseJson=JSON.stringify(body);receipt.responseHash=sha(receipt.responseJson);
+};
+const zeroFixture=()=>{
+ const e=structuredClone(evidence),s=e.states.DL;
+ // September BOV really absent. Direct union explicitly equals the
+ // separately observed PURE EV count. Independent national components
+ // and national union sum remove exactly 75.
+ rewriteReceipt(s[MAP_EV_FUELS[0]],rows=>rows.shift());
+ rewriteReceipt(s.ev,rows=>rows[0].registeredVehicleCount=25);
+ for(const k of ["before","after"]){
+  rewriteReceipt(e[k][MAP_EV_FUELS[0]],rows=>rows[0].registeredVehicleCount-=75);
+  rewriteReceipt(e[k].ev,rows=>rows[0].registeredVehicleCount-=75);
+ }
+ return e;
+};
+check("sparse exact component recovered only by direct union and explicit other",()=>{
+ const entries=verifiedCandidate(zeroFixture()),sept=entries[0];assert.equal(sept.zeroProofs.length,1);
+ const row=sept.rows.find(r=>r.evidenceKind==="verified_zero_residual");assert.equal(row.vehicle_count,0);assert.equal(sept.zeroProofs[0].unionCount,25);
+ assert.equal(sept.zeroProofs[0].otherCount,25);assert.equal(validateEntry(sept),sept);
+});
+check("missing positive or both missing components withheld",()=>{
+ const e=structuredClone(evidence);rewriteReceipt(e.states.DL[MAP_EV_FUELS[0]],rows=>rows.shift());
+ assert.throws(()=>verifiedCandidate(e),/without zero residual proof/);
+ const both=zeroFixture();rewriteReceipt(both.states.DL[MAP_EV_FUELS[1]],rows=>rows.shift());
+ assert.throws(()=>verifiedCandidate(both),/Both state EV components absent/);
+});
+check("missing union and incorrect scope cannot authorize residual zero",()=>{
+ const e=zeroFixture();rewriteReceipt(e.states.DL.ev,rows=>rows.shift());assert.throws(()=>verifiedCandidate(e),/Missing requested monthly row/);
+ const wrong=zeroFixture();wrong.states.DL[MAP_EV_FUELS[0]].query+="&wrong=yes";assert.throws(()=>verifiedCandidate(wrong),/Invalid receipt/);
+});
+check("malformed receipt cannot be mistaken for a missing monthly row",()=>{
+ const e=zeroFixture();rewriteReceipt(e.states.DL[MAP_EV_FUELS[0]],rows=>rows.push({yearAsString:"2026-Sep",registeredVehicleCount:null}));assert.throws(()=>verifiedCandidate(e),/Malformed/);
+});
+check("national component proof must also reconcile",()=>{
+ const e=zeroFixture();for(const k of ["before","after"]){rewriteReceipt(e[k][MAP_EV_FUELS[0]],rows=>rows[0].registeredVehicleCount++);rewriteReceipt(e[k][MAP_EV_FUELS[1]],rows=>rows[0].registeredVehicleCount--);}
+ assert.throws(()=>verifiedCandidate(e),/State fuel component sum differs from national/);
+});
+check("missing component receipt outside the bracket is withheld",()=>{
+ const e=zeroFixture();e.states.DL[MAP_EV_FUELS[0]].observedAt="2026-12-30T04:00:00Z";assert.throws(()=>verifiedCandidate(e),/not bracketed/);
+});
+check("derived row proof metadata cannot be deleted or misstate the residual",()=>{
+ const e=verifiedCandidate(zeroFixture())[0];delete e.zeroProofs;assert.throws(()=>validateEntry(e),/zero proof/);
+ const invalid=verifiedCandidate(zeroFixture())[0];invalid.zeroProofs[0].otherCount=24;assert.throws(()=>validateEntry(invalid),/Invalid verified zero proof/);
+});
 check("component total wrong fails even if EV union same",()=>{const e=structuredClone(evidence);const r=e.states.DL["PURE EV"];const x=JSON.parse(r.responseJson);x[0].registeredVehicleCount++;r.responseJson=JSON.stringify(x);r.responseHash=sha(r.responseJson);assert.throws(()=>verifiedCandidate(e),/State EV components differ/);});
 check("one unpublished month cannot silently displace another",()=>assert.throws(()=>createPublishedBundle(entries.slice(2),manifest,p=>html[p]),/Every published edition/));
 check("tampered snapshot row rejected",()=>{const b=structuredClone(bundle);b.editions[0].rows[0].vehicle_count++;assert.throws(()=>validatePublishedBundle(b,manifest,p=>html[p]));});
