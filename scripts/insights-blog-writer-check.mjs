@@ -56,11 +56,14 @@ const original=applyBlogResponse(shared,Object.fromEntries(BLOG_SECTIONS.filter(
 assert.equal(original.narrative.state.source,'rules');
 let targetedCalls=0;
 const repaired=await writeBlogNarrative(original,{env:{GROQ_API_KEY:'test'},onlySections:['state'],fetchImpl:async(_url,options)=>{
- targetedCalls++;const request=JSON.parse(options.body),pending=JSON.parse(request.messages[1].content);assert.deepEqual(Object.keys(pending),['state']);
- return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({choices:{state:'option-2'}})}}]})};
+ targetedCalls++;const request=JSON.parse(options.body),pending=JSON.parse(request.messages[1].content);assert.deepEqual(Object.keys(pending),['state']);assert.match(request.messages[0].content,/state section only/);assert.match(request.messages[0].content,/"choice":"option-1"/);
+ return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({choice:'option-2'})}}]})};
 }});
 assert.equal(targetedCalls,1);assert.ok(BLOG_SECTIONS.every(s=>validateBlogNarrative(shared.facts,s,repaired.narrative[s])));
 for(const s of BLOG_SECTIONS.filter(s=>s!=='state'))assert.deepEqual(repaired.narrative[s],original.narrative[s]);
+const invalidChoice=await writeBlogNarrative(original,{env:{GROQ_API_KEY:'test'},onlySections:['state'],fetchImpl:async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({choice:'option-3'})}}]})})});
+assert.equal(invalidChoice.narrative.state.source,'rules');
+for(const s of BLOG_SECTIONS.filter(s=>s!=='state'))assert.deepEqual(invalidChoice.narrative[s],original.narrative[s]);
 const forged={...original,narrative:{...original.narrative,brief:{...original.narrative.brief,text:'wrong'}}};
 await assert.rejects(writeBlogNarrative(forged,{onlySections:['state'],env:{}}),/Cannot preserve unverified paragraphs/);
 await assert.rejects(writeBlogNarrative(original,{onlySections:['state','state'],env:{}}),/Invalid targeted blog sections/);
