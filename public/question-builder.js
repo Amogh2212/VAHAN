@@ -40,7 +40,7 @@ export function composeQuestion({state,vehicle,fuel,from,to}, current = indiaMon
   if (end-start>=12) return {error:'Use up to 12 months here, or type a longer question.'};
   const format=value=>monthNames[+value.slice(5)-1]+' '+value.slice(0,4);
   const subject=[fuel,vehicle].filter(Boolean).join(' ') || 'Vehicle';
-  const place=state?' in '+state:'';
+  const place=state?' in '+state:' across India';
   const period=from===to?' in '+format(from):' from '+(from.slice(0,4)===to.slice(0,4)?monthNames[+from.slice(5)-1]:format(from))+' to '+format(to);
   return {query:subject+' registrations'+place+period, currentMonth:to===current, months:end-start+1};
 }

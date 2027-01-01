@@ -1991,7 +1991,14 @@ function parseNormRuleDimension(filterText) {
   return { norms: findFilterValues(filterText, NORMS_ALIASES) };
 }
 
+// Recognize explicit national geography, not every occurrence of "India"
+// (which may be part of a manufacturer or an unresolved phrase).
+function explicitNationalLocation(text) {
+  return normalizeDashboardQueryText(text).match(/\b(?:in india|across india|throughout india|all india|pan india|nationwide|all states)\b/i)?.[0] ?? null;
+}
+
 function parseLocationRuleDimension(text) {
+  const nationalLocation = explicitNationalLocation(splitNegatedQuery(text).positiveText);
   const stateMatches = stateMatchesInText(text);
   let state = stateMatches.length === 1 ? stateMatches[0].state : null;
   let fuzzyLocationMatch = null;
@@ -2035,7 +2042,10 @@ function parseLocationRuleDimension(text) {
     if (!rto) rto = alias.rto ?? alias.rtoIncludes;
   }
 
-  if (!state && !locationText && !locationError) {
+  if (nationalLocation && (state || rto || locationText)) {
+    locationError = "The query names both a national scope and a state or RTO. Choose one location per dashboard query.";
+  }
+  if (!state && !locationText && !locationError && !nationalLocation) {
     const fuzzyLocation = findFuzzyLocationResult(text);
     fuzzyLocationAmbiguity = fuzzyLocation.ambiguity;
     fuzzyLocationMatch = fuzzyLocation.match;
@@ -2057,7 +2067,9 @@ function parseLocationRuleDimension(text) {
         ? "exact_city"
         : state
           ? "state"
-          : null;
+          : nationalLocation
+            ? "national"
+            : null;
 
   return {
     state,
@@ -2495,6 +2507,8 @@ function deterministicInterpretationEvidence(query, ruleFilters, rulePlan, vocab
   const positiveText = negation.positiveText;
   const evidence = [];
 
+  const nationalLocation = explicitNationalLocation(positiveText);
+  if (nationalLocation) evidence.push(interpretationEvidenceEntry("location", "exact", nationalLocation, ["All India"]));
   for (const match of stateMatchesInText(positiveText)) {
     evidence.push(interpretationEvidenceEntry("location", "exact", match.alias, [match.state]));
   }
@@ -4055,7 +4069,8 @@ function validModelMonth(value) {
 
 function mergeFilters(ruleFilters, llmFilters) {
   if (!llmFilters) return ruleFilters;
-  const ruleHasLocation = Boolean(ruleFilters.state || ruleFilters.rto || ruleFilters.locationText);
+  const ruleHasNationalLocation = ruleFilters.locationSource === "national";
+  const ruleHasLocation = Boolean(ruleFilters.state || ruleFilters.rto || ruleFilters.locationText || ruleHasNationalLocation);
   const ruleHasWeakLocation = ruleFilters.locationSource === "fuzzy_city";
   const preferredRuleLocation = ruleHasLocation && !ruleHasWeakLocation;
   const llmHasLocation = Boolean(llmFilters.state || llmFilters.rto || llmFilters.rtoText || llmFilters.locationText);
@@ -4078,9 +4093,9 @@ function mergeFilters(ruleFilters, llmFilters) {
     vehicleCategories: uniqueSorted([...(ruleFilters.vehicleCategories ?? []), ...(llmFilters.vehicleCategories ?? [])]),
     norms: uniqueSorted([...(ruleFilters.norms ?? []), ...(llmFilters.norms ?? [])]),
     vehicleClasses: uniqueSorted([...(ruleFilters.vehicleClasses ?? []), ...(llmFilters.vehicleClasses ?? [])]),
-    state: preferredRuleLocation ? ruleFilters.state ?? llmFilters.state ?? null : llmFilters.state ?? ruleFilters.state ?? null,
-    rto: preferredRuleLocation ? ruleFilters.rto ?? preferredRto : preferredRto ?? ruleFilters.rto ?? null,
-    locationText: preferredRuleLocation ? ruleFilters.locationText ?? preferredLocationText : preferredLocationText ?? ruleFilters.locationText ?? null,
+    state: ruleHasNationalLocation ? null : preferredRuleLocation ? ruleFilters.state ?? llmFilters.state ?? null : llmFilters.state ?? ruleFilters.state ?? null,
+    rto: ruleHasNationalLocation ? null : preferredRuleLocation ? ruleFilters.rto ?? preferredRto : preferredRto ?? ruleFilters.rto ?? null,
+    locationText: ruleHasNationalLocation ? null : preferredRuleLocation ? ruleFilters.locationText ?? preferredLocationText : preferredLocationText ?? ruleFilters.locationText ?? null,
     locationSource: preferredRuleLocation
       ? ruleFilters.locationSource
       : llmHasLocation && !llmLocationIsOnlyRuleState
@@ -5255,7 +5270,7 @@ function mapSavedRefreshInfo(groups) {
   };
 }
 
-function mapFiltersFromQuery(query, fallback = {}) {
+export function mapFiltersFromQuery(query, fallback = {}) {
   const ruleFilters = decodeWithRules(query ?? "");
   if (ruleFilters.locationError) {
     const error = new Error(ruleFilters.locationError);
@@ -5275,6 +5290,7 @@ function mapFiltersFromQuery(query, fallback = {}) {
   const isEvShareQuery = /\b(?:ev|electric)\s+share\b/i.test(query ?? "") ||
     /\bshare\b.*\b(?:ev|electric)\b/i.test(query ?? "");
   const hasLocation = hasExplicitMapLocation(query, ruleFilters);
+  const nationalLocation = ruleFilters.locationSource === "national";
   return clampFutureDateRange({
     ...fallback,
     metric: isEvShareQuery ? "ev_share" : "registrations",
@@ -5283,9 +5299,10 @@ function mapFiltersFromQuery(query, fallback = {}) {
     fuelFilters: isEvShareQuery
       ? []
       : ruleFilters.fuelFilters?.length ? ruleFilters.fuelFilters : fallback.fuelFilters ?? [],
-    state: hasLocation ? ruleFilters.state ?? fallback.state ?? null : fallback.state ?? null,
-    rto: hasLocation ? ruleFilters.rto ?? fallback.rto ?? null : fallback.rto ?? null,
-    locationText: hasLocation ? ruleFilters.locationText ?? fallback.locationText ?? null : fallback.locationText ?? null,
+    state: nationalLocation ? null : hasLocation ? ruleFilters.state ?? fallback.state ?? null : fallback.state ?? null,
+    rto: nationalLocation ? null : hasLocation ? ruleFilters.rto ?? fallback.rto ?? null : fallback.rto ?? null,
+    locationText: nationalLocation ? null : hasLocation ? ruleFilters.locationText ?? fallback.locationText ?? null : fallback.locationText ?? null,
+    ...(nationalLocation ? { rtoSearch: null } : {}),
     from: ruleFilters.from ?? fallback.from ?? null,
     to: ruleFilters.to ?? fallback.to ?? null,
     vehicleCategories: ruleFilters.vehicleCategories?.length ? ruleFilters.vehicleCategories : fallback.vehicleCategories ?? [],

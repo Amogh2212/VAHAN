@@ -15,7 +15,7 @@ for(const patch of [{from:''},{to:'2026-06'},{to:'2027-02'},{from:'2025-01'}, {s
  assert.ok(composeQuestion({...base,...patch},'2027-01').error);
 }
 let checked=0;
-if (!process.argv.includes("--browser-only")) for(const state of (process.argv.includes('--new-states-only') ? ['Ladakh','Lakshadweep'] : BUILDER_STATES)) for(const [vehicle] of VEHICLES) for(const [fuel] of FUELS) {
+if (!process.argv.includes("--browser-only")) for(const state of (process.argv.includes('--new-states-only') ? ['Ladakh','Lakshadweep'] : process.argv.includes('--national-only') ? [''] : BUILDER_STATES)) for(const [vehicle] of VEHICLES) for(const [fuel] of FUELS) {
  for(const [from,to] of [['2026-10','2026-12'],['2025-11','2026-02'],['2026-11','2026-11']]) {
  const result=composeQuestion({state,vehicle,fuel,from,to},'2027-01');
  assert.ok(result.query,result.error);

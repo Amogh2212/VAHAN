@@ -22,6 +22,8 @@
     "insights:generate": "node scripts/generate-monthly-insights.mjs",
     "check:audit-source-syntax": "node scripts/audit-source-syntax-check.mjs",
     "check:audit-harness": "node scripts/audit-unit-check.mjs",
+    "check:fun-run:parser": "node scripts/national-query-scope-check.mjs && node scripts/question-builder-check.mjs --parser-only",
+    "check:fun-run:browser": "node scripts/question-builder-check.mjs --browser-only",
     "check:query-normalization": "node scripts/query-normalization-unit-check.mjs",
     "check:query-composition": "node scripts/query-composition-unit-check.mjs",
     "check:query-fuzzy": "node scripts/query-fuzzy-unit-check.mjs",
