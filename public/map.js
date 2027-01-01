@@ -94,6 +94,78 @@ let currentLegendMode = null;
 let mapColorMode = "heat";
 let activeTooltipState = null;
 let latestStateDetailData = null;
+const mapTableDialog = document.querySelector("#mapStateTableDialog");
+const mapTableTrigger = document.querySelector("#openMapStateTable");
+const mapTableSearch = document.querySelector("#mapStateTableSearch");
+const mapTableSort = document.querySelector("#mapStateTableSort");
+const mapTableRows = document.querySelector("#mapStateTableRows");
+let mapTableSelectedOnClose = false;
+
+function tableMetric(item) {
+  if (!item) return null;
+  if (mapColorMode === "change") return mapChange(item)?.share ?? null;
+  if (mapColorMode === "compare") return comparisonDelta(item);
+  return mapValue(item);
+}
+function tableMetricLabel() {
+  if (mapColorMode === "change") return "EV share change";
+  if (mapColorMode === "compare") return "Vs " + benchmarkLabel().toLowerCase();
+  return metricLabel();
+}
+function tableMetricText(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (mapColorMode === "change") return changeValue(value);
+  if (mapColorMode === "compare") return formatComparisonDelta(value);
+  return formatMapValue(value);
+}
+function renderStateTable() {
+  if (!mapTableDialog?.open || !window.VahanMapStateTable) return;
+  const focused = document.activeElement?.dataset?.tableState;
+  const { rows, completeCount, totalCount, shownCount } = window.VahanMapStateTable.buildRows(
+    CLIENT_FETCH_STATES, [...stateData.values()], {
+      metricValue: tableMetric, selectedState, sort: mapTableSort.value, query: mapTableSearch.value
+    }
+  );
+  const dates = latestMapFilters?.from ? dateRange(latestMapFilters) : "No period loaded";
+  const mode = mapColorMode === "change" && previousMap ? " · vs " + dateRange(previousMap.filters) : "";
+  document.querySelector("#mapStateTablePeriod").textContent = dates + mode;
+  document.querySelector("#mapStateTableMetric").textContent = tableMetricLabel();
+  document.querySelector("#mapStateTableCoverage").textContent =
+    `${fmt.format(completeCount)} of ${fmt.format(totalCount)} states have complete saved counts · ${fmt.format(shownCount)} shown`;
+  mapTableRows.innerHTML = rows.length ? rows.map(row => `<tr data-complete="${row.complete}" data-selected="${row.selected}">
+    <th scope="row"><button type="button" data-table-state="${escapeHtml(row.state)}">${escapeHtml(row.state)}</button></th>
+    <td>${escapeHtml(tableMetricText(row.metric))}</td>
+    <td>${row.total === null ? "—" : fmt.format(row.total)}</td>
+    <td>${row.ev === null ? "—" : fmt.format(row.ev)}</td>
+    <td>${escapeHtml(row.status)}</td></tr>`).join("") : '<tr><td colspan="5">No state matches your search.</td></tr>';
+  if (focused) [...mapTableRows.querySelectorAll("[data-table-state]")].find(button=>button.dataset.tableState===focused)?.focus({preventScroll:true});
+}
+mapTableTrigger?.addEventListener("click", () => {
+  mapTableSelectedOnClose = false;
+  mapTableSearch.value = "";
+  mapTableSort.value = "metric";
+  mapTableDialog.showModal();
+  renderStateTable();
+  mapTableSearch.focus();
+});
+document.querySelector("#closeMapStateTable")?.addEventListener("click",()=>mapTableDialog.close());
+mapTableDialog?.addEventListener("click", event=>{
+  if(event.target!==mapTableDialog)return;
+  const rect=mapTableDialog.getBoundingClientRect();
+  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)mapTableDialog.close();
+});
+mapTableDialog?.addEventListener("close",()=>{if(!mapTableSelectedOnClose)mapTableTrigger.focus();});
+mapTableSearch?.addEventListener("input",renderStateTable);
+mapTableSort?.addEventListener("change",renderStateTable);
+mapTableRows?.addEventListener("click",event=>{
+  const button=event.target.closest("[data-table-state]");
+  if(!button)return;
+  mapTableSelectedOnClose=true;
+  mapTableDialog.close();
+  void selectState(button.dataset.tableState);
+  selectedStateTitle.focus();
+});
+
 
 function setFetchButtonBusy(isBusy) {
   fetchAllStatesBtn.disabled = isBusy;
@@ -384,19 +456,44 @@ function renderMapSkeleton() {
     </g>
   `;
 
-  for (const group of mapSvg.querySelectorAll(".map-state-group")) {
-    const path = group.querySelector("path");
-    path.addEventListener("click", () => {
-      if (selectedState === group.dataset.state) {
-        resetZoom();
-      } else {
-        selectState(group.dataset.state);
-      }
+  const groups = [...mapSvg.querySelectorAll(".map-state-group")]
+    .sort((a,b)=>a.dataset.state.localeCompare(b.dataset.state,"en-IN"));
+  const paths = groups.map(group=>group.querySelector("path"));
+  function setTabStop(index) {
+    paths.forEach((path,i)=>path.setAttribute("tabindex",i===index?"0":"-1"));
+  }
+  const initialIndex = groups.findIndex(group=>group.dataset.state==="Delhi");
+  setTabStop(Math.max(0,initialIndex));
+  for (const [index,group] of groups.entries()) {
+    const path = paths[index];
+    const activate = () => {
+      setTabStop(index);
+      if (selectedState === group.dataset.state) resetZoom();
+      else selectState(group.dataset.state);
+    };
+    path.addEventListener("click", activate);
+    path.addEventListener("focus", () => {
+      setTabStop(index);
+      showTooltip(group.dataset.state);
+    });
+    path.addEventListener("blur", () => {
+      if(activeTooltipState===group.dataset.state)hideTooltip();
     });
     path.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        selectState(group.dataset.state);
+        activate();
+        return;
+      }
+      let next=null;
+      if(event.key==="ArrowRight"||event.key==="ArrowDown")next=(index+1)%paths.length;
+      if(event.key==="ArrowLeft"||event.key==="ArrowUp")next=(index-1+paths.length)%paths.length;
+      if(event.key==="Home")next=0;
+      if(event.key==="End")next=paths.length-1;
+      if(next!==null){
+        event.preventDefault();
+        setTabStop(next);
+        paths[next].focus();
       }
     });
   }
@@ -422,6 +519,7 @@ function applyMapData(states) {
   }
   renderBucketList();
   if (!selectedState) renderMapRankings();
+  renderStateTable();
 }
 
 function showTooltip(state) {

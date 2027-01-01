@@ -16,6 +16,9 @@ A compact coverage meter explains how many of the fixed 100 RTOs have complete s
 ## Experiment 5: export comparison evidence
 Download a CSV containing exact A/B filter scopes, the verified monthly totals, source and fetched time, and the period-total difference. Export is available only for complete/live results with reconciled monthly totals, no gaps or duplicate months, and no pending refresh. Editing or a failed query hides it. Formula-like text is escaped for spreadsheets; numeric negative changes remain numeric, and a zero baseline leaves percentage blank.
 
+## Experiment 6: accessible state explorer
+A compact View all 36 states & UTs dialog shows the current metric, complete registration counts, EV counts and coverage. Search or sort without triggering collection; unavailable values are dashes, confirmed zero is distinct. Select a row to jump to its saved detail. A responsive table keeps the state label visible while scrolling on small screens. The map itself has a single keyboard tab stop: arrows, Home and End navigate the state labels, Enter/Space selects or resets, and focus shows the same value preview as hover.
+
 ## Private review server
 Run `npm run preview:fun-run` from the branch or `node scripts/run-fun-run-preview.mjs` in a standalone review bundle. It binds localhost only, labels all pages, blocks external script/data connections with CSP, and does not contact VAHAN/Neon/Render/Groq. Four exact October/November country queries reproduce Dec 29 published aggregates, not new fetches; Noida and Maharashtra comparison examples use existing explicitly labelled fixtures. Other queries are rejected rather than returning unrelated figures. January RTO readiness uses the recorded 2/100 coverage example without inventing individual data.
 

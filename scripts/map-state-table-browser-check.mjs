@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {chromium} from 'playwright';
+import {createMapFixtureServer} from './fixtures/map-workspace.mjs';
+const server=createMapFixtureServer();
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const url='http://127.0.0.1:'+server.address().port;
+let browser;
+try {
+ browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
+ const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
+ const requests=[],errors=[];page.on('request',r=>{if(r.url().includes('/api/'))requests.push(r.url());});page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(url+'/map.html');
+ await page.locator('.map-rankings button').first().waitFor();
+ const start=requests.length;
+ const trigger=page.locator('#openMapStateTable');await trigger.press('Enter');
+ const dialog=page.locator('#mapStateTableDialog');await dialog.waitFor();
+ assert.match(await page.locator('#mapStateTableCoverage').innerText(),/9 of 36/);
+ assert.equal(await page.locator('#mapStateTableRows tr').count(),36);
+ const row=name=>page.locator('#mapStateTableRows tr').filter({has:page.getByRole('button',{name,exact:true})});
+ assert.match(await row('Delhi').innerText(),/20%\s+24,000\s+4,800\s+Complete/);
+ assert.match(await row('Rajasthan').innerText(),/0%\s+63,000\s+0\s+Complete/);
+ assert.match(await row('Ladakh').innerText(),/—\s+—\s+—\s+Incomplete/);
+ await page.locator('#mapStateTableSort').selectOption('total');
+ assert.match(await page.locator('#mapStateTableRows tr').first().innerText(),/Uttar Pradesh/);
+ await page.locator('#mapStateTableSearch').fill('ladakh');assert.equal(await page.locator('#mapStateTableRows tr').count(),1);
+ await page.locator('#mapStateTableSearch').fill('not here');assert.match(await page.locator('#mapStateTableRows').innerText(),/No state matches/);
+ await page.locator('#mapStateTableSearch').fill('');
+ assert.equal(requests.length,start,'open, sort and search must not fetch');
+ await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/map-all-states-table.png'});
+ await page.keyboard.press('Escape');assert.equal(await dialog.isVisible(),false);assert.ok(await trigger.evaluate(e=>e===document.activeElement));
+ await trigger.click();await row('Delhi').getByRole('button').click();await page.getByText('Sample Delhi RTO').waitFor();assert.equal(await dialog.isVisible(),false);
+ assert.ok(await page.locator('#selectedStateTitle').evaluate(e=>document.activeElement===e));
+ await page.getByRole('button',{name:'Reset selection'}).click();
+ await page.getByRole('button',{name:'Change',exact:true}).click();await page.locator('.map-rankings button').first().waitFor();
+ await trigger.click();assert.match(await page.locator('#mapStateTableMetric').innerText(),/EV share change/);
+ assert.match(await row('Delhi').innerText(),/\+4 pp/);
+ assert.match(await row('West Bengal').innerText(),/—\s+51,000\s+4,080\s+Complete/);
+ await page.keyboard.press('Escape');
+ for(const width of [320,390,760]){
+  await page.setViewportSize({width,height:850});await trigger.click();
+  const region=dialog.locator('.map-table-scroll');assert.ok(await region.isVisible());
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  const box=await dialog.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1);
+  if(width===390)await page.screenshot({path:'outputs/map-all-states-table-mobile.png'});
+  await page.keyboard.press('Escape');
+ }
+ assert.deepEqual(errors,[]);
+ console.log('Map table browser: 36 states, zero vs missing, sort/search, no fetch, focus, detail handoff, change and mobile passed.');
+}finally{await browser?.close();await new Promise(r=>server.close(r));}
