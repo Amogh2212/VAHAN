@@ -15,7 +15,7 @@ function csvCell(value){
 export function sourceLinks(month,editionPath){
  if(!monthPattern.test(month))return null;
  const report=editionPath==='/insights.html'||editionPath==='/insights-'+month+'.html'?editionPath:null;
- return {report,all:{state:null,from:month,to:month},ev:{state:null,from:month,to:month,selectedFuelTypes:['ELECTRIC(BOV)','PURE EV']}};
+ return {report,map:'/map.html?from=report-period&month='+month,all:{state:null,from:month,to:month},ev:{state:null,from:month,to:month,selectedFuelTypes:['ELECTRIC(BOV)','PURE EV']}};
 }
 export function buildConsistencyCsv(check,{captured=false}={}){
  if(!validEvidenceDate(check?.checkedAt)||!Array.isArray(check.results)||!check.results.length||check.results.length>12)return null;

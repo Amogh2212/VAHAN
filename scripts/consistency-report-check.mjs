@@ -17,7 +17,7 @@ assert.equal(buildConsistencyCsv(mk({...matched,sources:{...matched.sources,map:
 const captured=buildConsistencyCsv(mk({month:m,status:'captured',sources:{map:b,insights:a},issues:[]}),{captured:true});
 assert.match(captured,/Captured offline comparison only/);assert.match(captured,/no independent Dashboard\/Compare observation/);assert.match(captured,/1,1,"yes"/);
 assert.equal(buildConsistencyCsv(mk(matched),{captured:true}),null);
-assert.deepEqual(sourceLinks(m,'/insights.html'),{report:'/insights.html',all:{state:null,from:m,to:m},ev:{state:null,from:m,to:m,selectedFuelTypes:['ELECTRIC(BOV)','PURE EV']}});
+assert.deepEqual(sourceLinks(m,'/insights.html'),{report:'/insights.html',map:'/map.html?from=report-period&month='+m,all:{state:null,from:m,to:m},ev:{state:null,from:m,to:m,selectedFuelTypes:['ELECTRIC(BOV)','PURE EV']}});
 assert.equal(sourceLinks(m,'https://external.example/report').report,null);
 assert.equal(sourceLinks('not-a-month','/insights.html'),null);
 console.log('Consistency evidence CSV: validated exact scopes, observation windows, match/mismatch/unavailable, offline distinction and injection-safe cells.');

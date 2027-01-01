@@ -10,7 +10,7 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
  let mode='busy',polls=0,posts=0,initial;
  const id='9a1fc3fe-7a2e-42f3-8edf-de111347f876';
- const initialParams=new URLSearchParams({query:'EV share across all states in Dec 2025',from:'2025-12',to:'2025-12'});
+ const initialParams=new URLSearchParams({query:'EV share across all states',from:'2025-12',to:'2025-12'});
  initial=await page.request.get(base+'/api/map/summary?'+initialParams).then(r=>r.json());
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());
@@ -30,7 +30,7 @@ try{
   }
   return route.continue();
  });
- await page.goto(base+'/map.html');await page.locator('.map-rankings button').first().waitFor();
+ await page.goto(base+'/map.html?from=report-period&month=2025-12');await page.locator('.map-rankings button').first().waitFor();
  const before=await page.locator('.map-rankings button').first().textContent();
  assert.match(before,/Delhi\s*20%/);
  await page.locator('summary').filter({hasText:'Source & coverage'}).click();

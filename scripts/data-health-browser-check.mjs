@@ -39,6 +39,7 @@ try{
    assert.match(csv,/no independent Dashboard\/Compare observation/);
    assert.match(csv,/1444,209/);
    assert.equal(await page.getByRole('link',{name:'Open published report'}).count(),2);
+   assert.equal(await page.getByRole('link',{name:'Open Map month'}).last().getAttribute('href'),'/map.html?from=report-period&month=2026-11');
    const setup=await page.getByRole('link',{name:'Review registration query'}).last().getAttribute('href');
    assert.ok(setup.startsWith('/?from=dashboard-share'));
 

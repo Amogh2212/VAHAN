@@ -13,7 +13,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(8000);
   await page.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
-  await page.goto(base + "/map.html");
+  await page.goto(base + "/map.html?from=report-period&month=2025-12");
 
   const headings = name => page.getByRole("heading", { name, exact: true });
   const ranks = page.locator(".map-rankings button");
@@ -64,7 +64,7 @@ try {
   await query.fill("matching registrations");
   const request = page.waitForRequest(req => req.url().includes("/api/map/state/Delhi/rtos"));
   await ranks.first().press("Enter");
-  assert.equal(new URL((await request).url()).searchParams.get("query"), "EV share across all states in Dec 2025");
+  assert.equal(new URL((await request).url()).searchParams.get("query"), "EV share across all states");
   await page.getByText("Sample Delhi RTO").waitFor();
   assert.equal(await headings("Delhi").evaluate(el => el === document.activeElement), true);
   await page.getByRole("button", { name: "Reset selection" }).click();
@@ -216,7 +216,7 @@ try {
 
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await mobile.route("**/*", route => route.request().url().startsWith(base) ? route.continue() : route.abort());
-  await mobile.goto(base + "/map.html");
+  await mobile.goto(base + "/map.html?from=report-period&month=2025-12");
   await mobile.locator(".map-rankings li").first().waitFor();
   async function checkAccessibility(target) {
     if (!process.env.VAHAN_TEST_AXE) return;
@@ -263,7 +263,7 @@ try {
     url.searchParams.set("to", parsed);
     await route.fulfill({ response: await route.fetch({ url: url.href }) });
   });
-  await datePage.goto(base + "/map.html");
+  await datePage.goto(base + "/map.html?from=report-period&month=2025-12");
   await waitForMapRange("2025-12");
   await applyDateQuery(november);
   await waitForMapRange("2026-11");

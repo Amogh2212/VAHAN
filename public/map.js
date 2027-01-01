@@ -1387,4 +1387,39 @@ if (mapStateSelect) {
 }
 
 renderMapSkeleton();
-void loadMap();
+async function initializeMapPeriod() {
+  const period = window.VahanMapPeriod;
+  const currentMonth = period.currentIndiaMonth();
+  const link = period.read(location.search, currentMonth);
+  const fallback = period.previousMonth(currentMonth);
+  const setDates = month => { mapFromInput.value = month; mapToInput.value = month; };
+  setDates(link.month ?? fallback);
+  if (link.requested) {
+    if (link.month) return loadMap();
+    coverageText.textContent = "Choose a period";
+    setMapStatus("Map period link could not be verified. Choose dates and Apply.", "warning");
+    return;
+  }
+  // The manifest is static. Never use it after the visitor has changed or submitted the draft.
+  const initialDraft = currentParams().toString();
+  const request = mapSummaryRequest;
+  const initialMode = mapColorMode;
+  let latest = null;
+  setMapStatus("Finding the latest published month…", "pending");
+  try {
+    const response = await fetch("/insights-editions.json", {
+      method:"GET", credentials:"same-origin", redirect:"error",
+      cache:"no-store", signal:AbortSignal.timeout(2500)
+    });
+    if (response.ok) latest = period.latestPublishedMonth(await response.json(), currentMonth);
+  } catch {}
+  if (mapSummaryRequest !== request) return;
+  if (currentParams().toString() !== initialDraft || mapColorMode !== initialMode) {
+    coverageText.textContent = "Choose a period";
+    setMapStatus("Apply your chosen dates to show the saved map.", "info");
+    return;
+  }
+  setDates(latest ?? fallback);
+  return loadMap();
+}
+void initializeMapPeriod();

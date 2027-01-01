@@ -198,8 +198,6 @@ return http.createServer(async(req,res)=>{
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
    if(url.pathname==='/data-health.html')content=content.replace('data-health-mode="saved"','data-health-mode="captured"');
    if(reviewMap&&url.pathname==='/map.html'){
-     content=content.replace('value="EV share across all states in Dec 2025"','value="EV share across all states"')
-       .replaceAll('value="2025-12"','value="'+reviewMap.latest+'"');
      content=content.replace('VAHAN · India','VAHAN · Captured state aggregates (separate verification window)')
        .replace('Apply shows saved VAHAN data. Refresh checks what needs updating.','Private review uses captured state totals only. Refresh and RTO data are disabled.');
    }

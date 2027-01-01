@@ -49,7 +49,8 @@ const url='http://127.0.0.1:'+server.address().port;
 try{
  const html=await fetch(url+'/map.html').then(r=>r.text());
  assert.match(html,/Captured state aggregates/);
- assert.match(html,/value="2026-11"/);
+ assert.match(html,/map-period\.js/);
+ assert.equal((await fetch(url+'/insights-editions.json').then(r=>r.json())).latest,'2026-11');
  const res=await fetch(url+'/api/map/state/Delhi/rtos?'+params('2026-11','2026-11')).then(r=>r.json());assert.equal(res.state.total,200);assert.equal(res.rtoEvidenceStatus,'not_included');assert.equal(res.state.rtoCount,null);
  const httpTrend=await fetch(url+'/api/map/state/Delhi/trend?'+params('2026-11','2026-11')).then(r=>r.json());
  assert.equal(httpTrend.months.length,12);assert.equal(httpTrend.months[0].total,null);

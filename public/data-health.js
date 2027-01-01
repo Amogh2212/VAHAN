@@ -43,6 +43,7 @@ function render(result){
  if(links){
    const actions=el('div',undefined,'health-actions');
    for(const [label,href] of [['Open published report',links.report],
+      ['Open Map month',links.map],
       ['Review registration query',window.VahanCompareShare?.buildDashboard(links.all)],
       ['Review battery EV query',window.VahanCompareShare?.buildDashboard(links.ev)]]){
      if(!href)continue;
