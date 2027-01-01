@@ -292,6 +292,10 @@ function selectedVehicleCategoryText(filters = {}) {
 
 function reliabilityMessage(data) {
   const status = data.dataStatus ?? "complete";
+  if (data.liveRefresh?.status === "deferred" && data.liveRefresh.reason==="scope_budget")
+    return data.rows?.length
+      ? (status==="partial"?"Showing an incomplete saved total.":"Showing saved data only.")+" For live data, choose a smaller period or fewer fuel labels."
+      : "No matching saved data. For live data, choose a smaller period or fewer fuel labels.";
   if (data.liveRefresh?.status === "deferred") return data.rows?.length
     ? status==="partial" ? "Live refresh is busy. Showing an incomplete saved total. Search again later." : "Live refresh is busy. Showing saved data only. Search again later."
     : "Live refresh is busy and no saved data matches this query. Search again later.";
@@ -907,6 +911,7 @@ function renderAnswerData(data) {
 // These backend messages repeat what the answer state or storage detail already says.
 const duplicateAnswerMessages = [
   /^Live refresh queue is full\. No new fetch started\./i,
+  /^This live refresh needs too many year-and-fuel scopes\./i,
   /^Showing saved data now\. Missing or latest months/i,
   /^Resolved .+ using the VAHAN RTO catalog\.$/i,
   /^Fetching \d+ missing\/latest months? from the Public Dashboard\./i,

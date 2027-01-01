@@ -13,7 +13,7 @@ import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { canonicalAggregateState, matchesRegistrationState, reconcileAggregateStateAliases } from "./lib/state-aggregate-aliases.mjs";
 import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
-import { activeRefreshJob, reserveRefreshSlot } from "./lib/refresh-admission.mjs";
+import { activeRefreshJob, reserveRefreshSlot, estimateRefreshWork } from "./lib/refresh-admission.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
 import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
 import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
@@ -210,6 +210,9 @@ const MAX_PENDING_QUERY_REFRESH_JOBS = Math.max(1, Math.min(64, Math.floor(envNu
 const MAX_RETAINED_QUERY_REFRESH_JOBS = Math.max(MAX_PENDING_QUERY_REFRESH_JOBS + 1, Math.min(512, Math.floor(envNumber("MAX_RETAINED_QUERY_REFRESH_JOBS", 128))));
 const MAX_RETAINED_MAP_REFRESH_JOBS = Math.max(2, Math.min(128, Math.floor(envNumber("MAX_RETAINED_MAP_REFRESH_JOBS", 48))));
 const REFRESH_CAPACITY_MESSAGE = "Live refresh queue is full. No new fetch started. Search again later for updated data.";
+const REFRESH_SCOPE_BUDGET_MESSAGE = "This live refresh needs too many year-and-fuel scopes. Choose a smaller period or fewer fuel labels to request fresh data.";
+const MAX_QUERY_REFRESH_CONTEXT_MONTHS = Math.max(1,Math.min(1200,Math.floor(envNumber("MAX_QUERY_REFRESH_CONTEXT_MONTHS",180))));
+const MAX_QUERY_REFRESH_SOURCE_SCOPES = Math.max(1,Math.min(120,Math.floor(envNumber("MAX_QUERY_REFRESH_SOURCE_SCOPES",24))));
 const MAP_REFRESH_JOB_TTL_MS = envNumber("MAP_REFRESH_JOB_TTL_MS", 60 * 60_000);
 const MAP_AUTO_COVERAGE_COOLDOWN_MS = 10 * 60_000;
 const REQUEST_TIMEOUT_MS = Math.max(5_000, envNumber("REQUEST_TIMEOUT_MS", 30_000));
@@ -5771,7 +5774,7 @@ export function dashboardPayload({
       persistenceStatus === "pending" ? "Fresh Public Dashboard data is displayed now and is being saved in the background." : null,
       persistenceStatus === "partial" ? "Fresh data was saved locally, but could not be saved to the database." : null,
       status === "stale" && !deferred ? "Showing last known matching local data because the live fetch failed." : null,
-      deferred ? REFRESH_CAPACITY_MESSAGE : dataReliabilityWarning(status, summary),
+      deferred ? (liveRefresh.reason==="scope_budget"?REFRESH_SCOPE_BUDGET_MESSAGE:REFRESH_CAPACITY_MESSAGE) : dataReliabilityWarning(status, summary),
       status === "partial" ? "Some requested months are missing from local data." : null,
       filters.semanticConfidence !== null && filters.semanticConfidence !== undefined && filters.semanticConfidence < 0.75
         ? "Semantic filter confidence is medium/low. Review the interpreted filters before using the result."
@@ -6571,11 +6574,14 @@ export async function queryData(input, {
     dataQualityWarnings.push("Public-dashboard refresh is disabled for this deployment.");
   }
   const canonicalKey = canonicalRefreshKey(filters, refreshGroups);
+  const refreshWork = estimateRefreshWork(refreshGroups,group=>requestedPublicFuelFilters(group.filters??filters).length);
+  const budgetExceeded=refreshWork.contextMonths>MAX_QUERY_REFRESH_CONTEXT_MONTHS||refreshWork.sourceScopes>MAX_QUERY_REFRESH_SOURCE_SCOPES;
   const coverage = {
     complete: missingMonths.length === 0,
     missingMonths,
     refreshEligible: refreshEligibility.eligible,
     refreshReason: refreshEligibility.reason,
+    refreshWork,
   };
   const auditOutcome = refreshGroups.length ? "fetching" : coverage.complete ? "cached" : "incomplete";
   const audit = await createQueryRefreshAudit({
@@ -6588,7 +6594,7 @@ export async function queryData(input, {
     console.warn(`[query-refresh] Audit insert failed: ${safeErrorMessage(auditError)}`);
     return { skipped: true, id: null };
   });
-  const liveRefreshJob = refreshGroups.length
+  const liveRefreshJob = refreshGroups.length&&!budgetExceeded
     ? startLiveRefreshJob({
         filters,
         baseRows: answerRows,
@@ -6600,11 +6606,12 @@ export async function queryData(input, {
       })
     : null;
   const deferred = refreshGroups.length>0&&!liveRefreshJob;
+  const deferredReason=budgetExceeded?"scope_budget":"queue_capacity";
   if (deferred) {
-    coverage.refreshReason="queue_capacity";
+    coverage.refreshReason=deferredReason;
     coverage.refreshQueued=false;
     if(audit.id)void updateQueryRefreshAudit(audit.id,{
-      outcome:coverage.complete?"cached":"incomplete",error:REFRESH_CAPACITY_MESSAGE,coverage,
+      outcome:coverage.complete?"cached":"incomplete",error:budgetExceeded?REFRESH_SCOPE_BUDGET_MESSAGE:REFRESH_CAPACITY_MESSAGE,coverage,
     }).catch(auditError=>console.warn(`[query-refresh] Deferred audit update failed: ${safeErrorMessage(auditError)}`));
   } else if (liveRefreshJob && audit.id) {
     // The row was inserted as fetching already. Only associate the job ID,
@@ -6626,7 +6633,7 @@ export async function queryData(input, {
     missingMonths,
     llmFilters,
     liveRefresh: liveRefreshJob ? { ...liveRefreshInfo(liveRefreshJob),status:"pending",error:null } : deferred
-      ? {status:"deferred",reason:"queue_capacity",jobId:null,requiredMonths:refreshGroups.flatMap(group=>group.months.map(month=>monthKey(group.year,month)))}
+      ? {status:"deferred",reason:deferredReason,jobId:null,requiredMonths:refreshGroups.flatMap(group=>group.months.map(month=>monthKey(group.year,month)))}
       : null,
     preFiltered: true,
     freshnessInfo: rolling ? queryResultFreshness(filters, answerRows, coverageRows) : freshness(answerRows),

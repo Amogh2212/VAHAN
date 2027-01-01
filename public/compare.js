@@ -691,6 +691,10 @@ function renderDelta(leftData, rightData) {
   const unavailable = (data) => ["missing", "fetch_failed"].includes(data.dataStatus)
     || (data.dataStatus === "refreshing" && !data.rows?.length);
   compareInsight.hidden = true;
+  const budgetNotice=sides.some(data=>data.liveRefresh?.reason==="scope_budget") ?
+    "Choose a smaller period or fewer fuel labels to request live data." : "";
+  const capacityNotice=sides.some(data=>data.liveRefresh?.reason==="queue_capacity") ?
+    "Live refresh is busy; compare again later for updated data." : "";
   renderDateMatch(leftData,rightData);
   window.CompareEV?.render(evPanel,leftData,rightData);
   const makerSides = sides.map(makerComparisonSide);
@@ -698,6 +702,8 @@ function renderDelta(leftData, rightData) {
     sides.every(side => side.persistenceStatus === "fixture") || sides.some(side => /fixture/i.test(side.freshness?.source ?? "")));
   if (sides.some(unavailable)) {
     deltaSummary.textContent = "Difference unavailable until both results have data.";
+    compareInsight.textContent=[budgetNotice,capacityNotice].filter(Boolean).join(" ");
+    compareInsight.hidden=!compareInsight.textContent;
     return;
   }
   const { diff, pct } = computeDelta(leftData, rightData);
@@ -712,6 +718,7 @@ function renderDelta(leftData, rightData) {
   const notes = [
     unequal && `Different period lengths: A ${leftMonths} mo., B ${rightMonths} mo.`,
     provisional && "A result is incomplete, saved only, or updating. See Source & coverage.",
+    budgetNotice,capacityNotice,
   ].filter(Boolean);
   compareInsight.hidden = !notes.length;
   compareInsight.textContent = notes.join(" ");

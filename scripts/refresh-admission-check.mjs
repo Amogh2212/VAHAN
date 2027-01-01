@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {activeRefreshJob,reserveRefreshSlot} from '../lib/refresh-admission.mjs';
+import {activeRefreshJob,reserveRefreshSlot,estimateRefreshWork} from '../lib/refresh-admission.mjs';
 const job=(status,createdAt,payload={})=>({status,createdAt,payload});
 assert.equal(activeRefreshJob(job('pending',1)),true);
 assert.equal(activeRefreshJob(job('complete',1,null)),true,'finalizing payload must occupy a slot');
@@ -19,4 +19,7 @@ const cooldown=new Map([['protected-old',{...job('complete',1),repair:true}],['p
 assert.equal(reserveRefreshSlot(cooldown,{maxActive:1,maxRetained:2,evictable:j=>!j.repair}).reason,'retention_capacity');
 assert.equal(cooldown.size,2);
 assert.throws(()=>reserveRefreshSlot(jobs,{maxActive:2,maxRetained:2}),/Invalid/);
+assert.deepEqual(estimateRefreshWork([{months:[1,2,3],fuels:2},{months:[5],fuels:0}],g=>g.fuels),{sourceScopes:3,contextMonths:7});
+assert.deepEqual(estimateRefreshWork([]),{sourceScopes:0,contextMonths:0});
+assert.throws(()=>estimateRefreshWork([{months:[1,1]}]),/Invalid/);
 console.log('Refresh registry: active + finalizing cap, no active eviction, oldest completed pruning, protected cooldown and invalid settings passed.');
