@@ -17,6 +17,7 @@ ALLOWED = [
     "scripts/fixtures/review-guide.mjs",
     "lib/dashboard-comparisons.mjs",
     "lib/map-evidence.mjs",
+    "lib/map-state-trend.mjs",
     "lib/state-aggregate-aliases.mjs",
     "docs/fun-run.md",
 ]
@@ -40,7 +41,7 @@ Try:
 - Overview → Build a question, choose a place/date/fuel, then Use question.
 - Overview → Saved questions: explicitly save and reuse editable drafts, kept only on this browser.
 - Insights → Sources & methodology → Check consistency across saved views. Compare captured Map and report observation windows (not a live check).
-- Insights → State performance → select a state name, then stage a question or (in Biggest Movers) a comparison. Captured Oct/Nov state examples work after explicit Search/Compare; other months are held.
+- Insights → State performance → select a state name, then stage a question or (in Biggest Movers) a comparison. Captured state examples work after explicit Search/Compare; other months are held.
 - Insights → Explore this month → All registrations or Electric registrations.
   Search returns the December 29 published aggregate for the exact October or November edition.
 - Compare → exact offline examples: Vehicle registrations in Noida in 2024 and 2023.
@@ -74,7 +75,7 @@ numbers. Map may not have independent fixture data for all filters.
                     not isinstance(row,dict) or set(row)!={"state","total","evTotal"} for row in edition["states"]):
                     raise ValueError("Only 36 public state aggregates may be packaged")
             archive.writestr("review-map-data.json",json.dumps(raw_map,separators=(",",":"))+"\n")
-            readme += "\nThe Map includes verified December 31 state aggregates for October and November 2026. This is a different observation window from the December 29 published Insights. It is not a claim that both snapshots match. No raw source receipt or RTO-level rows are included.\n"
+            readme += "\nThe Map includes verified December 31 state aggregates for "+", ".join(e["month"] for e in raw_map["editions"])+". State trends flag uncaptured months as missing. This is a different observation window from the December 29 published Insights. It is not a claim that both snapshots match. No raw source receipt or RTO-level rows are included.\n"
         archive.writestr("README.md",readme)
         archive.writestr("Open VAHAN Preview.cmd","@echo off\r\ncd /d \"%~dp0\"\r\nwhere node >nul 2>&1 || (echo Node.js 22 or newer is required. & pause & exit /b 1)\r\nnode scripts\\run-fun-run-preview.mjs --open\r\npause\r\n")
         archive.writestr("package.json",json.dumps({"name":"vahan-private-preview","private":True,"type":"module","engines":{"node":">=22"}},indent=2)+"\n")

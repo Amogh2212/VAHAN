@@ -42,6 +42,14 @@ try{
  await page.getByRole('link',{name:'Review guide →'}).click();await page.getByRole('link',{name:'Data confidence'}).click();
  await page.getByRole('button',{name:'Compare captured snapshots'}).click();await page.getByText('Captured observations displayed.',{exact:false}).waitFor();
  assert.equal(await page.locator('.health-card').count(),2);assert.match(await page.locator('.health-results').textContent(),/\+1,444 registrations; \+209 battery EVs/);
+ if(map.editions.some(e=>e.month==='2026-09')){
+  await page.getByRole('link',{name:'Review guide →'}).click();
+  await page.getByRole('link',{name:'Stage Delhi Sep–Nov'}).click();
+  await page.waitForFunction(()=>document.querySelector('#overviewQueryInput')?.value==='Vehicle registrations in Delhi from September to November 2026');
+  await page.locator('#overviewAsk').click();
+  const total=map.editions.reduce((sum,e)=>sum+e.states.find(s=>s.state==='Delhi').total,0);
+  await page.waitForFunction(total=>document.querySelector('#total')?.textContent.replace(/\D/g,'')===String(total),total);
+ }
  assert.deepEqual(errors,[]);
  console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison and captured data health.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}

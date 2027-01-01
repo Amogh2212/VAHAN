@@ -26,6 +26,14 @@ try{
  await page.getByText('RTO-level observations are not included',{exact:false}).waitFor();
  assert.match(await page.locator('#stateSummary').innerText(),/Saved RTOs\s+Unavailable/i);
  await page.screenshot({path:'outputs/map-verified-delhi-detail.png'});
+ await page.getByText('12-month EV share trend',{exact:true}).click();
+ await page.getByText('months with EV share',{exact:false}).waitFor();
+ const months=data.editions.length;
+ assert.match(await page.locator('.map-state-trend-card').innerText(),new RegExp(months+' of 12 months with EV share'));
+ assert.match(await page.locator('.map-state-trend-card').innerText(),new RegExp((12-months)+' missing'));
+ await page.getByText('View monthly figures',{exact:true}).click();
+ assert.equal(await page.locator('.map-state-trend-card tbody tr').count(),12);
+ await page.screenshot({path:'outputs/map-verified-sparse-trend.png'});
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  console.log('Strict private review browser: full 36-state Nov snapshot, captured time, accessible table, no invented RTO count or external requests.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

@@ -1,5 +1,6 @@
 // Standalone preview only. A minimal derivative of previously verified public
 // state aggregates may be supplied with the private bundle (never raw receipts).
+import { mapStateTrendFilters } from '../../lib/map-state-trend.mjs';
 import { requestedMapMonths } from '../../lib/map-evidence.mjs';
 const states = [
  'Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh',
@@ -32,6 +33,7 @@ export function validateReviewMapData(input) {
  return {source,editions,latest:[...editions.keys()].sort().at(-1)};
 }
 function scopeFrom(params) {
+ if([...params.keys()].some(key=>!['query','from','to'].includes(key))||['query','from','to'].some(key=>params.getAll(key).length!==1))return null;
  const query=params.get('query')?.trim()??'';
  const from=params.get('from'),to=params.get('to');
  if(!monthPattern.test(from??'')||!monthPattern.test(to??'')||from>to||params.get('vehicleSegment')||params.get('compare'))return null;
@@ -44,7 +46,7 @@ function scopeFrom(params) {
 }
 export function reviewMapResponse(review,params) {
  const filters=scopeFrom(params);
- if(!filters)return {status:400,data:{error:'Private Map review supports all-vehicle EV share or matching registrations for captured October/November 2026 only. No prior-year or vehicle-specific data is included.'}};
+ if(!filters)return {status:400,data:{error:'Private Map review supports all-vehicle EV share or matching registrations for captured months only. No prior-year or vehicle-specific data is included.'}};
  const months=requestedMapMonths(filters.from,filters.to);
  if(!months.length||months.some(m=>!review.editions.has(m)))return {status:400,data:{error:'That period is not in the captured private Map snapshot.'}};
  const selected=months.map(m=>review.editions.get(m));
@@ -74,20 +76,44 @@ export function reviewStateRegistrationResponse(review,scope) {
  return {filters:{...scope,aiProvider:"Filter editor"},dataStatus:"complete",summary:{total:item[countKey],
    monthlyAverage:item[countKey]/months.length,peakMonth:peak.month,peakMonthCount:peak.count},rows:[],trend,fuelBreakdown:[],
    freshness:{...result.data.freshness,source:review.source+" · private December 31 review"},
-   warnings:["Captured state aggregate only. This differs from the published December 29 report observation window. No live source fetch, individual fuel rows or RTO-level details."],
+   warnings:["Captured state aggregate only. It uses the December 31 observation window, which can differ from published report figures. No live source fetch, individual fuel rows or RTO-level details."],
    persistenceStatus:"fixture",liveRefresh:null,scraper:{autoTriggered:false,failedRuns:[]}};
 }
 
-// Only the literal questions issued by the published state chart. No fuzzy or
-// model parsing in this portable review; arbitrary extra text is rejected.
+// The offline review accepts only exact state questions with a single month
+// or an explicit, contiguous month range. Never fuzzy or model parse here.
+const monthNames=['january','february','march','april','may','june','july','august','september','october','november','december'];
+const monthWords=monthNames.join('|');
+const singleQuery=new RegExp('^(Vehicle|EV) registrations in (.+) in ('+monthWords+') (20\\d{2})$','i');
+const rangeQuery=new RegExp('^(Vehicle|EV) registrations in (.+) from ('+monthWords+')(?: (20\\d{2}))? to ('+monthWords+') (20\\d{2})$','i');
+const monthFor=(name,year)=>year+'-'+String(monthNames.indexOf(name.toLowerCase())+1).padStart(2,'0');
 export function exactStateReviewQuery(query){
  if(typeof query!=='string')return null;
- const match=/^(Vehicle|EV) registrations in (.+) in (January|February|March|April|May|June|July|August|September|October|November|December) (20\d{2})$/i.exec(query);
- if(!match)return null;
- const [,subject,place,monthName,year]=match;
+ const single=singleQuery.exec(query),range=rangeQuery.exec(query);
+ if(!single&&!range)return null;
+ const [,subject,place]=single??range;
  const canonical=place.toLowerCase()==='jammu and kashmir'?'Jammu & Kashmir':states.find(s=>s.toLowerCase()===place.toLowerCase());
  if(!canonical)return null;
- const index=['january','february','march','april','may','june','july','august','september','october','november','december'].indexOf(monthName.toLowerCase());
- const month=year+'-'+String(index+1).padStart(2,'0');
- return {state:canonical,rto:null,from:month,to:month,fuelSegment:subject.toLowerCase()==='ev'?'EV':null};
+ const from=single?monthFor(single[3],single[4]):monthFor(range[3],range[4]??range[6]);
+ const to=single?from:monthFor(range[5],range[6]);
+ if(from>to)return null;
+ return {state:canonical,rto:null,from,to,fuelSegment:subject.toLowerCase()==='ev'?'EV':null};
+}
+
+// Reproduce the production 12-month window, explicitly marking periods
+// absent from the verified capture as missing (never zero).
+export function reviewStateTrendResponse(review,state,params){
+ const filters=scopeFrom(params);
+ if(!states.includes(state)||filters?.metric!=='ev_share'||reviewMapResponse(review,params).status!==200)
+  return {status:400,data:{error:'Trend unavailable for this captured scope.'}};
+ const [year,month]=review.latest.split('-').map(Number);
+ const afterLatest=new Date(Date.UTC(year,month,1)).toISOString().slice(0,7);
+ const bounds=mapStateTrendFilters(filters,afterLatest);
+ if(!bounds)return {status:400,data:{error:'Trend unavailable for this captured scope.'}};
+ const months=requestedMapMonths(bounds.from,bounds.to).map(month=>{
+  const row=review.editions.get(month)?.rows.get(state);
+  if(!row)return {month,status:'missing',evShare:null,evTotal:null,total:null};
+  return {month,status:row.total===0?'no_registrations':'complete',evShare:row.total>0?row.evTotal/row.total:null,evTotal:row.evTotal,total:row.total};
+ });
+ return {status:200,data:{state,from:bounds.from,to:bounds.to,months}};
 }

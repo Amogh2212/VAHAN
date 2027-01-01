@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
-import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery} from './review-map.mjs';
+import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery,reviewStateTrendResponse} from './review-map.mjs';
 import {reviewGuide} from './review-guide.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
@@ -66,7 +66,7 @@ return http.createServer(async(req,res)=>{
  if(url.pathname==='/__review-guide'){
    if(!reviewMode||req.method!=='GET'){res.writeHead(reviewMode?405:404).end();return;}
    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"});
-   res.end(reviewGuide({revision:reviewRevision,hasMap:Boolean(reviewMap)}));return;
+   res.end(reviewGuide({revision:reviewRevision,hasMap:Boolean(reviewMap),hasSeptember:reviewMap?.editions.has('2026-09')}));return;
  }
 
  if(url.pathname==='/api/query'){
@@ -157,7 +157,10 @@ return http.createServer(async(req,res)=>{
        if(!state){status=404;data={error:'State unavailable in this captured snapshot.'};}
        else data={state,rtos:[],rtoEvidenceStatus:'not_included',filters:result.data.filters};
      }
-   }else{status=422;data={error:'RTO details and longer trends are outside this captured aggregate review.'};}
+   }else if(/^\/api\/map\/state\/[^/]+\/trend$/.test(url.pathname)){
+     const result=reviewStateTrendResponse(reviewMap,decodeURIComponent(url.pathname.split('/')[4]),url.searchParams);
+     status=result.status;data=result.data;
+   }else{status=422;data={error:'RTO and unsupported filtered details are outside this captured aggregate review.'};}
  }
  else if(url.pathname.startsWith('/api/map'))data={states:[],summary:{total:0,ev:0,evShare:0},filters:{from:'2024-01',to:'2024-12'},freshness:fixture.freshness,coverage:{availableStates:0,totalStates:36,rowCount:0,latestMonth:null},warnings:[]};
  else if(reviewMode&&url.pathname==='/__review-snapshots'){

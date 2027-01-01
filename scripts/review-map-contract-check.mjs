@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {createFixtureServer} from './fixtures/e-dashboard.mjs';
-import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery} from './fixtures/review-map.mjs';
+import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery,reviewStateTrendResponse} from './fixtures/review-map.mjs';
 // A generated tiny contract fixture uses arbitrary but clearly synthetic
 // counts. The real private package is checked separately against captured data.
 const stateNames=['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu & Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
@@ -24,6 +24,19 @@ for(const bad of ['Petrol registrations in Delhi in November 2026','EV registrat
 assert.equal(reviewStateRegistrationResponse(review,{...evScope,from:'2026-09',to:'2026-09'}),null);
 assert.equal(reviewStateRegistrationResponse(review,{...evScope,fuelSegment:'NON_EV'}),null);
 assert.equal(reviewStateRegistrationResponse(review,{...evScope,selectedVehicleClasses:['MOTOR CAR']}),null);
+for(const query of ['Vehicle registrations in Delhi from October to November 2026','Vehicle registrations in Delhi from October 2026 to November 2026']){
+ const scope=exactStateReviewQuery(query);
+ assert.equal(reviewStateRegistrationResponse(review,scope).summary.total,300);
+}
+assert.equal(exactStateReviewQuery('Vehicle registrations in Delhi from November to October 2026'),null);
+assert.equal(exactStateReviewQuery('EV registrations in Delhi from September to November 2026 please'),null);
+const trend=reviewStateTrendResponse(review,'Delhi',params('2026-11','2026-11'));
+assert.equal(trend.status,200);assert.equal(trend.data.months.length,12);
+assert.equal(trend.data.months.filter(m=>m.status==='missing').length,10);
+assert.deepEqual(trend.data.months.at(-1),{month:'2026-11',status:'complete',evShare:.15,evTotal:30,total:200});
+assert.equal(reviewStateTrendResponse(review,'Delhi',params('2026-11','2026-11','matching registrations')).status,400);
+const unsupported=params('2026-11','2026-11');unsupported.set('fuel','diesel');assert.equal(reviewMapResponse(review,unsupported).status,400);
+const duplicatePeriod=params('2026-11','2026-11');duplicatePeriod.append('to','2026-10');assert.equal(reviewMapResponse(review,duplicatePeriod).status,400);
 
 const bad=structuredClone(fixture);bad.editions[0].states[0].total+=1;assert.throws(()=>validateReviewMapData(bad),/sums/);
 const duplicate=structuredClone(fixture);duplicate.editions[0].states[1].state=duplicate.editions[0].states[0].state;assert.throws(()=>validateReviewMapData(duplicate),/invalid state/);
@@ -35,6 +48,8 @@ try{
  assert.match(html,/Captured state aggregates/);
  assert.match(html,/value="2026-11"/);
  const res=await fetch(url+'/api/map/state/Delhi/rtos?'+params('2026-11','2026-11')).then(r=>r.json());assert.equal(res.state.total,200);assert.equal(res.rtoEvidenceStatus,'not_included');assert.equal(res.state.rtoCount,null);
+ const httpTrend=await fetch(url+'/api/map/state/Delhi/trend?'+params('2026-11','2026-11')).then(r=>r.json());
+ assert.equal(httpTrend.months.length,12);assert.equal(httpTrend.months[0].total,null);
  assert.equal((await fetch(url+'/api/map/coverage-repair',{method:'POST'})).status,403);
  // Optionally verify the actual private derivative included locally, without
  // embedding it in this repo or in test output.
@@ -46,7 +61,16 @@ try{
     assert.equal(response.data.states.reduce((sum,r)=>sum+r.evTotal,0),ev);
     assert.equal(response.data.coverage.availableStates,36);
   }
-  console.log('Actual private state aggregate derivative: 36 states reconcile in both Oct/Nov 2026.');
+  if(actual.editions.has('2026-09')){
+   const sept=reviewMapResponse(actual,params('2026-09','2026-09'));
+   assert.equal(sept.data.states.reduce((sum,r)=>sum+r.total,0),2579140);
+   assert.equal(sept.data.states.reduce((sum,r)=>sum+r.evTotal,0),338585);
+   const three=reviewStateRegistrationResponse(actual,exactStateReviewQuery('Vehicle registrations in Delhi from September to November 2026'));
+   assert.equal(three.trend.length,3);
+   assert.equal(three.summary.total,['2026-09','2026-10','2026-11'].reduce((sum,m)=>sum+actual.editions.get(m).rows.get('Delhi').total,0));
+   assert.equal(reviewStateTrendResponse(actual,'Delhi',params('2026-11','2026-11')).data.months.filter(m=>m.status==='missing').length,9);
+  }
+  console.log('Actual private state aggregate derivative: 36 states reconcile in all included months.');
  }
  console.log('Review Map strict scope, invalid data, aggregate integrity, no RTO/refresh and date defaults passed.');
 }finally{await new Promise(r=>server.close(r));}
