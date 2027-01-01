@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { BUILDER_STATES, VEHICLES, FUELS, composeQuestion, defaultPeriod, indiaMonth } from '../public/question-builder.js';
+import { BUILDER_STATES, VEHICLES, FUELS, composeQuestion, defaultPeriod, indiaMonth, periodShortcut } from '../public/question-builder.js';
 import { createFixtureServer } from './fixtures/e-dashboard.mjs';
 process.env.DATABASE_URL='';
 process.env.VAHAN_DISABLE_LIVE_REFRESH='1';
@@ -10,6 +10,13 @@ process.env.TEST_CURRENT_MONTH='2027-01';
 const {interpretDashboardQuery, classifyDashboardQueryRouting}=await import('../server.mjs');
 assert.equal(indiaMonth(new Date('2026-12-31T18:30:00Z')),'2027-01');
 assert.deepEqual(defaultPeriod('2027-01'),{from:'2026-10',to:'2026-12'});
+assert.deepEqual(periodShortcut('last-complete','2027-01'),{from:'2026-12',to:'2026-12'});
+assert.deepEqual(periodShortcut('last-three','2027-01'),{from:'2026-10',to:'2026-12'});
+assert.deepEqual(periodShortcut('current','2027-01'),{from:'2027-01',to:'2027-01'});
+assert.deepEqual(periodShortcut('ytd','2026-09'),{from:'2026-01',to:'2026-09'});
+assert.deepEqual(periodShortcut('previous-year','2027-01'),{from:'2026-01',to:'2026-12'});
+assert.equal(periodShortcut('custom','2027-01'),null);
+
 const base={state:'Delhi',vehicle:'',fuel:'',from:'2026-07',to:'2026-11'};
 for(const patch of [{from:''},{to:'2026-06'},{to:'2027-02'},{from:'2025-01'}, {state:'invalid'},{fuel:'invalid'},{vehicle:'invalid'}]){
  assert.ok(composeQuestion({...base,...patch},'2027-01').error);
@@ -47,8 +54,18 @@ try {
  await page.goto(url);await page.locator('#builderState option').last().waitFor({state:'attached'});
  const before=await page.request.get(url+'/__requests').then(r=>r.json());
  await page.locator('#questionBuilder summary').click();
+ const shortcut=page.locator('#builderPeriodShortcut');
+ await shortcut.selectOption('current');
+ assert.match(await page.locator('#builderPeriodNote').innerText(),/provisional/);
+ assert.equal(await page.locator('[name=from]').inputValue(),indiaMonth());
+ assert.deepEqual(await page.request.get(url+'/__requests').then(r=>r.json()),before);
+ await shortcut.selectOption('previous-year');
+ assert.match(await page.locator('#builderPeriodNote').innerText(),/12 closed months/);
+ await shortcut.selectOption('last-three');
+
  await page.locator('#builderVehicle').selectOption('two-wheeler');await page.locator('#builderFuel').selectOption('EV');
  await page.locator('[name=from]').fill('2026-10');await page.locator('[name=to]').fill('2026-09');
+ assert.equal(await shortcut.inputValue(),'custom');
  assert.equal(await page.locator('#stageBuilderQuery').isDisabled(),true);
  await page.locator('[name=to]').fill('2026-11');
  assert.equal(await page.locator('#builderPreview').innerText(),'EV two-wheeler registrations in Delhi from October to November 2026');

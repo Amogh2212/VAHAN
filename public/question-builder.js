@@ -29,6 +29,19 @@ export function defaultPeriod(current = indiaMonth()) {
   const last = ordinal(current) - 1;
   return {from:monthValue(last - 2),to:monthValue(last)};
 }
+// Quick ranges always resolve into visible absolute month fields. Neither
+// selecting a shortcut nor editing its resulting dates starts a query.
+export function periodShortcut(key,current=indiaMonth()){
+  const now=ordinal(current);
+  if(now===null)return null;
+  const year=Math.floor(now/12);
+  if(key==='last-three')return defaultPeriod(current);
+  if(key==='last-complete')return {from:monthValue(now-1),to:monthValue(now-1)};
+  if(key==='current')return {from:current,to:current};
+  if(key==='ytd')return {from:monthValue(year*12),to:current};
+  if(key==='previous-year')return {from:monthValue((year-1)*12),to:monthValue(year*12-1)};
+  return null;
+}
 export function composeQuestion({state,vehicle,fuel,from,to}, current = indiaMonth()) {
   if (!BUILDER_STATES.includes(state) || !VEHICLES.some(([key])=>key===vehicle) || !FUELS.some(([key])=>key===fuel)) {
     return {error:'Choose one of the available options.'};
@@ -69,8 +82,18 @@ function setupBuilder() {
     note.textContent=result.error?'Adjust the fields before continuing.':result.currentMonth?'Current month is provisional; figures may change.':result.months+' closed '+(result.months===1?'month':'months')+' · No fetch starts until Search.';
     return result;
   }
-  form.addEventListener('input',update);
-  form.addEventListener('change',update);
+  const shortcut=form.elements.periodShortcut;
+  function onEdit(event){
+    if(event.target===shortcut){
+      const range=periodShortcut(shortcut.value,current);
+      if(range){form.elements.from.value=range.from;form.elements.to.value=range.to;}
+    }else if(event.target===form.elements.from||event.target===form.elements.to){
+      if(shortcut)shortcut.value='custom';
+    }
+    update();
+  }
+  form.addEventListener('input',onEdit);
+  form.addEventListener('change',onEdit);
   form.addEventListener('submit',event=>{
     event.preventDefault();
     const result=update();

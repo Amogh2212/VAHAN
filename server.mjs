@@ -1674,33 +1674,40 @@ function monthKey(year, month) {
   return `${year}-${String(month).padStart(2, "0")}`;
 }
 
+const DASHBOARD_MONTH_NAME = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+
+// The dashboard and Map only query month aggregates. Do not let an exact day
+// (including numeric dates) silently degrade into a full-month or year total.
+function exactDayRequest(value) {
+  const text = normalizeDashboardStructuralText(value);
+  const month = DASHBOARD_MONTH_NAME;
+  const day = "\\d{1,2}(?:st|nd|rd|th)?";
+  const exactNumeric = /\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.](?:20\d{2}|\d{2}))\b/;
+  const separator = "(?:\\s+|\\s*[-/.]\\s*)";
+  const named = new RegExp(`\\b(?:${day}(?:\\s+of)?${separator}${month}|${month}${separator}${day})\\b`, "i");
+  const relativeDay = /\b(?:today|yesterday|tomorrow|(?:first|last|past|previous|this|current)\s+(?:day|week)|(?:first|last|past|previous)\s+\d+\s+(?:days?|weeks?)|week\s+(?:ending|of))\b/i;
+  const ordinalDay = /\b(?:on|as\s+of|up\s+to|through|until|till)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b/i;
+  return exactNumeric.test(text) || named.test(text) || relativeDay.test(text) || ordinalDay.test(text);
+}
+
 function parseMonthYear(text) {
   const matches = [];
-  for (const match of text.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s*,?\s+|\s*[-/.]\s*)(\d{4})\b/gi)) {
-    matches.push({
-      index: match.index,
-      year: Number(match[2]),
-      month: MONTHS.get(match[1].toLowerCase()),
-    });
+  const add = (match, year, month) => matches.push({ index: match.index, end: match.index + match[0].length, year: Number(year), month });
+  for (const match of text.matchAll(new RegExp(`\\b${DASHBOARD_MONTH_NAME}(?:\\s*,?\\s+(?:of\\s+)?|\\s*[-/.]\\s*)(\\d{4})\\b`, "gi"))) {
+    add(match, match[2], MONTHS.get(match[1].toLowerCase()));
   }
-  for (const match of text.matchAll(/\b(20\d{2})[-/](0?[1-9]|1[0-2])\b/g)) {
-    matches.push({
-      index: match.index,
-      year: Number(match[1]),
-      month: Number(match[2]),
-    });
+  for (const match of text.matchAll(new RegExp(`\\b(20\\d{2})\\s+(?:(?:in|for)\\s+)?${DASHBOARD_MONTH_NAME}\\b`, "gi"))) {
+    // "January 2026 to November" is a range, not an overlapping year-first
+    // mention. Only a literal year followed by a month name is accepted here.
+    add(match, match[1], MONTHS.get(match[2].toLowerCase()));
   }
-  for (const match of text.matchAll(/\b(0?[1-9]|1[0-2])\/(20\d{2})\b/g)) {
-    matches.push({
-      index: match.index,
-      year: Number(match[2]),
-      month: Number(match[1]),
-    });
-  }
-  return matches.sort((a, b) => a.index - b.index).map((match) => ({
-    year: match.year,
-    month: match.month,
-  }));
+  for (const match of text.matchAll(/\b(20\d{2})[-/](0?[1-9]|1[0-2])\b/g)) add(match, match[1], Number(match[2]));
+  for (const match of text.matchAll(/\b(0?[1-9]|1[0-2])\/(20\d{2})\b/g)) add(match, match[2], Number(match[1]));
+  return matches.sort((a, b) => a.index - b.index);
+}
+
+function dateConflict(message, interpretation = null) {
+  return { from: null, to: null, dateError: message, dateInterpretation: interpretation };
 }
 
 function parseYearOnly(text) {
@@ -1710,48 +1717,59 @@ function parseYearOnly(text) {
   return { from: monthKey(year, 1), to: monthKey(year, 12) };
 }
 
+function betweenCue(text, index) {
+  return /\bbetween\s*$/i.test(text.slice(0, index));
+}
+
+function disjointDateConflict() {
+  return dateConflict("Use one continuous date range (for example January to November 2026), or open Compare for selected periods. Separate month or year lists are not supported.");
+}
+
 function parseYearRange(text) {
-  const match = text.match(/\b(20\d{2})\s*(?:-|to|and)\s*(20\d{2})\b/i);
-  if (!match) return null;
+  const years = [...text.matchAll(/\b20\d{2}\b/g)];
+  if (years.length > 2) return disjointDateConflict();
+  const match = text.match(/\b(20\d{2})\s*(?:-|to|through|until|till|and|,)\s*(20\d{2})\b/i);
+  if (!match) return years.length > 1 ? disjointDateConflict() : null;
   const start = Number(match[1]);
   const end = Number(match[2]);
   if (end < start) {
-    return {
-      from: null,
-      to: null,
-      dateError: `The year range is reversed (${start} to ${end}). Put the earlier year first.`,
-      dateInterpretation: `${start} to ${end}`,
-    };
+    return dateConflict(`The year range is reversed (${start} to ${end}). Put the earlier year first.`, `${start} to ${end}`);
   }
+  if (end-start>1 && /\band\b|,/.test(match[0]) && !betweenCue(text,match.index)) return disjointDateConflict();
   return { from: monthKey(start, 1), to: monthKey(end, 12) };
 }
 
 function dateRange(from, to, interpretation) {
   if (from > to) {
-    return {
-      from: null,
-      to: null,
-      dateError: `The date range is reversed (${from} to ${to}). Put the earlier month first.`,
-      dateInterpretation: interpretation,
-    };
+    return dateConflict(`The date range is reversed (${from} to ${to}). Put the earlier month first.`, interpretation);
   }
   return { from, to, dateInterpretation: interpretation };
 }
 
+function dateSpanMonths(from, to) {
+  const a = monthKeyToParts(from), b = monthKeyToParts(to);
+  return (b.year-a.year)*12+b.month-a.month;
+}
+
 function parseDateRange(text) {
+  const monthName = DASHBOARD_MONTH_NAME;
   const fiscal = text.match(/\b(?:fy|fiscal\s+year)\s*(20\d{2})\s*(?:-|\/|to)\s*(?:20)?(\d{2,4})\b/i);
   if (fiscal) {
+    const rest=text.slice(0,fiscal.index)+text.slice(fiscal.index+fiscal[0].length);
+    if(/\b20\d{2}\b/.test(rest)||/\b(?:fy|fiscal\s+year|q[1-4])\b/i.test(rest))return dateConflict("Choose one fiscal-year period.");
     const startYear = Number(fiscal[1]);
     const rawEnd = Number(fiscal[2]);
     const endYear = rawEnd < 100 ? Math.floor(startYear / 100) * 100 + rawEnd : rawEnd;
     if (endYear !== startYear + 1) {
-      return { from: null, to: null, dateError: "Fiscal years must span consecutive years, for example FY 2023-24." };
+      return dateConflict("Fiscal years must span consecutive years, for example FY 2023-24.");
     }
     return dateRange(monthKey(startYear, 4), monthKey(endYear, 3), `FY ${startYear}-${String(endYear).slice(-2)}`);
   }
 
   const quarter = text.match(/\b(?:q([1-4])|(?:quarter\s+|the\s+)?(first|second|third|fourth)\s+quarter)\s*(?:of\s+)?(20\d{2})\b/i);
   if (quarter) {
+    const rest=text.slice(0,quarter.index)+text.slice(quarter.index+quarter[0].length);
+    if(/\b20\d{2}\b/.test(rest)||/\bq[1-4]\b/i.test(rest))return dateConflict("Choose one quarter or use explicit start and end months.");
     const quarterNumber = quarter[1]
       ? Number(quarter[1])
       : ({ first: 1, second: 2, third: 3, fourth: 4 })[quarter[2].toLowerCase()];
@@ -1760,52 +1778,95 @@ function parseDateRange(text) {
     return dateRange(monthKey(year, firstMonth), monthKey(year, firstMonth + 2), `Q${quarterNumber} ${year}`);
   }
 
-  const relativeCount = text.match(/\b(?:last|past|previous)\s+(\d{1,2})\s+months?\b/i);
-  if (relativeCount) {
-    const count = Math.max(1, Math.min(Number(relativeCount[1]), 60));
-    const { year, month } = monthKeyToParts(currentMonthKey());
-    const start = addMonths(year, month, -(count - 1));
-    return dateRange(monthKey(start.year, start.month), monthKey(year, month), `Last ${count} months`);
+  const years = [...text.matchAll(/\b20\d{2}\b/g)];
+  const relativeMentions = [...text.matchAll(/\b(?:last|past|previous|first|this|current)\s+(?:\d+\s+)?(?:(?:complete(?:d)?|closed|full)\s+)?(?:calendar\s+)?(?:months?|years?)\b|\b(?:year\s+to\s+date|ytd)\b/gi)];
+  if(relativeMentions.length>1)return dateConflict("Choose one relative period, or use explicit start and end months.");
+  if(relativeMentions.length&&new RegExp(`\\b(?:in|during|of)\\s+${monthName}\\b`,"i").test(text))return dateConflict("The request mixes relative and named months. Use one exact date period.");
+  if(/\b(?:last|past|previous|first)\s+(?:-\d+|\d+\.\d+)\s+(?:(?:completed|closed|full)\s+)?(?:calendar\s+)?months?\b/i.test(text))return dateConflict("Choose a positive whole number of calendar months.");
+  const namedYearPeriod = text.match(/\b(first|last)\s+(?:(\d+)\s+)?(?:(?:complete(?:d)?|closed|full)\s+)?(?:calendar\s+)?months?\s+of\s+(20\d{2})\b/i);
+  if (namedYearPeriod) {
+    const count = Number(namedYearPeriod[2]??1), year = Number(namedYearPeriod[3]);
+    if (!Number.isInteger(count)||count<1||count>12) return dateConflict("Choose 1 to 12 months of the named calendar year.");
+    if(years.length!==1) return dateConflict("Choose one named calendar year for this period.");
+    const first = namedYearPeriod[1]==="first";
+    return dateRange(monthKey(year, first?1:13-count), monthKey(year,first?count:12), namedYearPeriod[0]);
   }
-  if (/\b(?:last|previous)\s+month\b/i.test(text)) {
+  const relativeCount = text.match(/\b(?:last|past|previous)\s+(\d+)\s+((?:complete(?:d)?|closed|full)\s+)?(?:calendar\s+)?months?\b/i);
+  if (relativeCount) {
+    if(years.length) return dateConflict("The request mixes a relative period with a calendar year. Use one exact date range or say, for example, 'last 3 months of 2026'.");
+    const count = Number(relativeCount[1]);
+    if (!Number.isInteger(count)||count<1||count>60) return dateConflict("Choose 1 to 60 relative months, or use explicit start and end dates.");
+    const { year, month } = monthKeyToParts(currentMonthKey());
+    const completed=Boolean(relativeCount[2]);
+    const end=addMonths(year,month,completed?-1:0);
+    const start=addMonths(end.year,end.month,-(count-1));
+    return dateRange(monthKey(start.year,start.month),monthKey(end.year,end.month), completed?`Last ${count} completed months`:`Last ${count} months`);
+  }
+  if (/\b(?:last|previous)\s+(?:(?:complete(?:d)?|closed|full)\s+)?(?:calendar\s+)?month\b/i.test(text)) {
+    if(years.length) return dateConflict("The request mixes a relative month with an explicit date. Use one date period.");
     const { year, month } = monthKeyToParts(currentMonthKey());
     const previous = addMonths(year, month, -1);
     return dateRange(monthKey(previous.year, previous.month), monthKey(previous.year, previous.month), "Previous month");
   }
+  if (/\b(?:last|previous)\s+(?:(?:complete(?:d)?|closed|full)\s+)?(?:calendar\s+)?year\b/i.test(text)) {
+    if(years.length) return dateConflict("The request mixes a relative year with an explicit date. Use one date period.");
+    const {year}=monthKeyToParts(currentMonthKey());
+    return dateRange(monthKey(year-1,1),monthKey(year-1,12),"Previous calendar year");
+  }
   if (/\b(?:this|current)\s+month\b/i.test(text)) {
+    if(years.length) return dateConflict("The request mixes the current month with an explicit date. Use one date period.");
     const current = currentMonthKey();
     return dateRange(current, current, "Current month");
   }
   if (/\b(?:year\s+to\s+date|ytd|this\s+year|current\s+year)\b/i.test(text)) {
+    if(years.length) return dateConflict("The request mixes year to date with an explicit year. Use one date period.");
     const { year, month } = monthKeyToParts(currentMonthKey());
     return dateRange(monthKey(year, 1), monthKey(year, month), "Year to date");
   }
 
-  const monthName = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-  const sharedYearRange = text.match(new RegExp(`\\b${monthName}\\s*(?:-|to|through|and)\\s*${monthName},?\\s+(20\\d{2})\\b`, "i"));
+  // Three or more month names in one named-year list cannot be represented by
+  // one interval without guessing; do not silently use the first two.
+  const listSeparator="(?:\\s*[,/]\\s*(?:and\\s+)?|\\s+(?:and|to|through|until|till)\\s+|\\s*-\\s*)";
+  const monthList=new RegExp(`\\b${monthName}${listSeparator}${monthName}${listSeparator}${monthName},?\\s+(20\\d{2})\\b`,"i");
+  if(monthList.test(text)) return disjointDateConflict();
+  const dates = parseMonthYear(text);
+  if(dates.length>2 || dates.some((item,index)=>index>0&&item.index<dates[index-1].end))return disjointDateConflict();
+  const sharedYearRange = text.match(new RegExp(`\\b${monthName}\\s*(-|to|through|until|till|and|,)\\s*${monthName},?\\s+(?:of\\s+)?(20\\d{2})\\b`, "i"));
   if (sharedYearRange) {
-    const year = Number(sharedYearRange[3]);
-    return dateRange(
-      monthKey(year, MONTHS.get(sharedYearRange[1].toLowerCase())),
-      monthKey(year, MONTHS.get(sharedYearRange[2].toLowerCase())),
-      sharedYearRange[0],
-    );
+    if(years.length!==1) return disjointDateConflict();
+    const year = Number(sharedYearRange[4]);
+    const from=monthKey(year,MONTHS.get(sharedYearRange[1].toLowerCase())),to=monthKey(year,MONTHS.get(sharedYearRange[3].toLowerCase()));
+    if(dateSpanMonths(from,to)>1&&["and",","].includes(sharedYearRange[2].toLowerCase())&&!betweenCue(text,sharedYearRange.index))return disjointDateConflict();
+    return dateRange(from,to,sharedYearRange[0]);
   }
 
-  const dates = parseMonthYear(text);
-  if (dates.length >= 2) {
-    return dateRange(
-      monthKey(dates[0].year, dates[0].month),
-      monthKey(dates[1].year, dates[1].month),
-      `${monthKey(dates[0].year, dates[0].month)} to ${monthKey(dates[1].year, dates[1].month)}`,
-    );
+  if (dates.length === 2) {
+    const from=monthKey(dates[0].year,dates[0].month),to=monthKey(dates[1].year,dates[1].month);
+    const connector=text.slice(dates[0].end,dates[1].index).trim();
+    if(dateSpanMonths(from,to)>1&&!/^(?:-|to|through|until|till)$/i.test(connector)&&!(connector==="and"&&betweenCue(text,dates[0].index)))return disjointDateConflict();
+    if(years.length>2)return disjointDateConflict();
+    return dateRange(from,to,`${from} to ${to}`);
   }
   if (dates.length === 1) {
+    const firstDate=dates[0];
+    const remaining=text.slice(firstDate.end);
+    const shorthand=remaining.match(new RegExp(`^\\s*(-|to|through|until|till|and|,)\\s*${monthName}\\b`,"i"));
+    const mentions=[...text.matchAll(new RegExp(`\\b${monthName}\\b`,"gi"))].filter(match=>match[1].toLowerCase()!=="may"||!/^\s+(?:i|we|you|they|have|be)\b/i.test(text.slice(match.index+match[0].length)));
+    const distinctMonths=new Set(mentions.map(match=>MONTHS.get(match[1].toLowerCase())));
+    if(shorthand&&years.length===1&&mentions.length<=2){
+      const from=monthKey(firstDate.year,firstDate.month),to=monthKey(firstDate.year,MONTHS.get(shorthand[2].toLowerCase()));
+      if(dateSpanMonths(from,to)>1&&["and",","].includes(shorthand[1].toLowerCase())&&!betweenCue(text,firstDate.index))return disjointDateConflict();
+      return dateRange(from,to,`${from} to ${to}`);
+    }
+    if(distinctMonths.size>1)return disjointDateConflict();
+    if(years.length>1)return dateConflict("Use explicit start and end months when a range contains both a month and another year.");
     return {
       from: monthKey(dates[0].year, dates[0].month),
       to: monthKey(dates[0].year, dates[0].month),
     };
   }
+  const hasBareMonth=years.length&&new RegExp(`\\b(?:in|during|for)\\s+${monthName}\\b`,"i").test(text);
+  if(hasBareMonth&&!exactDayRequest(text))return dateConflict("Specify a full month and year, for example November 2026.");
   return parseYearRange(text) ?? parseYearOnly(text);
 }
 
@@ -2114,6 +2175,7 @@ const DASHBOARD_QUERY_EXAMPLE = "Try: EV registrations in Maharashtra from Janua
 
 function unsupportedDashboardQueryIssue(query, ruleFilters) {
   const text = normalizeDashboardQueryText(query);
+  if (exactDayRequest(query)) return { intent: "exact_day", message: "Daily dates and weekly periods are not supported here; registration data is queried by month." };
   const unsupportedPatterns = [
     {
       intent: "comparison",
@@ -2153,7 +2215,7 @@ function unsupportedDashboardQueryIssue(query, ruleFilters) {
     {
       intent: "exact_day",
       pattern: /\b(?:on|as\s+of)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i,
-      message: "Daily dates are not supported; registration data is queried by month.",
+      message: "Daily dates and weekly periods are not supported here; registration data is queried by month.",
     },
   ];
 
@@ -2603,7 +2665,9 @@ function deterministicInterpretationEvidence(query, ruleFilters, rulePlan, vocab
       token === "last" ||
       token === "previous" ||
       token === "month" ||
-      token === "months"
+      token === "months" ||
+      (ruleFilters.dateInterpretation && /^(?:last|past|previous|first|current|year)/i.test(ruleFilters.dateInterpretation) &&
+        ["past","first","complete","completed","closed","full","calendar","year","current","this","date","ytd"].includes(token))
     ));
     evidence.push(interpretationEvidenceEntry("date", "exact", dateTokens.join(" ") || ruleFilters.dateInterpretation, [ruleFilters.from, ruleFilters.to].filter(Boolean)));
   }
@@ -5271,6 +5335,11 @@ function mapSavedRefreshInfo(groups) {
 }
 
 export function mapFiltersFromQuery(query, fallback = {}) {
+  if (exactDayRequest(query)) {
+    const error = new Error("The Map supports whole calendar months, not daily dates. Choose a month such as November 2026.");
+    error.statusCode = 400;
+    throw error;
+  }
   const ruleFilters = decodeWithRules(query ?? "");
   if (ruleFilters.locationError) {
     const error = new Error(ruleFilters.locationError);

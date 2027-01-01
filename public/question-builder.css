@@ -18,3 +18,8 @@
 @media(max-width:1000px){.question-builder-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.question-builder-fields label:first-child{grid-column:1/-1}}
 @media(max-width:480px){.question-builder-bottom{align-items:stretch;flex-direction:column}}
 @media(max-width:340px){.question-builder-fields{grid-template-columns:minmax(0,1fr)}}
+.question-builder-period{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.question-builder-period label{font-size:12px;font-weight:700;color:var(--demo-muted,#505a70)}
+.question-builder-period select{min-height:38px;min-width:0;max-width:100%;padding:6px 10px;border:1px solid #c2c5d8;border-radius:7px;background:var(--bg-surface,#fff);color:var(--demo-ink,#1a233a);font:inherit;font-size:13px}
+.question-builder-period small{font-size:11px;color:var(--demo-muted,#505a70);margin:0}
+@media(max-width:480px){.question-builder-period{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}.question-builder-period select{width:100%}}
