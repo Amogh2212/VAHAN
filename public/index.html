@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="/query-chat.css?v=5" />
     <link rel="stylesheet" href="/dashboard-overview.css?v=funrun31" />
     <link rel="stylesheet" href="/answer-coverage.css?v=1" />
-    <link rel="stylesheet" href="/overview-landing.css?v=2" />
+    <link rel="stylesheet" href="/overview-landing.css?v=funrun41" />
     <link rel="stylesheet" href="/question-builder.css?v=2" />
     <link rel="stylesheet" href="/question-shelf.css?v=1" />
   </head>
@@ -78,12 +78,19 @@
              </div>
            </details></section>
           </div>
-          <div class="section-label">Featured archive story</div>
+          <div class="archive-story-header"><div class="section-label">Featured archive story</div><div class="archive-story-toggle" role="group" aria-label="Featured registration story"><button type="button" id="storyDelhi" aria-pressed="true">Delhi archive</button><button type="button" id="storyNational" aria-pressed="false">Latest India</button></div></div><p class="archive-story-status" id="storyStatus" role="status" hidden></p>
           <div class="feature-grid">
-           <section class="surface snapshot" aria-labelledby="snapTitle">
+           <section class="surface snapshot" id="archiveDelhi" aria-labelledby="snapTitle">
             <div class="feature-head"><div><div class="eyebrow">Registration snapshot</div><h3 id="snapTitle">Delhi registrations fell after October</h3><p>September–December 2025 · All vehicles</p></div><span class="sourceLabel">Saved data</span></div>
             <p class="storyline">November recorded <strong>25,846 fewer registrations</strong> than October.</p><div class="barPlot" aria-label="Monthly registration counts" role="list"><div class="barCol" role="listitem"><strong>60,487</strong><span aria-hidden="true" style="height:96px"></span><small>Sep</small></div><div class="barCol" role="listitem"><strong>114,787</strong><span aria-hidden="true" style="height:182px"></span><small>Oct</small></div><div class="barCol" role="listitem"><strong>88,941</strong><span aria-hidden="true" style="height:141px"></span><small>Nov</small></div><div class="barCol" role="listitem"><strong>53,125</strong><span aria-hidden="true" style="height:84px"></span><small>Dec</small></div></div>
             <div class="feature-foot"><small>Source: VAHAN · Saved monthly totals</small><button class="example primary-link" data-overview-query="Vehicle registrations in Delhi from September to December 2025">Use this question <span>→</span></button></div>
+           </section>
+           <section class="surface snapshot" id="archiveNational" aria-labelledby="nationalStoryTitle" hidden>
+            <div class="feature-head"><div><div class="eyebrow">Registration snapshot</div><h3 id="nationalStoryTitle">Latest published national registrations</h3><p id="nationalStoryPeriod"></p></div><span class="sourceLabel">Published editions</span></div>
+            <p class="storyline" id="nationalStoryLine"></p>
+            <div class="barPlot" id="nationalStoryBars" aria-label="Published national monthly registration counts" role="list"></div>
+            <div class="feature-foot"><small>Source: VAHAN · published Insights counts</small><button class="example primary-link" id="nationalStoryQuery" data-overview-query="" disabled>Explore latest month <span>→</span></button></div>
+            <details class="national-story-sources"><summary>Edition verification times</summary><p>Each count is the published observation, not a newly collected figure.</p><ul id="nationalStorySources"></ul></details>
            </section>
            <section class="surface prompts" aria-labelledby="overviewExamplesTitle"><div class="eyebrow">Try a different question</div><h3 id="overviewExamplesTitle">What else can I ask?</h3><p class="promptIntro">Pick a question, then change the place, period, or vehicle type before you search.</p>
             <button class="example" data-overview-query="EV registrations in Delhi from January to November 2026"><span><b>How many EVs were registered?</b><small>Delhi · Jan–Nov 2026</small></span><i>→</i></button>
@@ -236,5 +243,6 @@
     <script src="/app.js?v=funrun31"></script>
     <script type="module" src="/question-builder.js?v=2"></script>
     <script type="module" src="/question-shelf.js?v=1"></script>
+    <script type="module" src="/overview-story.js?v=1"></script>
   </body>
 </html>

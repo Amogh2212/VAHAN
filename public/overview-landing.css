@@ -77,3 +77,18 @@
 
 .overview-method-link { color:#41369f; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
 .overview-method-link:focus-visible { outline:3px solid #4f46b8; outline-offset:3px; }
+
+.overview-landing .archive-story-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+.overview-landing .archive-story-header .section-label{margin:0}
+.overview-landing .archive-story-toggle{display:flex;flex-wrap:wrap;gap:3px}
+.overview-landing .archive-story-toggle button{background:white;color:#586174;border:1px solid #dde1e8;border-radius:7px;padding:5px 12px;min-height:34px;font-size:12px;font-weight:650}
+.overview-landing .archive-story-toggle button[aria-pressed=true]{color:#4338a8;background:#f3f1fd;border-color:#cbc5ef}
+.overview-landing .archive-story-status{font-size:12px;color:#586174;margin:0 0 10px}
+.overview-landing .national-story-sources{margin-top:7px;border-top:1px solid #eff0f6;padding:7px 0 0;font-size:12px;color:#586174}
+.overview-landing .national-story-sources summary{cursor:pointer;min-height:32px;padding:4px 0;color:#4338a8;font-weight:650}
+.overview-landing .national-story-sources p{margin:4px 0}
+.overview-landing .national-story-sources ul{padding-left:18px;margin:6px 0 2px}
+.overview-landing .national-story-sources li{margin:3px 0}
+@media(max-width:600px){.overview-landing .archive-story-toggle button{min-height:40px}.overview-landing .archive-story-header{row-gap:5px}}
+.overview-landing #nationalStoryBars .barCol span{max-width:170px}
+.overview-landing .archive-story-header{margin-top:10px}

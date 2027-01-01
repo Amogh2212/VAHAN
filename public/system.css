@@ -199,3 +199,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}thead{display:table-hea
 .filter-footer{flex-wrap:wrap}
 .filter-footer .filter-draft-problem{flex-basis:100%;font-size:12px;line-height:1.4;color:var(--warning-text);background:var(--warning-bg);padding:7px 9px;border-radius:6px;margin:0}
 @media(max-width:600px){.filter-selection-actions button,.filter-retry{min-height:40px}}
+@media(max-width:600px){
+ .filter-footer{padding:12px;gap:8px}
+ .filter-footer>div{display:flex;gap:6px}
+ .filter-footer button{min-height:40px;padding:8px 9px;font-size:12px;white-space:nowrap}
+}
