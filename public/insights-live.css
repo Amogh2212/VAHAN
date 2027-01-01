@@ -89,3 +89,25 @@
 }
 
 .insights-health-link{margin:12px 0 0!important;font-size:13px!important;font-weight:650}
+
+/* Long exact fuel-label mappings in methodology must reflow on narrow screens. */
+@media screen {
+  .source-card,.source-card details,.source-grid,.source-grid>div{min-width:0}
+  .source-grid{grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere}
+  .source-grid p,.source-grid li,.source-grid a,.source-grid code{overflow-wrap:anywhere;word-break:normal}
+}
+@media screen and (max-width:640px){.source-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Open a contextual state question without turning the full chart into a link. */
+.state-explore-trigger{display:block;min-width:0;text-align:left;padding:3px 4px;margin:-3px -4px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.state-explore-trigger:hover,.state-explore-trigger:focus-visible{background:#f1eefb;outline-offset:2px}
+.state-explore-name{display:inline;overflow-wrap:anywhere}.state-explore-arrow{margin-left:4px;color:#7468c7;font-style:normal;font-size:10px}
+.state-explore-trigger small{display:block;margin-top:4px}
+.insights-state-dialog{box-sizing:border-box;width:min(500px,calc(100% - 28px));max-height:calc(100% - 36px);padding:22px;border:1px solid #e0dcec;border-radius:15px;background:white;color:#202742;box-shadow:0 24px 80px #211b4d36;overflow:auto}
+.insights-state-dialog::backdrop{background:#201b3696;backdrop-filter:blur(3px)}
+.state-explore-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.state-explore-kicker{margin:0 0 5px;font-size:11px;font-weight:700;color:#4f46b8}.state-explore-head h2{margin:0;font-size:25px;letter-spacing:-.025em}
+.state-explore-close{width:36px;height:36px;min-width:36px;border:1px solid #e0ddec;border-radius:8px;background:#f6f5fc;color:#4c4866;font-size:24px;cursor:pointer}
+.state-explore-metric{display:grid;gap:4px;margin:16px 0;padding:14px;background:#f7f6fc;border:1px solid #e6e2f2;border-radius:9px}.state-explore-metric span{font-size:12px;color:#626577}.state-explore-metric strong{font-size:28px;font-weight:750;color:#493ca8;font-variant-numeric:tabular-nums}.state-explore-metric p{margin:0;font-size:12px;color:#626577}
+.state-explore-links{margin-bottom:10px}.state-explore-note{font-size:12px;line-height:1.55;color:#636577;margin:0}
+@media(max-width:420px){.insights-state-dialog{padding:16px}.state-explore-head h2{font-size:21px}.state-explore-links{display:grid}.state-explore-links a{min-width:0;max-width:100%;overflow-wrap:anywhere}}
+@media print{.state-explore-trigger{padding:0;margin:0;appearance:none!important;background:transparent!important;color:inherit!important;box-shadow:none!important}.state-explore-arrow{display:none!important}}

@@ -209,6 +209,10 @@
       }
       const note=document.createElement('small');note.textContent='Opens an editable question. New VAHAN figures may differ from this report.';
       if(draftLinks.length){actions.append(heading,links,note);heroCopy.append(actions);}
+      // Published state rankings can open editable exact-scope questions too.
+      // Keep the chart intact when the optional enhancement is unavailable.
+      import('./insights-state-explore.js').then(module=>module.setupStateExplore(current.month)).catch(()=>{});
+
     }
     if(editions.length<2)return;
     const make=(tag,cls,label)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(label!==undefined)el.textContent=label;return el;};

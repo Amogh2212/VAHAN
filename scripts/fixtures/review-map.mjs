@@ -60,7 +60,7 @@ export function reviewMapResponse(review,params) {
 }
 
 export function reviewStateRegistrationResponse(review,scope) {
- if(!scope||!states.includes(scope.state)||scope.rto||scope.fuelSegment||
+ if(!scope||!states.includes(scope.state)||scope.rto||(scope.fuelSegment!=null&&scope.fuelSegment!=='EV')||
     Object.entries(scope).some(([key,value])=>!["state","rto","from","to","fuelSegment"].includes(key)&&(!Array.isArray(value)||value.length)))return null;
  const params=new URLSearchParams({query:"matching registrations",from:scope.from??"",to:scope.to??""});
  const result=reviewMapResponse(review,params);
@@ -68,11 +68,26 @@ export function reviewStateRegistrationResponse(review,scope) {
  const item=result.data.states.find(row=>row.state===scope.state);
  if(!item)return null;
  const months=requestedMapMonths(scope.from,scope.to);
- const trend=months.map(month=>({month,count:review.editions.get(month).rows.get(scope.state).total}));
+ const countKey=scope.fuelSegment==='EV'?'evTotal':'total';
+ const trend=months.map(month=>({month,count:review.editions.get(month).rows.get(scope.state)[countKey]}));
  const peak=trend.reduce((best,row)=>row.count>best.count?row:best);
- return {filters:{...scope,aiProvider:"Filter editor"},dataStatus:"complete",summary:{total:item.total,
-   monthlyAverage:item.total/months.length,peakMonth:peak.month,peakMonthCount:peak.count},rows:[],trend,fuelBreakdown:[],
+ return {filters:{...scope,aiProvider:"Filter editor"},dataStatus:"complete",summary:{total:item[countKey],
+   monthlyAverage:item[countKey]/months.length,peakMonth:peak.month,peakMonthCount:peak.count},rows:[],trend,fuelBreakdown:[],
    freshness:{...result.data.freshness,source:review.source+" · private December 31 review"},
-   warnings:["Captured state totals only. This differs from the published December 29 report observation window. No live source fetch or RTO-level details."],
+   warnings:["Captured state aggregate only. This differs from the published December 29 report observation window. No live source fetch, individual fuel rows or RTO-level details."],
    persistenceStatus:"fixture",liveRefresh:null,scraper:{autoTriggered:false,failedRuns:[]}};
+}
+
+// Only the literal questions issued by the published state chart. No fuzzy or
+// model parsing in this portable review; arbitrary extra text is rejected.
+export function exactStateReviewQuery(query){
+ if(typeof query!=='string')return null;
+ const match=/^(Vehicle|EV) registrations in (.+) in (January|February|March|April|May|June|July|August|September|October|November|December) (20\d{2})$/i.exec(query);
+ if(!match)return null;
+ const [,subject,place,monthName,year]=match;
+ const canonical=place.toLowerCase()==='jammu and kashmir'?'Jammu & Kashmir':states.find(s=>s.toLowerCase()===place.toLowerCase());
+ if(!canonical)return null;
+ const index=['january','february','march','april','may','june','july','august','september','october','november','december'].indexOf(monthName.toLowerCase());
+ const month=year+'-'+String(index+1).padStart(2,'0');
+ return {state:canonical,rto:null,from:month,to:month,fuelSegment:subject.toLowerCase()==='ev'?'EV':null};
 }

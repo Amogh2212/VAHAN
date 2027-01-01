@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
-import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse} from './review-map.mjs';
+import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery} from './review-map.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
 const counts=[173348,148091,152806,173552,160256,135274,140476,137112,138070,259252,268441,164751];
@@ -74,8 +74,9 @@ return http.createServer(async(req,res)=>{
    // the already-published national aggregate. Never return a different scope
    // as if it answered an arbitrary offline question.
    if(reviewMode){
-     if(reviewMap&&body.filters){
-       const aggregate=reviewStateRegistrationResponse(reviewMap,body.filters);
+     if(reviewMap){
+       const scope=body.filters??exactStateReviewQuery(body.query);
+       const aggregate=reviewStateRegistrationResponse(reviewMap,scope);
        if(aggregate){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(aggregate));return;}
      }
      const exactNational = /^((?:EV|Vehicle) registrations) across India in (October|November) 2026$/i.exec(body.query ?? '');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {createFixtureServer} from './fixtures/e-dashboard.mjs';
-import {validateReviewMapData,reviewMapResponse} from './fixtures/review-map.mjs';
+import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery} from './fixtures/review-map.mjs';
 // A generated tiny contract fixture uses arbitrary but clearly synthetic
 // counts. The real private package is checked separately against captured data.
 const stateNames=['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu & Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal'];
@@ -14,6 +14,17 @@ assert.equal(result.status,200);assert.equal(result.data.coverage.availableState
 assert.equal(result.data.states[0].total,300);assert.equal(result.data.states[0].evTotal,40);assert.equal(result.data.states[0].rtoCount,null);
 assert.equal(reviewMapResponse(review,params('2026-09','2026-10')).status,400);
 assert.equal(reviewMapResponse(review,params('2026-11','2026-11','diesel registrations')).status,400);
+const reviewScope=exactStateReviewQuery('Vehicle registrations in Delhi in November 2026');
+assert.equal(reviewStateRegistrationResponse(review,reviewScope).summary.total,200);
+const evScope=exactStateReviewQuery('EV registrations in Delhi in November 2026');
+assert.equal(reviewStateRegistrationResponse(review,evScope).summary.total,30);
+assert.deepEqual(reviewStateRegistrationResponse(review,evScope).rows,[]);
+assert.equal(exactStateReviewQuery('EV registrations in Jammu and Kashmir in October 2026').state,'Jammu & Kashmir');
+for(const bad of ['Petrol registrations in Delhi in November 2026','EV registrations in Delhi in November 2026 please','EV registrations in Noida in November 2026','Vehicle registrations in Delhi and UP in November 2026'])assert.equal(exactStateReviewQuery(bad),null);
+assert.equal(reviewStateRegistrationResponse(review,{...evScope,from:'2026-09',to:'2026-09'}),null);
+assert.equal(reviewStateRegistrationResponse(review,{...evScope,fuelSegment:'NON_EV'}),null);
+assert.equal(reviewStateRegistrationResponse(review,{...evScope,selectedVehicleClasses:['MOTOR CAR']}),null);
+
 const bad=structuredClone(fixture);bad.editions[0].states[0].total+=1;assert.throws(()=>validateReviewMapData(bad),/sums/);
 const duplicate=structuredClone(fixture);duplicate.editions[0].states[1].state=duplicate.editions[0].states[0].state;assert.throws(()=>validateReviewMapData(duplicate),/invalid state/);
 const server=createFixtureServer({reviewMode:true,reviewMapData:fixture});
