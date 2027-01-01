@@ -13,6 +13,9 @@ Two small links in the monthly brief open an editable Dashboard question for the
 ## Experiment 4: understandable RTO readiness
 A compact coverage meter explains how many of the fixed 100 RTOs have complete source evidence for the latest snapshot. It distinguishes incomplete collection, complete collection with no verified Daily comparison, unknown counts and ready data. Prior-month/previous-day comparison rows are never used as current coverage. Existing report details, dates and rank controls remain unchanged.
 
+## Private review server
+Run `npm run preview:fun-run` from the branch or `node scripts/run-fun-run-preview.mjs` in a standalone review bundle. It binds localhost only, labels all pages, blocks external script/data connections with CSP, and does not contact VAHAN/Neon/Render/Groq. Four exact October/November country queries reproduce Dec 29 published aggregates, not new fetches; Noida and Maharashtra comparison examples use existing explicitly labelled fixtures. Other queries are rejected rather than returning unrelated figures. January RTO readiness uses the recorded 2/100 coverage example without inventing individual data.
+
 ## Checks
 - `npm run check:fun-run:parser` validates all generated scopes, fuel/vehicle combinations and single-, same-year and cross-year date ranges. A mocked repair provider exercises a conflicting location.
 - `npm run check:fun-run:browser` runs isolated fixture-based browser checks (requires the normal Playwright Chromium installation; optionally set `VAHAN_TEST_CHROMIUM` to an installed executable). It verifies no fetch when staging, one explicit Search, validation, keyboard focus and mobile widths.

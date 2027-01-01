@@ -56,7 +56,7 @@ function fixtureSegmentCounts(scope, expectedTotal) {
   const parts=group.slice(0,-1).map(n=>Math.floor(after*n/full.summary.total)-Math.floor(before*n/full.summary.total));
   return [...parts,expectedTotal-parts.reduce((sum,n)=>sum+n,0)];
 }
-export function createFixtureServer() {
+export function createFixtureServer({reviewMode=false}={}) {
 let requests=[];
 return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let data,status=200;
@@ -68,6 +68,26 @@ return http.createServer(async(req,res)=>{
    const demoPrevious = body.query === comparisonPriorQuery || exactDemoScope(comparisonPriorFixture.filters);
    const narrowed=noidaSlice(body.filters ?? (body.query==="Vehicle registrations in Noida from January to November 2023"
      ? {...comparisonPriorFixture.filters,to:"2023-11"} : null));
+   // The downloadable review uses only exact, explicitly labelled fixtures or
+   // the already-published national aggregate. Never return a different scope
+   // as if it answered an arbitrary offline question.
+   if(reviewMode){
+     const exactNational = /^((?:EV|Vehicle) registrations) across India in (October|November) 2026$/i.exec(body.query ?? '');
+     if(exactNational){
+       const month=exactNational[2].toLowerCase()==='october'?'2026-10':'2026-11';
+       const counts=month==='2026-10'?{total:3216119,ev:359227}:{total:4206971,ev:348333};
+       const isEV=/^EV/i.test(exactNational[1]),total=isEV?counts.ev:counts.total;
+       data={filters:{state:null,rto:null,from:month,to:month,fuelSegment:isEV?'EV':null,selectedFuelTypes:isEV?['ELECTRIC(BOV)','PURE EV']:[]},dataStatus:'complete',
+         summary:{total,monthlyAverage:total,peakMonth:month,peakMonthCount:total},rows:[],trend:[{month,count:total}],fuelBreakdown:[],
+         freshness:{source:'Published VAHAN report · December 29 verification, offline reproduction',latestMonth:month},
+         warnings:['Historical published aggregate only. Detailed fuel rows and live refresh are disabled in this review.'],persistenceStatus:'fixture',liveRefresh:null,scraper:{autoTriggered:false,failedRuns:[]}};
+       res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return;
+     }
+     const demoMaharashtra = /^two[- ]wheeler registrations in Maharashtra in 2024$/i.test(body.query??'');
+     if(!demoCurrent&&!demoPrevious&&!narrowed&&!demoMaharashtra){
+       res.writeHead(422,{'content-type':'application/json'});res.end(JSON.stringify({error:'Offline review: no matching saved example for this query. Try the report links or vehicle registrations in Noida in 2024.'}));return;
+     }
+   }
    data=structuredClone(demoCurrent ? comparisonFixture : demoPrevious ? comparisonPriorFixture : narrowed ?? fixture);
    if (body.includeComparisons === true && demoCurrent) {
      data.comparisons = await buildDashboardComparisons(data, comparisonFixtureRows, { now: comparisonFixtureNow });
@@ -106,7 +126,7 @@ return http.createServer(async(req,res)=>{
  else if(url.pathname==='/api/rto-daily/search')data={matches:[{state:'Uttar Pradesh',rto:'NOIDA - UP16'}]};
  else if(url.pathname==='/api/rto-daily/status')data={state:'Uttar Pradesh',rto:'NOIDA - UP16',status:{lastSnapshotDate:'2024-12-31',pinned:false,job:null}};
  else if(url.pathname==='/api/rto-daily/trend')data={rows:[{snapshotDate:'2024-12-29',targetMonth:'2024-12',vehicleCount:150,dailyDelta:null,qualityStatus:'verified fixture'},{snapshotDate:'2024-12-30',targetMonth:'2024-12',vehicleCount:162,dailyDelta:12,qualityStatus:'verified fixture'},{snapshotDate:'2024-12-31',targetMonth:'2024-12',vehicleCount:177,dailyDelta:15,qualityStatus:'verified fixture'}]};
- else if(url.pathname==='/api/rto-reports/readiness')data={ready:false,expectedRtos:100,completedRtos:0,reasons:['Fixture: no completed collection cycle.']};
+ else if(url.pathname==='/api/rto-reports/readiness')data=reviewMode?{run:{snapshotDate:'2027-01-01',completedAt:'2027-01-01T16:48:28Z'},expectedRtos:100,completeRtos:2,previousDayEligibleRtos:97,collectionEligible:false,dailyRegistrationEligible:false,currentCycleEvidence:[],reason:'collection_incomplete'}:{ready:false,expectedRtos:100,completedRtos:0,reasons:['Fixture: no completed collection cycle.']};
  else if(url.pathname==='/api/rto-reports/batches')data={batches:[]};
  else if(url.pathname==='/api/rto-insights/coverage')data={summary:{},warnings:[],sources:[]};
  else if(url.pathname==='/api/rto-insights/summary')data={rows:[],summary:{},warnings:[]};
@@ -116,6 +136,11 @@ return http.createServer(async(req,res)=>{
  if(data!==undefined){res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data));return;}
  const filename=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
  if(!filename.startsWith(root+path.sep)){res.writeHead(403).end();return;}
- try{const content=await fs.readFile(filename);res.writeHead(200,{'content-type':({'.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.svg':'image/svg+xml','.html':'text/html'})[path.extname(filename)]||'application/octet-stream','cache-control':'no-store'});res.end(content);}catch{res.writeHead(404).end();}
+ try{let content=await fs.readFile(filename);
+ if(reviewMode && filename.endsWith('.html')){
+   const banner='<div role="note" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access</div>';
+   content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
+ }
+ res.writeHead(200,{...(reviewMode?{'content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"}:{}),'content-type':({'.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.webp':'image/webp','.png':'image/png','.ico':'image/x-icon','.json':'application/json','.svg':'image/svg+xml','.html':'text/html'})[path.extname(filename)]||'application/octet-stream','cache-control':'no-store'});res.end(content);}catch{res.writeHead(404).end();}
 });
 }
