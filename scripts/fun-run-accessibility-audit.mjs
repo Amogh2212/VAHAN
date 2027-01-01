@@ -26,7 +26,7 @@ try{
  await page.goto(base+'/');await page.locator('#questionBuilder summary').click();await page.locator('#questionShelf summary').click();await scan('Overview builder and shelf');await page.locator('#openFilters').click();await page.locator('.filter-sheet').waitFor();await scan('Dashboard filter dialog');await page.keyboard.press('Escape');
  await page.goto(base+'/compare.html');await page.locator('#leftQuery').fill('Vehicle registrations in Noida in 2024');await page.locator('#rightQuery').fill('Vehicle registrations in Noida in 2023');await page.locator('#compareBtn').click();await page.locator('#copyCompareSetup').waitFor();await scan('Compare results');await page.locator('#copyCompareSetup').click();await page.locator('#compareShareDialog').waitFor();await scan('Compare share dialog');await page.keyboard.press('Escape');
  if(capture){await page.goto(base+'/map.html');await page.locator('.map-rankings button').first().waitFor();await scan('Map results');await page.locator('#openMapStateTable').click();await scan('Map table dialog');await page.keyboard.press('Escape');}
- await page.goto(base+'/rto-reports.html');await page.waitForTimeout(200);await scan('RTO reports');
+ await page.goto(base+'/rto-reports.html');await page.waitForTimeout(200);await scan('RTO reports');if(capture){await page.locator('#rtoCoverageReviewBtn').click();await scan('RTO coverage details');await page.keyboard.press('Escape');}
  await page.goto(base+'/rto-trends.html');await page.waitForTimeout(200);await scan('RTO trends');
  await page.goto(base+'/rto-insights.html');await page.waitForTimeout(200);await scan('Local RTO insights');
  await page.goto(base+'/account.html');await page.waitForTimeout(200);await scan('Account visitor');

@@ -137,6 +137,7 @@ function renderReadiness() {
   note.hidden = !source.note;
   note.textContent = source.note;
   note.dataset.status = source.status;
+  VahanRtoReadiness.setupReview?.(readiness);
 }
 
 function activeEvidenceReadiness() {
@@ -1391,6 +1392,7 @@ function renderError(message) {
   document.querySelector("#rtoReportFetchCoverage").hidden = true;
   document.querySelector("#rtoReportCoverageMeter").hidden = true;
   document.querySelector("#rtoReportCoverageNote").hidden = true;
+  VahanRtoReadiness.setupReview?.(null);
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
     tab.disabled = true;
     tab.setAttribute("aria-disabled", "true");
