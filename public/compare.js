@@ -838,6 +838,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
 
 document.querySelector('#barChartMode').addEventListener('click', () => ComparisonChart.setMode('bar'));
 document.querySelector('#lineChartMode').addEventListener('click', () => ComparisonChart.setMode('line'));
+document.querySelector('#differenceChartMode').addEventListener('click', () => ComparisonChart.setMode('difference'));
 
 monthModeBtn.addEventListener("click", () => setMode("month"));
 locationModeBtn.addEventListener("click", () => setMode("location"));

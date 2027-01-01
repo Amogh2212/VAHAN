@@ -89,14 +89,22 @@ window.ComparisonChart = (() => {
     if (!keys.length || maps.every(map => map.size === 0)) { target.innerHTML = '<p class="compare-empty">No monthly comparison data is available for these queries.</p>'; return; }
     const labels = [scopeLabel(left,leftQuery || 'Baseline'),scopeLabel(right,rightQuery || 'Comparison')];
     const sameScopeLabel = labels[0] === labels[1];
-    const legendItems = labels.map((label, i) => `<span><i aria-hidden="true" class="legend-swatch ${i ? 'right' : 'left'}"></i><strong>${i ? 'B' : 'A'}${aligned ? ` · ${years[i][0]}` : ''}</strong>${sameScopeLabel ? '' : ` ${escape(label)}`}</span>`).join('');
-    const max = Math.max(1,...maps.flatMap(map => [...map.values()]));
-    const ceiling = Math.ceil(max / 4 / (10 ** Math.floor(Math.log10(max/4)))) * (10 ** Math.floor(Math.log10(max/4))) * 4;
+    const legendItems = labels.map((label, i) => `<span>${mode==='difference'?'':`<i aria-hidden="true" class="legend-swatch ${i ? 'right' : 'left'}"></i>`}<strong>${i ? 'B' : 'A'}${aligned ? ` · ${years[i][0]}` : ''}</strong>${sameScopeLabel ? '' : ` ${escape(label)}`}</span>`).join('');
+    const differenceMode = mode === 'difference';
+    // Never turn stale, provisional or incomplete comparison evidence into a
+    // formal monthly difference. Both returned totals must reconcile.
+    const differenceReady = [left,right].every(data => {
+      const coverage = window.VahanAnswerCoverage?.model(data);
+      return ['complete','live'].includes(data.dataStatus) && (!data.liveRefresh || data.liveRefresh.status === 'complete')
+        && coverage && coverage.returned === coverage.requested && !coverage.counts.provisional
+        && !coverage.counts.conflict && !coverage.displayMalformed && !coverage.proofMalformed && !coverage.totalConflict
+        && Number.isSafeInteger(data.summary?.total) && data.summary.total >= 0;
+    });
     const narrow = target.clientWidth <= 620;
     const width = plotWidth(target.clientWidth, keys.length), height = 260;
-    const x0 = narrow ? 42 : 70, endPadding = narrow ? 12 : 20, y0 = 26, bottom = 218;
+    const x0 = narrow ? (differenceMode ? 52 : 42) : 70, endPadding = narrow ? 12 : 20, y0 = 26, bottom = 218;
     const step = (width-x0-endPadding)/keys.length;
-    const x = i => x0+step*(i+.5), y = value => bottom-value/ceiling*(bottom-y0);
+    const x = i => x0+step*(i+.5);
     const monthLabel = key => aligned ? months[Number(key)-1] : `${months[Number(key.slice(5))-1]} ${key.slice(0,4)}`;
     const valueText = (value, data, month) => {
       if (value !== undefined) return number.format(value);
@@ -108,17 +116,24 @@ window.ComparisonChart = (() => {
       const a = maps[0].get(key), b = maps[1].get(key);
       const [aMonth, bMonth] = aligned ? [`${years[0][0]}-${key}`, `${years[1][0]}-${key}`] : [key, key];
       const dates = aligned ? `A: ${aMonth}; B: ${bMonth}` : key;
-      const gap = a === undefined || b === undefined ? 'Unavailable' : `${b-a>0?'+':''}${number.format(b-a)}`;
+      const delta = a === undefined || b === undefined ? null : b-a;
+      const gap = delta === null ? 'Unavailable' : differenceMode && !differenceReady ? 'Withheld' : `${delta>0?'+':''}${number.format(delta)}`;
       const aLabel = valueText(a, left, aMonth), bLabel = valueText(b, right, bMonth);
-      return {key,a,b,aMonth,bMonth,aLabel,bLabel,gap,label:monthLabel(key),detail:`${dates} · A: ${aLabel} · B: ${bLabel} · Difference (B − A): ${gap}`};
+      return {key,a,b,aMonth,bMonth,aLabel,bLabel,gap,delta:differenceReady?delta:null,label:monthLabel(key),detail:`${dates} · A: ${aLabel} · B: ${bLabel} · Difference (B − A): ${gap}`};
     });
-    const biggest = observationsOnly ? null : biggestPairedDifference([left,right], rows);
+    const deltas = rows.filter(row => row.delta !== null);
+    const max = differenceMode ? Math.max(2,...deltas.map(row=>Math.abs(row.delta))) : Math.max(1,...maps.flatMap(map => [...map.values()]));
+    const divisions = differenceMode ? 2 : 4;
+    const magnitude = 10 ** Math.floor(Math.log10(max/divisions));
+    const ceiling = Math.ceil(max/divisions/magnitude)*magnitude*divisions;
+    const y = differenceMode ? value => (y0+bottom)/2-value/ceiling*(bottom-y0)/2 : value => bottom-value/ceiling*(bottom-y0);
+    const biggest = observationsOnly || (differenceMode && !differenceReady) ? null : biggestPairedDifference([left,right], rows);
     const prompt = biggest
       ? `Largest monthly difference: ${biggest.label} · B ${number.format(Math.abs(biggest.b-biggest.a))} ${biggest.b > biggest.a ? "higher" : "lower"} than A.`
       : "Select a month to see exact counts.";
     let svg = Array.from({length:5},(_,i) => {
-      const value=ceiling*i/4, pos=y(value);
-      return `<line class="comparison-grid" x1="${x0}" x2="${width-endPadding}" y1="${pos}" y2="${pos}"/><text class="comparison-axis" x="${x0-10}" y="${pos+4}" text-anchor="end">${narrow ? compactNumber.format(value) : number.format(value)}</text>`;
+      const value=differenceMode ? ceiling*(i-2)/2 : ceiling*i/4, pos=y(value);
+      return `<line class="comparison-grid${differenceMode && value===0?' comparison-zero':''}" x1="${x0}" x2="${width-endPadding}" y1="${pos}" y2="${pos}"/><text class="comparison-axis" x="${x0-10}" y="${pos+4}" text-anchor="end">${narrow ? compactNumber.format(value) : number.format(value)}</text>`;
     }).join('');
     if (mode === 'line' && !observationsOnly) maps.forEach((map,side) => {
       let segment=[];
@@ -127,14 +142,20 @@ window.ComparisonChart = (() => {
     });
     rows.forEach((row,i) => {
       svg += `<g tabindex="${row.key === (selectedKey ?? keys[0]) ? 0 : -1}" role="button" class="comparison-month" aria-pressed="${row.key === selectedKey}" aria-label="${escape(row.detail)}" data-month-key="${escape(row.key)}"><rect class="comparison-hit" x="${x0+step*i}" y="${y0}" width="${step}" height="${bottom-y0+40}"/>`;
-      [row.a,row.b].forEach((value,side) => {
+      if (differenceMode) {
+        if (row.delta !== null) {
+          const size = Math.min(30,step*.6), pos = y(row.delta), zero = y(0);
+          const color = row.delta>0?'positive':row.delta<0?'negative':'zero';
+          svg+=`<rect class="comparison-delta-mark ${color}" x="${x(i)-size/2}" y="${Math.min(pos,zero)}" width="${size}" height="${Math.max(row.delta===0?2:0,Math.abs(pos-zero))}" rx="2"/>`;
+        }
+      } else [row.a,row.b].forEach((value,side) => {
         if(value === undefined) return;
         const color=side?'right':'left';
         if(mode === 'bar') { const barWidth=Math.min(17,step*.28); svg+=`<rect class="comparison-mark ${color}" x="${x(i)+(side?2:-barWidth-2)}" y="${y(value)}" width="${barWidth}" height="${Math.max(value===0?1:0,bottom-y(value))}" rx="2"/>`; }
         else if (side) svg+=`<rect class="comparison-mark right comparison-diamond" x="${x(i)-3}" y="${y(value)-3}" width="6" height="6" transform="rotate(45 ${x(i)} ${y(value)})"/>`;
         else svg+=`<circle class="comparison-mark ${color}" cx="${x(i)}" cy="${y(value)}" r="4"/>`;
       });
-      if (row === biggest) {
+      if (!differenceMode && row === biggest) {
         svg += `<circle class="comparison-peak-mark" cx="${x(i)}" cy="${Math.max(19, Math.min(y(row.a),y(row.b))-8)}" r="3" aria-hidden="true"/>`;
       }
       if (!narrow || rows.length <= 4 || (aligned && step >= 26) || i % 2 === 0) {
@@ -147,8 +168,12 @@ window.ComparisonChart = (() => {
     const incomplete = [left,right].some(data => !available(data) || ['partial','refreshing','stale'].includes(data.dataStatus));
     const axisNote = aligned ? 'Calendar months aligned across years.' : '';
     const coverageNote = incomplete || rows.some(row => row.a === undefined || row.b === undefined) ? 'Blank months aren’t zeros.' : '';
-    const chartNote = [sameScopeLabel ? `${labels[0]}.` : '', axisNote, coverageNote, observationsOnly ? 'Long range: showing observed months only.' : '', 'Select a month to open its breakdown.'].filter(Boolean).join(' ');
-    target.innerHTML = `<div class="comparison-legend${sameScopeLabel ? ' is-shared' : ''}" data-chart-mode="${mode}">${legendItems}</div>${chartNote ? `<p class="comparison-note">${escape(chartNote)}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><defs><pattern id="compareBPattern" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" class="compare-b-base"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" class="compare-b-stripe"/></pattern></defs><text class="comparison-axis" x="${x0}" y="14">Registrations</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll" tabindex="0" role="region" aria-label="Scroll monthly values"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${row.aLabel}</td><td>${row.bLabel}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
+    const differenceNote = differenceMode ? !differenceReady
+      ? 'Differences withheld: both sides need complete, reconciled closed-month data.'
+      : deltas.length ? 'B minus A in registrations. Green is higher, red is lower; no bar means no matched observation.'
+        : 'No matched calendar months. Use comparable date ranges to plot a difference.' : '';
+    const chartNote = [sameScopeLabel ? `${labels[0]}.` : '', axisNote, coverageNote, differenceNote, observationsOnly ? 'Long range: showing observed months only.' : '', 'Select a month to open its breakdown.'].filter(Boolean).join(' ');
+    target.innerHTML = `<div class="comparison-legend${sameScopeLabel ? ' is-shared' : ''}" data-chart-mode="${mode}">${legendItems}</div>${chartNote ? `<p class="comparison-note">${escape(chartNote)}</p>` : ""}<div class="comparison-plot-scroll"><svg class="comparison-plot" viewBox="0 0 ${width} ${height}" style="min-width:${width}px" role="group" aria-label="${differenceMode?'Diverging difference':mode === 'bar'?'Grouped bar':'Two-line'} chart of monthly registrations"><defs><pattern id="compareBPattern" width="5" height="5" patternUnits="userSpaceOnUse"><rect width="5" height="5" class="compare-b-base"/><path d="M-1 1L1 -1M0 5L5 0M4 6L6 4" class="compare-b-stripe"/></pattern></defs><text class="comparison-axis" x="${x0}" y="14">${differenceMode?'Difference (B − A)':'Registrations'}</text>${svg}</svg></div><p class="comparison-detail" aria-live="polite">Select a month to see exact counts.</p><details class="comparison-data"><summary>Monthly values</summary><div class="comparison-table-scroll" tabindex="0" role="region" aria-label="Scroll monthly values"><table><caption>Monthly comparison${aligned?` · A ${years[0][0]}, B ${years[1][0]}`:''}</caption><thead><tr><th scope="col">Month</th><th scope="col">A</th><th scope="col">B</th><th scope="col">Difference (B − A)</th></tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${escape(row.label)}</th><td>${row.aLabel}</td><td>${row.bLabel}</td><td>${row.gap}</td></tr>`).join('')}</tbody></table></div></details>`;
     const table = target.querySelector('.comparison-data');
     table.open = tableOpen;
     target.querySelector('.comparison-plot-scroll').scrollLeft = plotScroll;
@@ -218,7 +243,7 @@ window.ComparisonChart = (() => {
   }
   function setMode(next) {
     mode=next;
-    for(const kind of ['bar','line']) {const button=document.querySelector(`#${kind}ChartMode`);button.classList.toggle('active',mode===kind);button.setAttribute('aria-pressed',String(mode===kind));}
+    for(const kind of ['bar','line','difference']) {const button=document.querySelector(`#${kind}ChartMode`);button.classList.toggle('active',mode===kind);button.setAttribute('aria-pressed',String(mode===kind));}
     if(saved) render(...saved);
   }
   // Refit the axes to the panel width while keeping a compact, fixed plot height.

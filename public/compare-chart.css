@@ -63,3 +63,8 @@
 .comparison-detail-month { color: var(--text-primary); }
 .comparison-value.left strong { color: var(--comparison-left); }
 .comparison-value.right strong { color: var(--comparison-right); }
+
+.comparison-delta-mark.positive { fill: #137c53; }
+.comparison-delta-mark.negative { fill: #b53541; }
+.comparison-delta-mark.zero { fill: var(--text-secondary); }
+.comparison-grid.comparison-zero { stroke: var(--text-secondary); stroke-width: 1.5; }

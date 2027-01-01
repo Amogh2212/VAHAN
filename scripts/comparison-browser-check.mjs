@@ -91,6 +91,43 @@ try{
     assert.equal(await page.locator('#doubleBarChart svg polyline').count(),2);await page.screenshot({path:path.join(out,'line-desktop.png'),fullPage:true});
     await compare('left 2025','right 2026');assert.equal(await page.locator('#lineChartMode').getAttribute('aria-pressed'),'true');
   });
+  await check('Difference mode is signed, reconciled, reversible and read-only',async()=>{
+    const count=requests.length;await page.locator('#differenceChartMode').focus();await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#differenceChartMode').getAttribute('aria-pressed'),'true');
+    assert.equal(requests.length,count);assert.equal(await page.locator('.comparison-zero').count(),1);
+    assert.equal(await page.locator('.comparison-delta-mark.positive').count(),3);
+    assert.equal(await page.locator('.comparison-delta-mark.zero').count(),1);
+    assert.equal(await page.locator('.comparison-delta-mark.negative').count(),0);
+    await page.locator('.comparison-month').nth(1).press('Enter');
+    assert.match(await page.locator('.comparison-detail').innerText(),/Difference \(B − A\): \+100/);
+    await page.locator('#swapQueries').click();await ready();
+    assert.equal(await page.locator('.comparison-delta-mark.negative').count(),3);
+    assert.equal(await page.locator('.comparison-delta-mark.positive').count(),0);
+    await page.screenshot({path:path.join(out,'difference-desktop.png'),fullPage:true});
+    await compare('gap 2025','right 2026');
+    assert.equal(await page.locator('.comparison-delta-mark').count(),0);
+    assert.match(await page.locator('.comparison-note').innerText(),/Differences withheld/);
+    await page.locator('.comparison-month').nth(1).focus();
+    assert.match(await page.locator('.comparison-detail').innerText(),/A: Unavailable/);
+    await page.evaluate(()=>{
+      const point=(month,count)=>({dataStatus:'complete',rows:[{}],summary:{total:count},filters:{from:month,to:month},trend:[{month,count}]});
+      ComparisonChart.render(point('2025-12',100),point('2026-01',125),'December','January');
+    });
+    assert.equal(await page.locator('.comparison-delta-mark').count(),0);
+    assert.match(await page.locator('.comparison-note').innerText(),/No matched calendar months/);
+    await page.evaluate(()=>{
+      const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).format(new Date());
+      const data={dataStatus:'complete',rows:[{}],summary:{total:10},filters:{from:month,to:month},trend:[{month,count:10}]};
+      ComparisonChart.render(data,data,'A','B');
+    });
+    assert.equal(await page.locator('.comparison-delta-mark').count(),0);
+    assert.match(await page.locator('.comparison-note').innerText(),/Differences withheld/);
+    await compare('left 2025','right 2026');
+    await page.setViewportSize({width:320,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.setViewportSize({width:1440,height:1000});
+    await page.locator('#lineChartMode').click();
+  });
   await check('Swap exchanges scopes, values, queries and gap direction',async()=>{
     await page.locator('#swapQueries').click();await ready();assert.equal(await page.locator('#leftQuery').inputValue(),'right 2026');assert.equal(await page.locator('#leftTotal').innerText(),'1,200');assert.match(await page.locator('#deltaSummary').innerText(),/-600|−600/);
   });

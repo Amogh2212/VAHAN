@@ -46,6 +46,10 @@ try{
  const evidenceText=await fs.readFile(await evidenceCsv.path(),'utf8');
  assert.match(evidenceText,/Captured offline comparison only/);
  assert.match(evidenceText,/1444,209/);assert.match(evidenceText,/no independent Dashboard\/Compare observation/);
+ await page.getByRole('link',{name:'Open Map month'}).last().click();
+ await page.locator('.map-rankings button').first().waitFor();
+ assert.equal(await page.locator('#mapFrom').inputValue(),'2026-11');
+ assert.match(await page.locator('#coverageText').textContent(),/36 \/ 36/);
 
  if(map.editions.some(e=>e.month==='2026-09')){
   await page.getByRole('link',{name:'Review guide →'}).click();
@@ -72,6 +76,13 @@ try{
  assert.match(await page.locator('#answerHeading').textContent(),/Demo:/);
  assert.equal(await page.locator('#copyAnswerSummary').isDisabled(),true);
  assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeDemo+1);
+ await page.goto(base+'/__review-guide');await page.getByRole('link',{name:'Stage Noida example'}).click();
+ await page.waitForFunction(()=>document.querySelector('#leftQuery')?.value.toLowerCase().includes('noida'));
+ await page.locator('#compareBtn').click();
+ await page.locator('#differenceChartMode').waitFor();
+ await page.locator('#differenceChartMode').click();
+ assert.equal(await page.locator('.comparison-delta-mark').count(),12);
+ assert.equal(await page.locator('.comparison-zero').count(),1);
  assert.deepEqual(errors,[]);
- console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison and captured data health.');
+ console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison captured data health, exact Map link and signed chart.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}
