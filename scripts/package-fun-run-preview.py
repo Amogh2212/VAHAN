@@ -37,6 +37,7 @@ node scripts/run-fun-run-preview.mjs 8476 --open
 
 Try:
 - Overview → Build a question, choose a place/date/fuel, then Use question.
+- Overview → Saved questions: explicitly save and reuse editable drafts, kept only on this browser.
 - Insights → Sources & methodology → Check consistency across saved views. Compare captured Map and report observation windows (not a live check).
 - Insights → State performance → select a state name, then stage a question or (in Biggest Movers) a comparison. Captured Oct/Nov state examples work after explicit Search/Compare; other months are held.
 - Insights → Explore this month → All registrations or Electric registrations.

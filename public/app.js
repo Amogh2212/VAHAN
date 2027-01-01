@@ -77,6 +77,7 @@ overviewQueryForm?.addEventListener("submit", (event) => {
 document.querySelectorAll("[data-overview-query]").forEach((button) => {
   button.addEventListener("click", () => {
     overviewQueryInput.value = button.dataset.overviewQuery;
+    overviewQueryInput.dispatchEvent(new Event("input", { bubbles: true }));
     overviewQueryInput.focus();
   });
 });

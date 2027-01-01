@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v3" />
     <link rel="stylesheet" href="/overview-landing.css?v=1" />
     <link rel="stylesheet" href="/question-builder.css?v=1" />
+    <link rel="stylesheet" href="/question-shelf.css?v=1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
@@ -55,6 +56,15 @@
                  <button type="submit" id="stageBuilderQuery" class="builder-stage">Use question <span aria-hidden="true">→</span></button>
                </div>
              </form>
+           </details>
+           <details id="questionShelf" class="question-shelf">
+             <summary><span>Saved questions</span><span id="questionShelfCount" class="question-shelf-count" hidden></span><small>Reuse your own drafts</small></summary>
+             <div class="question-shelf-content">
+               <p id="questionShelfHelp">Keep up to 12 questions on this browser only. Dates stay as written; nothing is searched automatically.</p>
+               <button type="button" id="saveQuestionDraft" class="question-shelf-save" disabled>Save current question</button>
+               <ul id="questionShelfList" aria-label="Saved questions"></ul>
+               <p id="questionShelfStatus" role="status" aria-live="polite"></p>
+             </div>
            </details></section>
           </div>
           <div class="section-label">Featured archive story</div>
@@ -192,5 +202,6 @@
     <script src="/map-compare-handoff.js?v=2"></script>
     <script src="/app.js?v=dashboard-overview-v8"></script>
     <script type="module" src="/question-builder.js?v=1"></script>
+    <script type="module" src="/question-shelf.js?v=1"></script>
   </body>
 </html>

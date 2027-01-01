@@ -1,0 +1,17 @@
+.question-shelf{margin-top:12px;border-top:1px solid var(--demo-line,#dce0ec);padding-top:12px;min-width:0}
+.question-shelf summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;list-style:none;width:fit-content;max-width:100%;font-size:13px;font-weight:750;color:var(--demo-accent,#4338a8);cursor:pointer}
+.question-shelf summary::-webkit-details-marker{display:none}
+.question-shelf summary::before{content:'+';display:grid;place-items:center;width:19px;height:19px;background:var(--demo-tint,#f2f1fb);border:1px solid var(--demo-line,#dce0ec);border-radius:5px;font-size:15px}
+.question-shelf[open] summary::before{content:'−'}.question-shelf summary small{margin:0;font-weight:500}
+.question-shelf-count{padding:2px 6px;border-radius:9px;background:#eeecfa;color:#4338a8;font-size:10px}.question-shelf-count[hidden]{display:none}
+.question-shelf-content{padding-top:12px;display:grid;gap:8px;min-width:0}.question-shelf-content>p{margin:0;font-size:12px;color:var(--demo-muted,#505a70);line-height:1.45}
+.question-shelf-save{justify-self:start;min-height:40px;padding:7px 12px;border:1px solid #bdb5e0;border-radius:7px;background:#f7f6fc;color:#4338a8;font:inherit;font-size:13px;font-weight:700;cursor:pointer}.question-shelf-save:disabled{opacity:.6;cursor:not-allowed}
+#questionShelfList{display:grid;gap:6px;list-style:none;margin:0;padding:0;min-width:0}
+.question-shelf-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start;min-width:0;border:1px solid #e1deed;border-radius:8px;background:#fff;padding:4px 7px}
+.question-shelf-use,.question-shelf-remove{min-height:40px;font:inherit;cursor:pointer;border:0;background:transparent;border-radius:6px}
+.question-shelf-use{display:block;color:#40369c;text-align:left;padding:8px;line-height:1.4;font-size:13px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
+.question-shelf-use::after{content:' →';color:#796cc7}
+.question-shelf-remove{color:#66667b;padding:7px 8px;font-size:12px}.question-shelf-use:hover,.question-shelf-remove:hover{background:#f2f0fa}
+.question-shelf-empty{padding:10px 0;color:#656b7f;font-size:12px;line-height:1.45}
+#questionShelfStatus:empty{display:none}
+@media(max-width:360px){.question-shelf-row{gap:4px;padding:3px}.question-shelf-use{padding:7px 4px}.question-shelf-remove{padding:7px 4px}}
