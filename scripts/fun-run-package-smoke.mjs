@@ -57,6 +57,16 @@ try{
  assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,before);
  await page.locator('#compareBtn').click();
  await page.waitForFunction(()=>document.querySelector('#leftTotal')?.textContent.replace(/\D/g,'')==='359227'&&document.querySelector('#rightTotal')?.textContent.replace(/\D/g,'')==='348333');
+ await page.goto(base+'/__review-guide');
+ const beforeDemo=(await page.request.get(base+'/__requests').then(r=>r.json())).length;
+ await page.getByRole('link',{name:'Simulate busy source'}).click();
+ await page.waitForFunction(()=>document.querySelector('#overviewQueryInput')?.value.startsWith('Demo: busy source'));
+ assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeDemo);
+ await page.locator('#overviewAsk').click();
+ await page.waitForFunction(()=>document.querySelector('#sourceStatusPill')?.textContent==='Saved only');
+ assert.match(await page.locator('#answerHeading').textContent(),/Demo:/);
+ assert.equal(await page.locator('#copyAnswerSummary').isDisabled(),true);
+ assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeDemo+1);
  assert.deepEqual(errors,[]);
  console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison and captured data health.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}

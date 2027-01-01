@@ -15,6 +15,7 @@ ALLOWED = [
     "scripts/fixtures/dashboard-comparison-data.mjs",
     "scripts/fixtures/review-map.mjs",
     "scripts/fixtures/review-guide.mjs",
+    "scripts/fixtures/review-reliability.mjs",
     "lib/dashboard-comparisons.mjs",
     "lib/map-evidence.mjs",
     "lib/map-state-trend.mjs",
@@ -45,6 +46,7 @@ Try:
 - Insights → Explore this month → All registrations or Electric registrations.
   Search returns the December 29 published aggregate for the exact October or November edition.
 - Compare → exact offline examples: Vehicle registrations in Noida in 2024 and 2023.
+- Review Guide → Data confidence → Simulate busy source/delayed update/expired refresh/unavailable data. These intentionally invented Noida examples exercise real UI behavior, not real registrations. During a simulated delayed update, visit another page and return to Dashboard to see the same original job resume.
 - RTO Reports → latest January 1 source evidence (2/100); the complete Daily report is withheld.
   
 This is an offline review, not the running production system. Stored Insights and 

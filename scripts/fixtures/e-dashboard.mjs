@@ -5,6 +5,7 @@ import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
 import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery,reviewStateTrendResponse,reviewNationalRegistrationResponse,exactNationalReviewQuery} from './review-map.mjs';
 import {reviewGuide} from './review-guide.mjs';
+import {createReliabilityReview} from './review-reliability.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
 const counts=[173348,148091,152806,173552,160256,135274,140476,137112,138070,259252,268441,164751];
@@ -60,6 +61,7 @@ function fixtureSegmentCounts(scope, expectedTotal) {
 }
 export function createFixtureServer({reviewMode=false,reviewMapData=null,reviewRevision=null}={}) {
 const reviewMap=reviewMode&&reviewMapData?validateReviewMapData(reviewMapData):null;
+const reliability=reviewMode?createReliabilityReview():null;
 let requests=[];
 return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let data,status=200;
@@ -70,6 +72,7 @@ return http.createServer(async(req,res)=>{
  }
 
  if(url.pathname==='/api/query'){
+   if(reviewMode&&req.method!=='POST'){res.writeHead(405).end();return;}
    let text='';for await(const part of req)text+=part;
    let body;
    try{body=JSON.parse(text);}catch{res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'Invalid JSON query.'}));return;}
@@ -87,6 +90,8 @@ return http.createServer(async(req,res)=>{
    // the already-published national aggregate. Never return a different scope
    // as if it answered an arbitrary offline question.
    if(reviewMode){
+     const demonstration=reliability.request(body.query);
+     if(demonstration){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(demonstration));return;}
      if(reviewMap){
        const scope=body.filters??exactStateReviewQuery(body.query);
        const aggregate=reviewStateRegistrationResponse(reviewMap,scope);
@@ -116,6 +121,11 @@ return http.createServer(async(req,res)=>{
    if(body.query?.includes('missing')){data.dataStatus='missing';data.rows=[];data.trend=[];data.fuelBreakdown=[];data.summary={total:0,monthlyAverage:0};}
    if(body.query?.includes('failed')){status=503;data={error:'Fixture: source unavailable. Try again later.'};}
    if(body.query?.includes('slow'))await new Promise(r=>setTimeout(r,1400));
+ }else if(reviewMode&&url.pathname.startsWith('/api/query-refresh/')){
+   if(req.method!=='GET'){status=405;data={error:'Read-only simulated job status.'};}
+   else{
+     const result=reliability.poll(url.pathname.slice('/api/query-refresh/'.length));status=result.status;data=result.data;
+   }
  }else if(url.pathname==='/api/compare/maker-search' && req.method==='GET'){
    const q=url.searchParams.get('q')?.trim().toLowerCase() ?? '';
    requests.push({makerSearch:q});
