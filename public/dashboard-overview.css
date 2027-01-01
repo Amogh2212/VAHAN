@@ -62,6 +62,7 @@
 .overview-shell .answer-data:has(.scope-detail[open]) { display: grid; grid-template-columns: 1fr; }
 .overview-shell .answer-status { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .overview-shell .answer-status p { font-size: 13px; color: var(--text-secondary); margin: 0; }
+.overview-shell .answer-observed { font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere; }
 .overview-shell .scope-detail { border: 0; padding: 0; }
 .overview-shell .scope-detail summary { color: var(--accent-text); min-height: 28px; line-height: 28px; }
 .overview-shell .answer-data-body { padding: 3px 0 7px; }

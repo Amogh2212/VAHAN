@@ -249,7 +249,7 @@ try{
   });
   await check('Filter editor cancel makes no request; apply sends structured scope',async()=>{
     await compare('left 2025','right 2026');let count=requests.length;await page.getByRole('button',{name:'Edit left filters',exact:true}).click();await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(requests.length,count);
-    await page.getByRole('button',{name:'Edit left filters',exact:true}).click();await page.getByRole('combobox',{name:'State',exact:true}).selectOption('Delhi');await page.getByRole('button',{name:'Apply filters',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});assert.ok(requests.slice(count).some(body=>body.filters?.state==='Delhi'));
+    await page.getByRole('button',{name:'Edit left filters',exact:true}).click();await page.getByRole('combobox',{name:'State',exact:true}).selectOption('Delhi');await page.getByRole('button',{name:'Apply filters',exact:true}).click();await page.locator('dialog.filter-sheet').waitFor({state:'detached'});assert.ok(requests.slice(count).some(body=>body.filters?.state==='Delhi'));
     await page.getByRole('button',{name:'Edit left filters',exact:true}).click();assert.equal(await page.getByRole('combobox',{name:'State',exact:true}).inputValue(),'Delhi');await page.getByRole('button',{name:'Cancel',exact:true}).click();
     count=requests.length;await page.locator('#swapQueries').click();await ready();assert.equal(requests.slice(count).at(-1).filters.state,'Delhi');
     await page.getByRole('button',{name:'Edit right filters',exact:true}).click();assert.equal(await page.getByRole('combobox',{name:'State',exact:true}).inputValue(),'Delhi');await page.getByRole('button',{name:'Cancel',exact:true}).click();

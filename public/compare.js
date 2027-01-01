@@ -318,6 +318,7 @@ function resetSide(prefix, query, status = "Waiting") {
   setText(`${prefix}Total`, "—");
   document.querySelector(`#${prefix}QuickTotal`).hidden = true;
   setText(`${prefix}QuickFilters`, "");
+  setText(`${prefix}Observed`, "");
   const warningsEl = document.querySelector(`#${prefix}Warnings`);
   if (warningsEl) {
     warningsEl.hidden = true;
@@ -489,24 +490,21 @@ function renderDoubleBars(leftData, rightData, leftQueryText = "", rightQueryTex
 function renderEvidence(prefix, data, status) {
   evidencePanel.hidden = false;
   document.querySelector(`#${prefix}Evidence`).hidden = false;
-  const refreshedAt = Date.parse(data.freshness?.lastFetchedAt);
-  const time = Number.isFinite(refreshedAt) ? refreshedAt : null;
-  const when = (timestamp) => new Intl.DateTimeFormat("en-IN", {
-    day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata",
-  }).format(timestamp) + " IST";
-  comparisonEvidence[prefix] = { status, source: data.freshness?.source, time, warnings: dataWarnings(data) };
+  const time = window.VahanUI?.observationMillis(data.freshness?.lastFetchedAt) ?? null;
+  const when = window.VahanUI?.formatObservation(data.freshness?.lastFetchedAt);
+  comparisonEvidence[prefix] = { status, source: data.freshness?.source, time, when, warnings: dataWarnings(data) };
   const { left, right } = comparisonEvidence;
   const sharedSource = left?.source && left.source === right?.source ? left.source : "";
   const shared = document.querySelector("#compareSharedSource");
   const sharedTime = left?.time != null && left.time === right?.time ? left.time : null;
-  shared.textContent = [sharedSource, sharedTime != null && `Fetched ${when(sharedTime)}`].filter(Boolean).join(" · ");
+  shared.textContent = [sharedSource, sharedTime != null && `Fetched ${left.when} (oldest snapshot)`].filter(Boolean).join(" · ");
   shared.hidden = !shared.textContent;
   const sharedWarnings = left?.warnings.filter((warning) => right?.warnings.includes(warning)) ?? [];
   renderEvidenceWarnings(document.querySelector("#compareSharedWarnings"), sharedWarnings, "li");
   for (const side of ["left", "right"]) {
     const entry = comparisonEvidence[side];
     if (!entry) continue;
-    setText(`${side}Source`, [entry.status, !sharedSource && entry.source, sharedTime == null && entry.time != null && `Fetched ${when(entry.time)}`].filter(Boolean).join(" · "));
+    setText(`${side}Source`, [entry.status, !sharedSource && entry.source, sharedTime == null && entry.time != null && `Fetched ${entry.when} (oldest snapshot)`].filter(Boolean).join(" · "));
     renderEvidenceWarnings(document.querySelector(`#${side}Warnings`),
       entry.warnings.filter((warning) => !sharedWarnings.includes(warning)), "div");
   }
@@ -570,6 +568,8 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
   setText(`${prefix}QueryLabel`, query);
   const trusted = !["missing","fetch_failed"].includes(data.dataStatus) && !(data.dataStatus === "refreshing" && !data.rows?.length);
   setText(`${prefix}Total`, trusted ? fmt.format(data.summary.total) : "—");
+  const observed=window.VahanUI?.formatObservation(data.freshness?.lastFetchedAt);
+  setText(`${prefix}Observed`,trusted?(observed?"Oldest fetch: "+observed:"Fetch time unavailable"):"");
   const scope = data.filters ?? {};
   const location = scope.rto && !/^all\b/i.test(scope.rto) ? scope.rto : scope.state;
   setText(`${prefix}QuickScope`, [location, periodLabel(scope)].filter(Boolean).join(" · "));

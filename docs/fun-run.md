@@ -54,3 +54,13 @@ A collapsed Saved questions shelf lets a visitor explicitly save up to 12 editab
 
 ## Private review guide
 The standalone bundle now launches a local-only walkthrough with six direct, scope-safe paths into the actual preview. The Guide link is available in the offline banner, never in the production navigation. It distinguishes published national figures, Dec 31 captured state aggregates, and labelled Noida examples; individual RTO/fuel evidence and unsupported scopes remain unavailable. Its links stage questions and comparisons (no fetch until explicit Search/Compare), and the guide itself has a no-script content security policy. The actual application remains available from Open full preview.
+
+## Experiment 15: keyboard and accessibility fixes
+A local automated axe-core 4.10.3 audit across 32 desktop/mobile states surfaced low-contrast labels in the calendar archive, a nested complementary landmark in Overview, and an unlabelled private preview notice. Those were corrected, and the keyboard skip link now focuses the visible Overview query before a search (after a result it opens the next-query chat). The strict audit still reports intentional top-level keyboard skip links under the best-practice region rule; they are retained, not hidden. Automated checks are not a full WCAG certification. Run `VAHAN_AXE_PATH=/path/to/axe.min.js npm run check:fun-run:accessibility` with the optional captured Map fixture to repeat the 32-state scan.
+
+## Experiment 16: observation dates at a glance
+Dashboard and Compare now surface the oldest fetched observation next to the answer instead of requiring a source-detail expansion. All times use India Standard Time regardless of browser timezone. Map uses the same strict formatter for observation windows; invalid, missing, ambiguous or reversed timestamps are not presented as fresh. Exports preserve the original ISO timestamp in CSV and show explicit IST in the Dashboard printable report. No counts, collection rules or timestamps in storage are altered.
+
+To exercise the actual standalone archive after extraction, use the optional workspace-only test `npm run check:fun-run:package -- /path/to/extracted-preview`. It starts the package with a clean environment, verifies the revision, opens the local guide and checks exact stored national and captured state results without production connectivity.
+
+The longer existing Compare browser suite is also included in the branch's additional browser check. Its filter-sheet test now targets the actual filter dialog instead of assuming that it is the only dialog in the document; the existing 27 comparison workflows pass with the new share dialog and timestamp labels.

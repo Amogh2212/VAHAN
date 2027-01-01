@@ -84,6 +84,9 @@ document.querySelectorAll("[data-overview-query]").forEach((button) => {
 document.querySelector("#minimizeQuery").addEventListener("click", () => setQueryChatOpen(false));
 document.querySelector("#skipToQuery").addEventListener("click", (event) => {
   event.preventDefault();
+  // On the welcome screen, skip to the visible question box. After a
+  // result replaces it, the chat remains the accessible next-query entry.
+  if (overviewQueryInput?.getClientRects().length) { overviewQueryInput.focus(); return; }
   setQueryChatOpen(true, { opener: event.currentTarget });
 });
 queryPanel.addEventListener("keydown", (event) => {
@@ -857,11 +860,15 @@ function renderAnswerData(data) {
   message.textContent = statusText;
 
   const freshness = data.freshness ?? {};
+  const observed=window.VahanUI?.formatObservation(freshness.lastFetchedAt);
+  const badge=document.querySelector("#answerObserved");
+  const hasAnswer=!["missing","fetch_failed"].includes(status)&&Boolean(data.trend?.length||data.rows?.length);
+  if(badge){badge.hidden=!hasAnswer;badge.textContent=hasAnswer?(observed?"Oldest fetch: "+observed:"Fetch time unavailable"):"";}
   const entries = [
     ["Source", freshness.source],
     ["Latest month with data", freshness.latestMonth && displayMonth(freshness.latestMonth)],
     ["Months in answer", data.trend?.length || null],
-    ["Last fetched (oldest snapshot)", freshness.lastFetchedAt && formatTimestamp(freshness.lastFetchedAt)],
+    ["Last fetched (oldest snapshot)", observed],
     ["Storage", { pending: "Saving", failed: "Not saved", partial: "Saved locally only" }[data.persistenceStatus]],
   ].filter(([, value]) => value);
   document.querySelector("#freshness").innerHTML = entries
@@ -1411,7 +1418,7 @@ function openPrintableReport() {
         <div class="source">
           <p><strong>Source:</strong> ${escapeHtml(data.freshness?.source ?? "")}</p>
           <p><strong>Latest loaded month:</strong> ${escapeHtml(data.freshness?.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available")}</p>
-          <p><strong>Last fetched (oldest snapshot):</strong> ${escapeHtml(data.freshness?.lastFetchedAt ? formatTimestamp(data.freshness.lastFetchedAt) : "Not available")}</p>
+          <p><strong>Last fetched (oldest snapshot):</strong> ${escapeHtml(window.VahanUI?.formatObservation(data.freshness?.lastFetchedAt) ?? "Not available")}</p>
           <p><strong>Status:</strong> ${escapeHtml(data.dataStatus ?? "unknown")} · Refresh: ${escapeHtml(data.liveRefresh?.status ?? "not running")}</p>
         </div>
         <div class="summary">

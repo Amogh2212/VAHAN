@@ -29,6 +29,9 @@ try{
  const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
  const requests=()=>page.request.get(base+'/__requests').then(r=>r.json());
  await page.goto(base);
+ await page.locator('#skipToQuery').press('Enter');
+ assert.ok(await page.locator('#overviewQueryInput').evaluate(e=>document.activeElement===e));
+ assert.equal(await page.locator('#queryPanel').isVisible(),false);
  const panel=page.locator('#questionShelf'),input=page.locator('#overviewQueryInput'),save=page.locator('#saveQuestionDraft');
  await panel.locator('summary').click();
  const before=await requests();
@@ -80,6 +83,8 @@ try{
  await page.locator('#overviewAsk').click();
  await page.waitForFunction(async()=> (await fetch('/__requests').then(r=>r.json())).length>0);
  const sent=await requests();assert.equal(sent.length,before.length+1);assert.equal(sent.at(-1).query,question);
+ await page.locator('#total').waitFor();await page.locator('#skipToQuery').press('Enter');
+ assert.equal(await page.locator('#queryPanel').isVisible(),true);assert.ok(await page.locator('#queryInput').evaluate(e=>document.activeElement===e));
  // A corrupted shelf cannot be silently overwritten by a new draft.
  const corrupt=await browser.newPage();await corrupt.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
  await corrupt.addInitScript(key=>localStorage.setItem(key,'not valid JSON'),SHELF_KEY);

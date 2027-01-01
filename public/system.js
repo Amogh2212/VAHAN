@@ -111,5 +111,24 @@
     }));
   }
 
-  window.VahanUI = { openFilters, editableScope, describeScope, escapeHtml:esc, parseDraftNavigation, buildEditionDraftLinks };
+  // Source timestamps are UTC/offset observations, not the visitor's clock.
+  // Reject ambiguous local timestamps and calendar rollovers rather than implying freshness.
+  function observationMillis(value) {
+    if (typeof value !== "string") return null;
+    const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+    if(!match)return null;
+    const [,y,m,d,h,min,sec]=match.map(Number);
+    if(y<2000||m<1||m>12||d<1||d>new Date(Date.UTC(y,m,0)).getUTCDate()||h>23||min>59||sec>59)return null;
+    const stamp=Date.parse(value);return Number.isFinite(stamp)?stamp:null;
+  }
+  const observationFormatter=new Intl.DateTimeFormat("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZone:"Asia/Kolkata"});
+  function formatObservation(value) {
+    const stamp=observationMillis(value);return stamp===null?null:observationFormatter.format(stamp)+" IST";
+  }
+  function formatObservationWindow(from,to) {
+    const a=observationMillis(from),b=observationMillis(to);
+    if(a===null||b===null||a>b)return null;
+    return a===b?formatObservation(from):formatObservation(from)+" to "+formatObservation(to);
+  }
+  window.VahanUI = { openFilters, editableScope, describeScope, escapeHtml:esc, parseDraftNavigation, buildEditionDraftLinks, observationMillis, formatObservation, formatObservationWindow };
 })();

@@ -175,7 +175,7 @@ return http.createServer(async(req,res)=>{
  if(!filename.startsWith(root+path.sep)){res.writeHead(403).end();return;}
  try{let content=await fs.readFile(filename);
  if(reviewMode && filename.endsWith('.html')){
-   const banner='<div role="note" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access · <a href="/__review-guide" style="color:#332b70;text-decoration:underline;font-weight:700">Review guide →</a></div>';
+   const banner='<div role="region" aria-label="Private preview status" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access · <a href="/__review-guide" style="color:#332b70;text-decoration:underline;font-weight:700">Review guide →</a></div>';
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
    if(url.pathname==='/data-health.html')content=content.replace('data-health-mode="saved"','data-health-mode="captured"');
    if(reviewMap&&url.pathname==='/map.html'){

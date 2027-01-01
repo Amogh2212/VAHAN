@@ -1,0 +1,47 @@
+// Verify the actual extracted private ZIP using a clean child environment.
+// The child starts the loopback-only review server, not the application backend.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import net from 'node:net';
+import {spawn} from 'node:child_process';
+import {chromium} from 'playwright';
+const directory=path.resolve(process.argv[2]??'');
+if(!process.argv[2])throw Error('Provide an extracted review directory.');
+const revision=(await fs.readFile(path.join(directory,'PREVIEW-REVISION.txt'),'utf8')).trim();
+assert.match(revision,/^[a-f0-9]{40}$/);
+await assert.rejects(()=>fs.stat(path.join(directory,'node_modules')),error=>error.code==='ENOENT');
+const map=JSON.parse(await fs.readFile(path.join(directory,'review-map-data.json'),'utf8'));
+const port=await new Promise((resolve,reject)=>{const probe=net.createServer();probe.on('error',reject);probe.listen(0,'127.0.0.1',()=>{const port=probe.address().port;probe.close(()=>resolve(port));});});
+const base='http://127.0.0.1:'+port;
+const child=spawn(process.execPath,['scripts/run-fun-run-preview.mjs',String(port)],{cwd:directory,env:{PATH:process.env.PATH,HOME:process.env.HOME,SYSTEMROOT:process.env.SYSTEMROOT??''},stdio:['ignore','pipe','pipe']});
+let output='',browser;
+child.stdout.on('data',s=>{output+=s;});child.stderr.on('data',s=>{output+=s;});
+try{
+ for(let i=0;i<50;i++){
+  if(child.exitCode!==null)throw Error('Preview failed to start: '+output);
+  if(output.includes(base))break;
+  await new Promise(r=>setTimeout(r,100));
+ }
+ assert.match(output,/VAHAN private offline review/);
+ browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
+ const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+ await page.goto(base+'/__review-guide');assert.match(await page.locator('.meta').innerText(),new RegExp(revision.slice(0,12)));assert.equal(await page.locator('.guide-card').count(),6);
+ if(process.env.VAHAN_TEST_SCREENSHOT_DIR){await fs.mkdir(process.env.VAHAN_TEST_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:process.env.VAHAN_TEST_SCREENSHOT_DIR+'/review-guide-real-revision.png'});}
+ await page.getByRole('link',{name:'Stage November EV query'}).click();await page.waitForURL('**/?draft=*');
+ await page.waitForFunction(()=>document.querySelector('#overviewQueryInput')?.value==='EV registrations across India in November 2026');
+ assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,0);
+ await page.locator('#overviewAsk').click();await page.waitForFunction(()=>document.querySelector('#total')?.textContent.replace(/\D/g,'')==='348333');
+ await page.getByRole('link',{name:'Review guide →'}).click();await page.getByRole('link',{name:'Stage Bihar Oct/Nov'}).click();
+ await page.waitForURL('**/compare.html?from=share*');await page.waitForFunction(()=>document.querySelector('#leftQuery')?.value.includes('Bihar'));
+ assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,1);
+ await page.locator('#compareBtn').click();
+ const totals=['2026-10','2026-11'].map(m=>map.editions.find(e=>e.month===m).states.find(s=>s.state==='Bihar').total);
+ await page.waitForFunction(([a,b])=>document.querySelector('#leftTotal')?.textContent.replace(/\D/g,'')===String(a)&&document.querySelector('#rightTotal')?.textContent.replace(/\D/g,'')===String(b),totals);
+ await page.getByRole('link',{name:'Review guide →'}).click();await page.getByRole('link',{name:'Data confidence'}).click();
+ await page.locator('#healthRun').click();await page.getByText('Captured observations displayed.',{exact:false}).waitFor();
+ assert.equal(await page.locator('.health-card').count(),2);assert.match(await page.locator('.health-results').textContent(),/\+1,444 registrations; \+209 battery EVs/);
+ assert.deepEqual(errors,[]);
+ console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison and captured data health.');
+}finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}
