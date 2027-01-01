@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { chromium } from "playwright";
 import { runFinalComparison } from "./final-vahan-comparison.mjs";
 
 const PUBLIC_DIR = path.resolve("public");
@@ -34,7 +35,7 @@ const server = http.createServer(async (request, response) => {
 try {
   const port = await listen(server);
   const baseUrl = `http://127.0.0.1:${port}`;
-  const summary = await runFinalComparison({ deployedUrl: baseUrl, query: QUERY, headed: false, keepOpen: false, allowLiveRefresh: false, channel: "" }, { repoRoot: tempRoot, governmentUrl: `${baseUrl}/government` });
+  const summary = await runFinalComparison({ deployedUrl: baseUrl, query: QUERY, headed: false, keepOpen: false, allowLiveRefresh: false, channel: "" }, { repoRoot: tempRoot, governmentUrl: `${baseUrl}/government`, launchBrowser: options => chromium.launch({ ...options, executablePath: process.env.VAHAN_TEST_CHROMIUM }) });
   assert.equal(summary.outcome, "captured");
   assert.equal(summary.government.comparison.status, "match");
   assert.equal(summary.government.comparison.appTotal, 20);

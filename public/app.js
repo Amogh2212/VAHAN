@@ -282,8 +282,12 @@ function reliabilityMessage(data) {
 }
 
 function csvCell(value) {
-  const text = String(value ?? "");
-  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  let text = String(value ?? "");
+  // Spreadsheet programs can evaluate formulas even inside quoted CSV cells.
+  // Preserve actual numeric values; treat untrusted text as plain text.
+  const formulaLike = typeof value !== "number" && (/^[\t\r\n]/.test(text) || /^\s*[=+@\-]/u.test(text));
+  if (formulaLike) text = "'" + text;
+  return formulaLike || /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 function slugifyFilename(value) {
@@ -1046,12 +1050,15 @@ function buildReportCsv(data, query) {
     ["Generated at", generatedAt],
     ["Source", data.freshness?.source ?? ""],
     ["Latest loaded month", data.freshness?.latestMonth ?? ""],
+    ["Last fetched (oldest snapshot)", data.freshness?.lastFetchedAt ?? ""],
+    ["Refresh status", data.liveRefresh?.status ?? "not running"],
+    ["Months in answer", data.trend?.length ?? ""],
     ["Data status", data.dataStatus ?? ""],
     ["Save status", data.persistenceStatus ?? ""],
-    ["Total registrations", data.summary?.total ?? 0],
-    ["Monthly average", data.summary?.monthlyAverage ?? 0],
+    ["Total registrations", data.summary?.total ?? ""],
+    ["Monthly average", data.summary?.monthlyAverage ?? ""],
     ["Peak month", data.summary?.peakMonth ?? ""],
-    ["Peak month count", data.summary?.peakMonthCount ?? 0],
+    ["Peak month count", data.summary?.peakMonthCount ?? ""],
     ["Rows returned", data.rows?.length ?? 0],
   ];
 
@@ -1403,7 +1410,8 @@ function openPrintableReport() {
         <div class="source">
           <p><strong>Source:</strong> ${escapeHtml(data.freshness?.source ?? "")}</p>
           <p><strong>Latest loaded month:</strong> ${escapeHtml(data.freshness?.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available")}</p>
-          <p><strong>Status:</strong> ${escapeHtml(data.dataStatus ?? "complete")}</p>
+          <p><strong>Last fetched (oldest snapshot):</strong> ${escapeHtml(data.freshness?.lastFetchedAt ? formatTimestamp(data.freshness.lastFetchedAt) : "Not available")}</p>
+          <p><strong>Status:</strong> ${escapeHtml(data.dataStatus ?? "unknown")} · Refresh: ${escapeHtml(data.liveRefresh?.status ?? "not running")}</p>
         </div>
         <div class="summary">
           <div class="metric"><span>Total registrations</span><strong>${fmt.format(data.summary.total)}</strong></div>

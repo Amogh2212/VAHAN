@@ -36,3 +36,6 @@ Run `npm run preview:fun-run` from the branch or `node scripts/run-fun-run-previ
 
 ## Experiment 9: print a monthly article
 Print / Save PDF uses the browser's built-in print dialog. A print stylesheet removes interactive navigation, disables chart animation, expands evidence and sources, and displays current-edition bars (rather than an arbitrary focused or historical chart). The article retains its published scope, values and source notes. Existing on-screen selections are restored after printing. The October and November editions are exercised by browser tests.
+
+## Experiment 10: stronger Dashboard export evidence
+Dashboard CSV and printable reports now include the oldest observed fetch timestamp and refresh status; CSV also records the number of months in the answer. Missing summary fields remain blank rather than becoming zero. Formula-like CSV text is neutralized, while actual numeric values, including zero and negative numbers, stay numeric. Existing result scope, rows, and totals are preserved. Browser tests download the CSV, open the printable report, exercise text escaping and missing versus zero, and confirm the Noida result regression remains fixed.

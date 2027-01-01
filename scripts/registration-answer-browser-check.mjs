@@ -70,7 +70,36 @@ try {
   let csv = "";
   for await (const chunk of stream) csv += chunk.toString();
   assert.match(csv, /Total registrations,138965/);
+  assert.match(csv, /Last fetched \(oldest snapshot\),/);
+  assert.match(csv, /Refresh status,complete/);
+  assert.match(csv, /Months in answer,10/);
+  const guard = await page.evaluate(() => ({
+    formula: csvCell('=1+1'), at: csvCell(' @SUM(1,2)'), plus: csvCell('+cmd'),
+    tab: csvCell('\tunsafe'), minus: csvCell('-2+4'), numeric: csvCell(-4),
+    quote: csvCell('A,"B"'), zero: csvCell(0),
+    missing: buildReportCsv({summary:{}, filters:{}, rows:[]}, '=unsafe'),
+    zeroReport: buildReportCsv({summary:{total:0,monthlyAverage:0,peakMonthCount:0},filters:{},rows:[]}, 'safe')
+  }));
+  assert.equal(guard.formula, `"'=1+1"`);
+  assert.equal(guard.at, `"' @SUM(1,2)"`);
+  assert.equal(guard.plus, `"'+cmd"`);
+  assert.equal(guard.tab, `"'\tunsafe"`);
+  assert.equal(guard.minus, `"'-2+4"`);
+  assert.equal(guard.numeric, '-4');
+  assert.equal(guard.quote, '"A,""B"""');
+  assert.equal(guard.zero, '0');
+  assert.match(guard.missing, /Total registrations,\r\n/);
+  assert.match(guard.zeroReport, /Total registrations,0\r\n/);
+
   assert.doesNotMatch(csv, /228127|35217|PETROL/);
+  const popupPromise = page.waitForEvent("popup");
+  await page.locator("#downloadPdfBtn").evaluate(button => button.click());
+  const printable = await popupPromise;
+  await printable.getByRole("heading", {name:"VAHAN Registration Report"}).waitFor();
+  assert.match(await printable.locator(".source").textContent(), /Last fetched \(oldest snapshot\):/);
+  assert.match(await printable.locator(".source").textContent(), /Refresh: complete/);
+  assert.match(await printable.locator(".summary").textContent(), /1,38,965/);
+  await printable.close();
   assert.deepEqual(errors, []);
   await fs.mkdir("outputs", { recursive: true });
   await page.screenshot({ path: "outputs/noida-registration-total-fixed-2026-10-04.png", fullPage: true });
