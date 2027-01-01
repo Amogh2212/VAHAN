@@ -13,6 +13,8 @@ const sidebarTrigger = document.querySelector("#sidebarTrigger");
 const featureSidebar = document.querySelector("#featureSidebar");
 const downloadCsvBtn = document.querySelector("#downloadCsvBtn");
 const downloadPdfBtn = document.querySelector("#downloadPdfBtn");
+const copyAnswerBtn = document.querySelector("#copyAnswerSummary");
+const answerCopyDialog = document.querySelector("#answerCopyDialog");
 const downloadMenu = document.querySelector(".download-menu");
 const downloadMenuBtn = document.querySelector("#downloadMenuBtn");
 const queryShortcutButtons = document.querySelectorAll("[data-query]");
@@ -371,8 +373,10 @@ const filterPresentationLabels = {
 function setExportButtonsEnabled(enabled) {
   downloadCsvBtn.disabled = !enabled;
   downloadPdfBtn.disabled = !enabled;
-  downloadMenuBtn.disabled = !enabled;
-  if (!enabled) {
+  const canCopy=Boolean(latestResult&&window.VahanAnswerSummary?.build(latestResult.data,latestResult.query));
+  if(copyAnswerBtn)copyAnswerBtn.disabled=!canCopy;
+  downloadMenuBtn.disabled = !enabled&&!canCopy;
+  if (!enabled&&!canCopy) {
     downloadMenu.classList.remove("open");
     downloadMenuBtn.setAttribute("aria-expanded", "false");
   }
@@ -1006,6 +1010,7 @@ function render(data, query, requestId) {
     resetPriorYear();
   }
   latestResult = Object.freeze({ query, data, requestId });
+  const copyNotice=document.querySelector("#answerCopyNotice");if(copyNotice)copyNotice.hidden=true;
   persistLatestResult(latestResult);
   latestData = data;
   document.querySelector("#compareThisResult").hidden = !dashboardCompareScope(data);
@@ -1776,6 +1781,26 @@ downloadMenu.addEventListener('keydown', (event) => {
 
 downloadCsvBtn.addEventListener("click", downloadCurrentCsv);
 downloadPdfBtn.addEventListener("click", openPrintableReport);
+copyAnswerBtn?.addEventListener("click", async () => {
+  if(!latestResult)return;
+  const summary=window.VahanAnswerSummary?.build(latestResult.data,latestResult.query);
+  if(!summary)return; // A pending, missing or changed result must never be copied as complete.
+  const notice=document.querySelector("#answerCopyNotice");
+  downloadMenu.classList.remove("open");downloadMenuBtn.setAttribute("aria-expanded","false");
+  downloadMenuBtn.focus();notice.hidden=true;
+  try{
+    if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");
+    await navigator.clipboard.writeText(summary);
+    notice.textContent="Answer summary copied.";notice.hidden=false;
+  }catch{
+    const field=answerCopyDialog.querySelector("#answerCopyText");field.value=summary;
+    answerCopyDialog.showModal();field.focus();field.select();field.scrollTop=0;
+  }
+});
+answerCopyDialog?.querySelector("#closeAnswerCopy")?.addEventListener("click",()=>answerCopyDialog.close());
+answerCopyDialog?.addEventListener("close",()=>downloadMenuBtn.focus());
+answerCopyDialog?.addEventListener("click",event=>{if(event.target!==answerCopyDialog)return;const rect=answerCopyDialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)answerCopyDialog.close();});
+
 downloadMenu?.addEventListener("focusout", (event) => {
   if (!downloadMenu.contains(event.relatedTarget)) {
     downloadMenu.classList.remove('open');

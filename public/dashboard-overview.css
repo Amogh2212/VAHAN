@@ -184,3 +184,9 @@
 .overview-shell .trend-yoy-highlight strong { color: var(--warning-text); }
 .overview-shell #trend .trend-yoy-marker { pointer-events: none; fill: none; stroke: #a55b19; stroke-width: 2; }
 .overview-shell #trend .trend-yoy-marker line { stroke-dasharray: 3 3; }
+
+.answer-copy-notice{color:#17684f;font-size:13px;margin:4px 0 8px;text-align:right}
+.answer-copy-dialog{box-sizing:border-box;width:min(610px,calc(100% - 24px));max-height:calc(100% - 30px);overflow:auto;background:white;color:#182139;border:1px solid #e2dfee;border-radius:13px;padding:22px;box-shadow:0 24px 70px #211b4d35}
+.answer-copy-dialog::backdrop{background:#201b3696;backdrop-filter:blur(3px)}
+.answer-copy-dialog h2{font-size:22px;margin:0 0 6px;line-height:1.3}.answer-copy-dialog p{font-size:13px;color:#62697a;margin:0 0 12px}.answer-copy-dialog label{display:block;font-size:12px;font-weight:700;margin:0 0 6px}.answer-copy-dialog textarea{width:100%;max-width:100%;min-height:180px;resize:vertical;padding:10px;border:1px solid #cfcbdc;border-radius:8px;font:13px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}.answer-copy-dialog button{margin-top:10px}
+@media(max-width:420px){.answer-copy-dialog{padding:15px}.answer-copy-dialog h2{font-size:19px}}

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
     <link rel="stylesheet" href="/query-chat.css?v=4" />
-    <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v4" />
+    <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v5" />
     <link rel="stylesheet" href="/overview-landing.css?v=2" />
     <link rel="stylesheet" href="/question-builder.css?v=1" />
     <link rel="stylesheet" href="/question-shelf.css?v=1" />
@@ -31,10 +31,12 @@
               <div class="download-options" role="menu" aria-label="Download options">
                 <button type="button" class="secondary-action" id="downloadCsvBtn" role="menuitem" disabled>Download CSV</button>
                 <button type="button" class="secondary-action" id="downloadPdfBtn" role="menuitem" disabled>Download PDF</button>
+                <button type="button" class="secondary-action" id="copyAnswerSummary" role="menuitem" title="Available for a complete, reconciled answer with a known observation time" disabled>Copy answer summary</button>
               </div>
             </div>
           </div>
         </header>
+        <p id="answerCopyNotice" class="answer-copy-notice" role="status" hidden></p>
         <section id="warnings" class="warnings" aria-live="polite" hidden></section>
         <section class="overview-start overview-landing" aria-labelledby="overviewStartTitle">
           <div class="surface welcome">
@@ -199,9 +201,18 @@
         </div>
       </section>
     </div>
+    <dialog id="answerCopyDialog" class="answer-copy-dialog" aria-labelledby="answerCopyTitle">
+      <h2 id="answerCopyTitle">Copy registration summary</h2>
+      <p id="answerCopyHelp">The text is selected. Press Ctrl+C or ⌘C to copy the exact scope, period and observation time. Nothing is shared automatically.</p>
+      <label for="answerCopyText">Summary text</label>
+      <textarea id="answerCopyText" rows="12" aria-describedby="answerCopyHelp" readonly></textarea>
+      <button type="button" id="closeAnswerCopy" class="secondary-action">Close</button>
+    </dialog>
     <script src="/system.js?v=fun-run-observation-v1"></script>
     <script src="/map-compare-handoff.js?v=2"></script>
-    <script src="/app.js?v=dashboard-overview-v9"></script>
+    <script src="/compare-export.js?v=1"></script>
+    <script src="/dashboard-summary-copy.js?v=1"></script>
+    <script src="/app.js?v=dashboard-overview-v10"></script>
     <script type="module" src="/question-builder.js?v=1"></script>
     <script type="module" src="/question-shelf.js?v=1"></script>
   </body>

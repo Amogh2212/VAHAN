@@ -45,7 +45,7 @@ try{
   assert.equal(await page.locator('[name=rto]').inputValue(),'');
   await page.getByRole('button',{name:'Clear selections',exact:true}).click();
   await page.getByRole('button',{name:'Apply filters',exact:true}).click();
-  await page.locator('dialog').waitFor({state:'detached'});
+  await page.locator('dialog.filter-sheet').waitFor({state:'detached'});
   const submitted=(await (await fetch(`${base}/__requests`)).json()).at(-1);
   assert.deepEqual(submitted.filters.selectedVehicleCategories,[]);assert.equal(submitted.filters.rto,null);
   assert.ok(!('query' in submitted));
@@ -93,7 +93,7 @@ try{
       await page.getByRole('button',{name:'Clear selections',exact:true}).click();
       await page.getByRole('combobox',{name:'Fuel family',exact:true}).selectOption('NON_EV');
       await page.getByRole('button',{name:'Apply filters',exact:true}).click();
-      await page.locator('dialog').waitFor({state:'detached'});
+      await page.locator('dialog.filter-sheet').waitFor({state:'detached'});
       assert.match(await page.locator('#leftQueryLabel').textContent(),/Non-EV/);
       const requests=(await (await fetch(`${base}/__requests`)).json()).slice(-2);
       assert.equal(requests[0].filters.fuelSegment,'NON_EV');
