@@ -639,6 +639,11 @@ function renderResultCards(rows, dataStatus) {
   });
 }
 
+function dashboardSetupHref(data) {
+  const scope=window.VahanCompareShare?.appliedScope(data?.filters,VahanUI.editableScope);
+  return scope?window.VahanCompareShare.buildDashboard(scope):null;
+}
+
 function dashboardCompareScope(data) {
   const filters = data?.filters;
   if (!hasCompleteDashboardData(data) || !filters || filters.unresolvedLocation || filters.ambiguousRtos?.length
@@ -1047,6 +1052,7 @@ function render(data, query, requestId) {
   persistLatestResult(latestResult);
   latestData = data;
   document.querySelector("#compareThisResult").hidden = !dashboardCompareScope(data);
+  document.querySelector("#copyDashboardSetup").hidden = !dashboardSetupHref(data);
   setText("answerHeading", query);
   const status = data.dataStatus ?? "complete";
   if (chatStatusRequestId === requestId) {
@@ -1864,6 +1870,27 @@ answerCopyDialog?.querySelector("#closeAnswerCopy")?.addEventListener("click",()
 answerCopyDialog?.addEventListener("close",()=>downloadMenuBtn.focus());
 answerCopyDialog?.addEventListener("click",event=>{if(event.target!==answerCopyDialog)return;const rect=answerCopyDialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)answerCopyDialog.close();});
 
+const dashboardSetupDialog=document.querySelector("#dashboardSetupDialog");
+const copyDashboardSetup=document.querySelector("#copyDashboardSetup");
+copyDashboardSetup.addEventListener("click",async()=>{
+  const href=dashboardSetupHref(latestResult?.data);if(!href)return;
+  const url=new URL(href,location.origin).href,notice=document.querySelector("#answerCopyNotice");
+  notice.hidden=true;
+  try{
+    if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");
+    await navigator.clipboard.writeText(url);
+    notice.textContent=["localhost","127.0.0.1"].includes(location.hostname)
+      ?"Local review setup link copied. It works only while this review server is running."
+      :"Query setup link copied. It contains editable filters, not registration results.";
+    notice.hidden=false;
+  }catch{
+    const field=dashboardSetupDialog.querySelector("#dashboardSetupUrl");
+    field.value=url;dashboardSetupDialog.showModal();field.focus();field.select();
+  }
+});
+dashboardSetupDialog.querySelector("#closeDashboardSetup").addEventListener("click",()=>dashboardSetupDialog.close());
+dashboardSetupDialog.addEventListener("close",()=>copyDashboardSetup.focus());
+
 downloadMenu?.addEventListener("focusout", (event) => {
   if (!downloadMenu.contains(event.relatedTarget)) {
     downloadMenu.classList.remove('open');
@@ -1968,6 +1995,8 @@ setExportButtonsEnabled(false);
 // A report/guide may stage an editable question, never trigger collection.
 // A draft parameter takes precedence over any auto-run query and persisted answer.
 const {draftRequested,draft:initialDraft,query:initialQuery} = VahanUI.parseDraftNavigation(window.location.search);
+const shareDraftRequested = new URLSearchParams(location.search).getAll("from").includes("dashboard-share");
+const shareDraft = shareDraftRequested ? window.VahanCompareShare?.readDashboard(location.search) : null;
 const mapDraftRequested = new URLSearchParams(location.search).getAll("from").includes("map-dashboard");
 const mapDraft = mapDraftRequested ? window.VahanMapCompareHandoff?.readDashboard(location.search) : null;
 
@@ -1979,7 +2008,13 @@ if (!initialQuery && navigationType === "reload") {
     // Storage can be unavailable; there is no persisted answer to clear.
   }
 }
-if(mapDraftRequested){
+if(shareDraftRequested){
+  if(shareDraft){
+    document.querySelector("#openFilters").focus();
+    void VahanUI.openFilters({filters:shareDraft,title:"Review shared query setup",section:"geography",
+      onApply:filters=>submitAnswer({filters},VahanUI.describeScope(filters))});
+  }else renderWarnings(["The shared query setup could not be verified. No query was run. Choose Filters to prepare a scope."]);
+} else if(mapDraftRequested){
   if(mapDraft){
     document.querySelector('#openFilters').focus();
     void VahanUI.openFilters({filters:mapDraft,title:"Review Map registration scope",section:"geography",
