@@ -1997,7 +1997,7 @@ function stateMatchesInText(text) {
 }
 
 function rtoCodesInText(text) {
-  return [...text.matchAll(/\b([a-z]{2})[-\s]?0*(\d{1,2})\b/gi)]
+  return [...text.matchAll(/\b([a-z]{2})[-\s]?0*(\d{1,3})\b/gi)]
     .map((match) => ({
       code: `${match[1].toUpperCase()}-${String(Number(match[2])).padStart(2, "0")}`,
       state: rtoStateForCode(match[1]),
@@ -6120,7 +6120,7 @@ function isClosePlaceSpelling(hint, name, distance = 1) {
 }
 
 function officeNameWithoutCode(label) {
-  return normalizeLookup(label).replace(/\b[a-z]{2}-?\d{1,2}\b/g, "").replace(/^[\s-]+|[\s-]+$/g, "");
+  return normalizeLookup(label).replace(/\b[a-z]{2}-?\d{1,3}\b/g, "").replace(/^[\s-]+|[\s-]+$/g, "");
 }
 
 function matchesWholeOfficeName(hint, label) {

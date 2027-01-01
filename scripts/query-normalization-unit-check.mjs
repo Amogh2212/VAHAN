@@ -37,6 +37,11 @@ const cases = [
     expected: "mh-12 mh-12 mh-12",
   },
   {
+    label: "exact three-digit and Telangana RTO codes",
+    input: "MH203 MH-203 MH 203 TG37 TN641",
+    expected: "mh-203 mh-203 mh-203 tg-37 tn-641",
+  },
+  {
     label: "norm abbreviations",
     input: "BS4 BS-6 Bharat Stage 6",
     expected: "bs iv bs vi bharat stage vi",
@@ -72,10 +77,11 @@ assert.equal(
 assert.equal(rtoStateForCode("DL-01"), "Delhi");
 assert.equal(rtoStateForCode("KA01"), "Karnataka");
 assert.equal(rtoStateForCode("TN 01"), "Tamil Nadu");
+assert.equal(rtoStateForCode("TG37"), "Telangana");
 assert.equal(rtoStateForCode("BS6"), null, "An emission norm must not be treated as an RTO prefix.");
 
 console.log(JSON.stringify({
   passed: true,
   normalizationCaseCount: cases.length,
-  rtoPrefixChecks: 4,
+  rtoPrefixChecks: 5,
 }, null, 2));

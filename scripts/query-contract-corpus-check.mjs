@@ -1683,7 +1683,7 @@ async function postQuery(port, query) {
 }
 
 function actualFilterSnapshot(filters = {}) {
-  const explicitRtoSearch = filters.locationSource === "explicit_rto_code" && /^[A-Z]{2}-\d{2}$/i.test(compact(filters.rtoSearch))
+  const explicitRtoSearch = filters.locationSource === "explicit_rto_code" && /^[A-Z]{2}-\d{2,3}$/i.test(compact(filters.rtoSearch))
     ? compact(filters.rtoSearch)
     : null;
   return canonicalFilters({
