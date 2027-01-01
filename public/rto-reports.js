@@ -122,8 +122,21 @@ function renderReadiness() {
       : "No fetch recorded yet";
   }
 
-  coverage.hidden = !run;
-  coverage.textContent = run ? `${fmt(readiness.completeRtos ?? 0)} of ${fmt(readiness.expectedRtos ?? 100)} RTOs complete` : "";
+  const source = VahanRtoReadiness.summarize(readiness);
+  const meter = document.querySelector("#rtoReportCoverageMeter");
+  const note = document.querySelector("#rtoReportCoverageNote");
+  coverage.hidden = !source.hasCoverage;
+  coverage.textContent = source.hasCoverage ? `${fmt(source.complete)} of ${fmt(source.expected)} RTOs complete` : "";
+  meter.hidden = !source.hasCoverage;
+  if (source.hasCoverage) {
+    meter.max = source.expected;
+    meter.value = source.complete;
+    meter.dataset.status = source.status;
+    meter.setAttribute("aria-valuetext", coverage.textContent);
+  }
+  note.hidden = !source.note;
+  note.textContent = source.note;
+  note.dataset.status = source.status;
 }
 
 function activeEvidenceReadiness() {
@@ -1376,6 +1389,8 @@ function renderError(message) {
   registrationSort.hidden = true;
   document.querySelector("#rtoReportLastFetched").textContent = "Fetch status unavailable";
   document.querySelector("#rtoReportFetchCoverage").hidden = true;
+  document.querySelector("#rtoReportCoverageMeter").hidden = true;
+  document.querySelector("#rtoReportCoverageNote").hidden = true;
   for (const tab of document.querySelectorAll(".rto-report-tab")) {
     tab.disabled = true;
     tab.setAttribute("aria-disabled", "true");

@@ -6,6 +6,7 @@
     <meta name="description" content="Daily, weekly, and monthly registration reports for the fixed 100-RTO cohort and your selected RTOs." />
     <title>VAHAN RTO Reports</title>
     <link rel="stylesheet" href="/styles.css?v=rto-report-controls" />
+    <link rel="stylesheet" href="/rto-readiness.css?v=1" />
 
   <link rel="stylesheet" href="/atlas.css?v=rto-detail-spacing" />
     <link rel="stylesheet" href="/rto-oem-annual.css?v=20261004-saved-oem-daily-v1">
@@ -26,6 +27,8 @@
             <div class="rto-report-fetch-summary" id="rtoReportFetchSummary" aria-live="polite">
               <span id="rtoReportLastFetched">Checking last fetch…</span>
               <span id="rtoReportFetchCoverage" hidden></span>
+              <progress class="rto-coverage-meter" id="rtoReportCoverageMeter" aria-label="Latest fixed-cohort source coverage" hidden></progress>
+              <small class="rto-coverage-note" id="rtoReportCoverageNote" hidden></small>
             </div>
           </div>
         </section>
@@ -159,6 +162,7 @@
       </main>
     </div>
     <script src="/system.js?v=nav-v2"></script>
-    <script src="/rto-reports.js?v=rto-daily-verification" defer></script>
+    <script src="/rto-readiness.js?v=1" defer></script>
+    <script src="/rto-reports.js?v=rto-daily-verification-v2" defer></script>
   </body>
 </html>
