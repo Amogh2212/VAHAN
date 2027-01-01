@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
 import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery} from './review-map.mjs';
+import {reviewGuide} from './review-guide.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
 const counts=[173348,148091,152806,173552,160256,135274,140476,137112,138070,259252,268441,164751];
@@ -57,11 +58,17 @@ function fixtureSegmentCounts(scope, expectedTotal) {
   const parts=group.slice(0,-1).map(n=>Math.floor(after*n/full.summary.total)-Math.floor(before*n/full.summary.total));
   return [...parts,expectedTotal-parts.reduce((sum,n)=>sum+n,0)];
 }
-export function createFixtureServer({reviewMode=false,reviewMapData=null}={}) {
+export function createFixtureServer({reviewMode=false,reviewMapData=null,reviewRevision=null}={}) {
 const reviewMap=reviewMode&&reviewMapData?validateReviewMapData(reviewMapData):null;
 let requests=[];
 return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let data,status=200;
+ if(url.pathname==='/__review-guide'){
+   if(!reviewMode||req.method!=='GET'){res.writeHead(reviewMode?405:404).end();return;}
+   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"});
+   res.end(reviewGuide({revision:reviewRevision,hasMap:Boolean(reviewMap)}));return;
+ }
+
  if(url.pathname==='/api/query'){
    let text='';for await(const part of req)text+=part;const body=JSON.parse(text);requests.push(body);
    const exactDemoScope = (scope) => body.filters && Object.entries(scope).every(([key, value]) => body.filters[key] === value)
@@ -168,7 +175,7 @@ return http.createServer(async(req,res)=>{
  if(!filename.startsWith(root+path.sep)){res.writeHead(403).end();return;}
  try{let content=await fs.readFile(filename);
  if(reviewMode && filename.endsWith('.html')){
-   const banner='<div role="note" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access</div>';
+   const banner='<div role="note" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access · <a href="/__review-guide" style="color:#332b70;text-decoration:underline;font-weight:700">Review guide →</a></div>';
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
    if(url.pathname==='/data-health.html')content=content.replace('data-health-mode="saved"','data-health-mode="captured"');
    if(reviewMap&&url.pathname==='/map.html'){

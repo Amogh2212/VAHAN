@@ -14,6 +14,7 @@ ALLOWED = [
     "scripts/fixtures/e-dashboard.mjs",
     "scripts/fixtures/dashboard-comparison-data.mjs",
     "scripts/fixtures/review-map.mjs",
+    "scripts/fixtures/review-guide.mjs",
     "lib/dashboard-comparisons.mjs",
     "lib/map-evidence.mjs",
     "lib/state-aggregate-aliases.mjs",
@@ -29,7 +30,7 @@ def package(output: Path, revision: str, map_data: Path | None = None):
 Branch: 7hr-fun-run ({revision})
 
 Open the extracted folder on Windows and double-click **Open VAHAN Preview.cmd**.
-This starts a local review server and opens your browser. Keep the terminal open.
+This starts a local review server and opens the private Review Guide. Choose Open full preview to enter the website. Keep the terminal open.
 If Node.js is unavailable, install Node.js 22 or newer; no npm install or keys needed.
 On Mac/Linux: cd into the folder, run node scripts/run-fun-run-preview.mjs --open.
 If port 8475 is busy, close the old preview or pass a different port: 
