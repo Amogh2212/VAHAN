@@ -13,12 +13,13 @@ ALLOWED = [
     "scripts/run-fun-run-preview.mjs",
     "scripts/fixtures/e-dashboard.mjs",
     "scripts/fixtures/dashboard-comparison-data.mjs",
+    "scripts/fixtures/review-map.mjs",
     "lib/dashboard-comparisons.mjs",
     "lib/map-evidence.mjs",
     "lib/state-aggregate-aliases.mjs",
     "docs/fun-run.md",
 ]
-def package(output: Path, revision: str):
+def package(output: Path, revision: str, map_data: Path | None = None):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Specify the verified 40-character branch commit SHA.")
     if output.suffix.lower() != ".zip":
@@ -57,6 +58,19 @@ numbers. Map may not have independent fixture data for all filters.
             if not path.is_file() or path.is_symlink():
                 raise ValueError(f"Missing required review asset: {relative}")
             archive.write(path, relative)
+        if map_data is not None:
+            if map_data.name!="review-map-data.json" or not map_data.is_file():raise ValueError("Only derived review-map-data.json can be packaged")
+            raw_map=json.loads(map_data.read_text(encoding="utf-8"))
+            if set(raw_map)!={"version","sourceSnapshotSha256","source","editions"} or not isinstance(raw_map["editions"],list):
+                raise ValueError("Map data must be the minimal derived aggregate schema")
+            for edition in raw_map["editions"]:
+                if set(edition)!={"month","observedFrom","observedAt","nationalTotal","nationalEV","states"}:
+                    raise ValueError("Unexpected edition fields; do not package raw receipts")
+                if not isinstance(edition["states"],list) or len(edition["states"])!=36 or any(
+                    not isinstance(row,dict) or set(row)!={"state","total","evTotal"} for row in edition["states"]):
+                    raise ValueError("Only 36 public state aggregates may be packaged")
+            archive.writestr("review-map-data.json",json.dumps(raw_map,separators=(",",":"))+"\n")
+            readme += "\nThe Map includes verified December 31 state aggregates for October and November 2026. This is a different observation window from the December 29 published Insights. It is not a claim that both snapshots match. No raw source receipt or RTO-level rows are included.\n"
         archive.writestr("README.md",readme)
         archive.writestr("Open VAHAN Preview.cmd","@echo off\r\ncd /d \"%~dp0\"\r\nwhere node >nul 2>&1 || (echo Node.js 22 or newer is required. & pause & exit /b 1)\r\nnode scripts\\run-fun-run-preview.mjs --open\r\npause\r\n")
         archive.writestr("package.json",json.dumps({"name":"vahan-private-preview","private":True,"type":"module","engines":{"node":">=22"}},indent=2)+"\n")
@@ -71,5 +85,6 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("output",type=Path)
     parser.add_argument("revision")
+    parser.add_argument("--map-data",type=Path)
     args=parser.parse_args()
-    package(args.output,args.revision)
+    package(args.output,args.revision,args.map_data)

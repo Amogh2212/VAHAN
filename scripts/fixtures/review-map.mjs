@@ -1,0 +1,60 @@
+// Standalone preview only. A minimal derivative of previously verified public
+// state aggregates may be supplied with the private bundle (never raw receipts).
+import { requestedMapMonths } from '../../lib/map-evidence.mjs';
+const states = [
+ 'Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh',
+ 'Dadra and Nagar Haveli','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu & Kashmir','Jharkhand',
+ 'Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram',
+ 'Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura',
+ 'Uttar Pradesh','Uttarakhand','West Bengal',
+];
+const monthPattern=/^20\d{2}-(0[1-9]|1[0-2])$/;
+const validCount=n=>Number.isSafeInteger(n)&&n>=0;
+const validTimestamp=v=>typeof v==='string'&&v.endsWith('Z')&&Number.isFinite(Date.parse(v));
+const source='VAHAN Public Dashboard (verified captured state aggregates)';
+export function validateReviewMapData(input) {
+ if(!input||input.version!==1||input.source!==source||!(/^[a-f0-9]{64}$/).test(input.sourceSnapshotSha256??'')||
+    !Array.isArray(input.editions)||!input.editions.length||input.editions.length>24)throw Error('Invalid private Map snapshot.');
+ const editions=new Map();
+ for(const item of input.editions){
+  if(!monthPattern.test(item.month??'')||editions.has(item.month)||!validTimestamp(item.observedFrom)||
+     !validTimestamp(item.observedAt)||Date.parse(item.observedFrom)>Date.parse(item.observedAt)||
+     !Array.isArray(item.states)||item.states.length!==states.length||!validCount(item.nationalTotal)||!validCount(item.nationalEV))throw Error('Invalid review period or observation window.');
+  const rows=new Map();
+  for(const row of item.states){
+   if(!states.includes(row.state)||rows.has(row.state)||!validCount(row.total)||!validCount(row.evTotal)||row.evTotal>row.total)throw Error('Incomplete or invalid state aggregate.');
+   rows.set(row.state,{state:row.state,total:row.total,evTotal:row.evTotal});
+  }
+  if([...rows.values()].reduce((sum,row)=>sum+row.total,0)!==item.nationalTotal||
+     [...rows.values()].reduce((sum,row)=>sum+row.evTotal,0)!==item.nationalEV)throw Error('State sums do not match the captured national aggregate.');
+  editions.set(item.month,{rows,observedFrom:item.observedFrom,observedAt:item.observedAt});
+ }
+ return {source,editions,latest:[...editions.keys()].sort().at(-1)};
+}
+function scopeFrom(params) {
+ const query=params.get('query')?.trim()??'';
+ const from=params.get('from'),to=params.get('to');
+ if(!monthPattern.test(from??'')||!monthPattern.test(to??'')||from>to||params.get('vehicleSegment')||params.get('compare'))return null;
+ // Match only the exact no-vehicle/no-fuel scope. Date selection belongs to
+ // from/to controls. Reject query text containing contradictory periods.
+ const isEV=/^EV share across (?:all states|India)$/i.test(query);
+ const isRegistrations=/^(?:matching registrations|vehicle registrations across India)$/i.test(query);
+ if(!isEV&&!isRegistrations)return null;
+ return {metric:isEV?'ev_share':'registrations',from,to};
+}
+export function reviewMapResponse(review,params) {
+ const filters=scopeFrom(params);
+ if(!filters)return {status:400,data:{error:'Private Map review supports all-vehicle EV share or matching registrations for captured October/November 2026 only. No prior-year or vehicle-specific data is included.'}};
+ const months=requestedMapMonths(filters.from,filters.to);
+ if(!months.length||months.some(m=>!review.editions.has(m)))return {status:400,data:{error:'That period is not in the captured private Map snapshot.'}};
+ const selected=months.map(m=>review.editions.get(m));
+ const rows=states.map(state=>{
+  const total=selected.reduce((sum,edition)=>sum+edition.rows.get(state).total,0);
+  const evTotal=selected.reduce((sum,edition)=>sum+edition.rows.get(state).evTotal,0);
+  return {state,total,evTotal,evShare:total>0?evTotal/total:null,status:'complete',rowCount:months.length*3,rtoCount:null,missingMonths:[]};
+ });
+ const observedFrom=selected.map(x=>x.observedFrom).sort()[0],observedAt=selected.map(x=>x.observedAt).sort().at(-1);
+ return {status:200,data:{states:rows,filters,coverage:{availableStates:rows.length,totalStates:states.length,rowCount:rows.length*months.length*3,
+   latestMonth:filters.to,observationWindow:{from:observedFrom,to:observedAt,completeStates:rows.length,totalStates:states.length}},
+   freshness:{source:review.source,lastFetchedAt:observedFrom,latestMonth:filters.to}}};
+}

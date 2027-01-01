@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {chromium} from 'playwright';
+import {createFixtureServer} from './fixtures/e-dashboard.mjs';
+const file=process.argv[2];
+if(!file)throw Error('Pass the local derived review-map-data.json (never raw receipt).');
+const data=JSON.parse(await fs.readFile(file,'utf8'));
+const server=createFixtureServer({reviewMode:true,reviewMapData:data});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
+const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
+const external=[],errors=[];
+page.on('request',r=>{if(!r.url().startsWith(base)&&!r.url().startsWith('data:'))external.push(r.url());});
+page.on('pageerror',e=>errors.push(e.message));
+try{
+ await page.goto(base+'/map.html');
+ await page.locator('.map-rankings button').first().waitFor();
+ assert.match(await page.locator('#coverageText').innerText(),/36 \/ 36/);
+ assert.match(await page.locator('#coverageText').innerText(),/31 Dec/);
+ await page.locator('#openMapStateTable').click();
+ assert.match(await page.locator('#mapStateTableCoverage').textContent(),/36 of 36/);
+ await page.locator('#mapStateTableSort').selectOption('total');
+ await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/map-verified-state-table.png'});
+ await page.locator('#mapStateTableSearch').fill('Delhi');await page.getByRole('button',{name:'Delhi',exact:true}).click();
+ await page.getByText('RTO-level observations are not included',{exact:false}).waitFor();
+ assert.match(await page.locator('#stateSummary').innerText(),/Saved RTOs\s+Unavailable/i);
+ await page.screenshot({path:'outputs/map-verified-delhi-detail.png'});
+ assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+ console.log('Strict private review browser: full 36-state Nov snapshot, captured time, accessible table, no invented RTO count or external requests.');
+}finally{await browser.close();await new Promise(r=>server.close(r));}

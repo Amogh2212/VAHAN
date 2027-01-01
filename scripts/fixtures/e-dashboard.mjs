@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
+import {validateReviewMapData,reviewMapResponse} from './review-map.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
 const counts=[173348,148091,152806,173552,160256,135274,140476,137112,138070,259252,268441,164751];
@@ -56,7 +57,8 @@ function fixtureSegmentCounts(scope, expectedTotal) {
   const parts=group.slice(0,-1).map(n=>Math.floor(after*n/full.summary.total)-Math.floor(before*n/full.summary.total));
   return [...parts,expectedTotal-parts.reduce((sum,n)=>sum+n,0)];
 }
-export function createFixtureServer({reviewMode=false}={}) {
+export function createFixtureServer({reviewMode=false,reviewMapData=null}={}) {
+const reviewMap=reviewMode&&reviewMapData?validateReviewMapData(reviewMapData):null;
 let requests=[];
 return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let data,status=200;
@@ -130,6 +132,21 @@ return http.createServer(async(req,res)=>{
  else if(url.pathname==='/api/rto-reports/batches')data={batches:[]};
  else if(url.pathname==='/api/rto-insights/coverage')data={summary:{},warnings:[],sources:[]};
  else if(url.pathname==='/api/rto-insights/summary')data={rows:[],summary:{},warnings:[]};
+ else if(reviewMode&&url.pathname.startsWith('/api/map')){
+   if(req.method!=='GET'){status=403;data={error:'Offline review never starts source collection.'};}
+   else if(!reviewMap){status=503;data={error:'No captured Map snapshot was included in this private bundle.'};}
+   else if(url.pathname==='/api/map/summary'){
+     const result=reviewMapResponse(reviewMap,url.searchParams);status=result.status;data=result.data;
+   }else if(/^\/api\/map\/state\/[^/]+\/rtos$/.test(url.pathname)){
+     const result=reviewMapResponse(reviewMap,url.searchParams);status=result.status;
+     if(status!==200)data=result.data;
+     else{
+       const name=decodeURIComponent(url.pathname.split('/')[4]),state=result.data.states.find(row=>row.state===name);
+       if(!state){status=404;data={error:'State unavailable in this captured snapshot.'};}
+       else data={state,rtos:[],rtoEvidenceStatus:'not_included',filters:result.data.filters};
+     }
+   }else{status=422;data={error:'RTO details and longer trends are outside this captured aggregate review.'};}
+ }
  else if(url.pathname.startsWith('/api/map'))data={states:[],summary:{total:0,ev:0,evShare:0},filters:{from:'2024-01',to:'2024-12'},freshness:fixture.freshness,coverage:{availableStates:0,totalStates:36,rowCount:0,latestMonth:null},warnings:[]};
  else if(url.pathname==='/__requests')data=requests;
  else if(url.pathname.startsWith('/api/')){status=503;data={error:'Fixture: no saved data for this view.'};}
@@ -140,6 +157,13 @@ return http.createServer(async(req,res)=>{
  if(reviewMode && filename.endsWith('.html')){
    const banner='<div role="note" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access</div>';
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
+   if(reviewMap&&url.pathname==='/map.html'){
+     content=content.replace('value="EV share across all states in Dec 2025"','value="EV share across all states"')
+       .replaceAll('value="2025-12"','value="'+reviewMap.latest+'"');
+     content=content.replace('VAHAN · India','VAHAN · Captured state aggregates (separate verification window)')
+       .replace('Apply shows saved VAHAN data. Refresh checks what needs updating.','Private review uses captured state totals only. Refresh and RTO data are disabled.');
+   }
+
  }
  res.writeHead(200,{...(reviewMode?{'content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"}:{}),'content-type':({'.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.webp':'image/webp','.png':'image/png','.ico':'image/x-icon','.json':'application/json','.svg':'image/svg+xml','.html':'text/html'})[path.extname(filename)]||'application/octet-stream','cache-control':'no-store'});res.end(content);}catch{res.writeHead(404).end();}
 });

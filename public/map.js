@@ -702,7 +702,7 @@ function renderStateDetail(data) {
       <div class="metric"><span>${escapeHtml(primaryLabel)}</span><strong>${escapeHtml(primaryValue)}</strong></div>
       <div class="metric"><span>EV registrations</span><strong>${item.evTotal == null ? "Unavailable" : fmt.format(item.evTotal)}</strong></div>
       <div class="metric"><span>Total</span><strong>${item.total == null ? "Unavailable" : fmt.format(item.total)}</strong></div>
-      <div class="metric"><span>Saved RTOs</span><strong>${fmt.format(item.rtoCount)}</strong></div>
+      <div class="metric"><span>Saved RTOs</span><strong>${Number.isSafeInteger(item.rtoCount) ? fmt.format(item.rtoCount) : "Unavailable"}</strong></div>
       ${comparisonMetrics}
     </div>
     ${query ? `<a class="back-link map-query-link" href="/?query=${encodeURIComponent(query)}">Run dashboard query</a>` : ""}
@@ -712,6 +712,10 @@ function renderStateDetail(data) {
     stateSummary.insertAdjacentHTML("beforeend", `<p class="compare-empty">State figure unavailable. ${escapeHtml(missing)}. Refresh the missing months before comparing with VAHAN.</p>`);
   }
 
+  if (data.rtoEvidenceStatus === "not_included") {
+    rtoList.innerHTML = '<p class="map-rank-note">RTO-level observations are not included in this captured state aggregate.</p>';
+    return;
+  }
   if (mapMetric(data.filters) === "registrations") {
     rtoList.innerHTML = data.rtos.length ? data.rtos.map(row => {
       const link = dashboardQuery(item.state, row.rto);
