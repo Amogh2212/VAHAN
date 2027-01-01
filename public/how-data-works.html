@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Understand how Vahan Analyst reads and compares vehicle registrations, handles incomplete observations, and publishes monthly insights.">
+<title>How the data works · Vahan Analyst</title>
+<link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/atlas.css">
+<link rel="stylesheet" href="/data-method.css?v=1">
+</head>
+<body data-atlas-route="method">
+<a class="skip-link" href="#main">Skip to data guide</a>
+<header class="system-header" id="systemHeader"><a href="/">Vahan Analyst</a></header>
+<main id="main" class="method-main">
+<header class="method-hero">
+<div class="method-eyebrow">Understanding VAHAN data</div>
+<h1>From a question to a registration count.</h1>
+<p>Vahan Analyst helps you explore registrations reported through India's VAHAN public dashboard. It is an independent analysis interface, not the government portal.</p>
+<div class="method-actions"><a class="method-primary" href="/?draft=Vehicle%20registrations%20in%20Delhi%20in%20November%202026">Try an example question</a><a href="/data-health.html">Check data consistency →</a></div>
+</header>
+<section aria-labelledby="flowTitle" class="method-section">
+<div class="method-heading"><h2 id="flowTitle">How a search works</h2><p>What happens after you press Search in Overview.</p></div>
+<ol class="method-flow">
+<li><span class="method-step">01</span><h3>Resolve your question</h3><p>Match the place, vehicle, fuel and calendar period to supported filters. Ambiguous locations need clarification; a language model, when enabled, helps interpret wording, not invent counts.</p></li>
+<li><span class="method-step">02</span><h3>Read saved observations</h3><p>Find the matching registration rows in the database. Show complete saved counts first; if coverage is incomplete, show what is available and identify the gap.</p></li>
+<li><span class="method-step">03</span><h3>Refresh where eligible</h3><p>An eligible search may request updated data from the official source in the background. Identical active requests can share the same job. Busy, unsupported or failed requests may remain saved-only.</p></li>
+<li><span class="method-step">04</span><h3>Reconcile &amp; update</h3><p>When collection succeeds, save matching observations and update the displayed counts. When evidence cannot be confirmed, keep the saved result labelled or mark the figure unavailable.</p></li>
+</ol>
+</section>
+<section aria-labelledby="readTitle" class="method-section">
+<div class="method-heading"><h2 id="readTitle">Reading the numbers correctly</h2><p>Four important definitions before comparing any figures.</p></div>
+<div class="method-grid">
+<article><h3>Registrations ≠ sales</h3><p>Registrations count vehicles registered in the source system. They are not necessarily dealer sales made on that same date.</p></article>
+<article><h3>Battery-electric share</h3><p>Battery EV includes ELECTRIC(BOV) and PURE EV. EV share is those registrations divided by matching all-fuel registrations, not every electrified or hybrid vehicle.</p></article>
+<article><h3>Missing ≠ zero</h3><p>A reported zero is an observed count. A missing source value, incomplete state, or unavailable RTO must not be silently converted to zero.</p></article>
+<article><h3>Observation time ≠ registration month</h3><p>A November report can be collected or revised in December. A freshly fetched count for November is still November registrations.</p></article>
+</div>
+</section>
+<section class="method-section" aria-labelledby="viewsTitle">
+<div class="method-heading"><h2 id="viewsTitle">Why four pages can disagree</h2><p>Compare the same geography, vehicle and fuel scope, date range and observation window.</p></div>
+<div class="method-table-wrap" role="region" aria-label="Registration views and evidence" tabindex="0">
+<table class="method-table"><thead><tr><th scope="col">View</th><th scope="col">What it uses</th><th scope="col">What to check</th></tr></thead><tbody>
+<tr><th scope="row">Overview &amp; Compare</th><td>Matching saved query rows; eligible background refresh</td><td>Applied filters, coverage and oldest observation</td></tr>
+<tr><th scope="row">Map</th><td>Saved state-level evidence for the selected scope</td><td>Coverage across states and UTs; partial coverage is not a national aggregate</td></tr>
+<tr><th scope="row">Insights</th><td>Reviewed monthly publication snapshot</td><td>Edition and verification date; publication may be older than a new query</td></tr>
+<tr><th scope="row">RTO reports</th><td>Tracked RTO offices, not every office in India</td><td>Verified offices and matching dates; incomplete daily report can be withheld</td></tr>
+</tbody></table>
+</div>
+<div class="method-callout"><h3>Why a historical count can change</h3><p>Late registration uploads or corrections can change a closed month's total. A mismatch between different observation windows is not automatically a calculation error. The consistency check records the exact source windows and differences rather than forcing the numbers to agree.</p></div>
+</section>
+<section class="method-section" aria-labelledby="writingTitle">
+<div class="method-heading"><h2 id="writingTitle">From tables to an Insights article</h2><p>Numbers first, words second.</p></div>
+<div class="method-story"><div><h3>1. Collect and check</h3><p>Use official registration groups, exact periods and comparable coverage.</p></div><div><h3>2. Calculate</h3><p>Compute totals, shares, changes and contributions from the evidence.</p></div><div><h3>3. Write and validate</h3><p>A language model can draft the narrative from the validated facts; unsupported claims or missing data must be withheld before release.</p></div></div>
+<p class="method-note">Read an edition's collapsed Sources &amp; methodology panel for its exact coverage and calculations. The original <a href="https://analytics.parivahan.gov.in/analytics/publicdashboard/vahan?lang=en" target="_blank" rel="noopener noreferrer">VAHAN public dashboard ↗</a> is available for manual cross-checks.</p>
+</section>
+</main>
+<script src="/system.js?v=fun-run-staged-nav-v1"></script>
+</body>
+</html>

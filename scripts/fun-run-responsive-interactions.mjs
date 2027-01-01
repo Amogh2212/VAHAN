@@ -45,6 +45,7 @@ try{
   await page.locator('#openFilters').click();await measure('Dashboard filter dialog');await page.keyboard.press('Escape');
   if(map){await page.goto(base+'/rto-reports.html');await page.locator('#rtoCoverageReviewBtn').click();await measure('RTO coverage details');await page.keyboard.press('Escape');}
   if(map){await page.goto(base+'/map.html');await page.locator('.map-rankings button').first().waitFor();await measure('Map captured state result');await page.locator('#openMapStateTable').click();await measure('Map table dialog');await page.keyboard.press('Escape');await page.locator('.map-rankings button').first().click();await measure('Map detail');await page.getByText('12-month EV share trend',{exact:true}).click();await page.getByText('months with EV share',{exact:false}).waitFor();await page.getByText('View monthly figures',{exact:true}).click();await measure('Map sparse trend table');}
+  await page.goto(base+'/how-data-works.html');await measure('Data methodology guide');
   await page.close();
  }
  console.log(JSON.stringify(results,null,2));

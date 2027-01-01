@@ -74,3 +74,6 @@
 /* The landing screen does not need the results area's bottom reserve. */
 #app.overview-shell:not(.has-answer) { padding-bottom: 12px; }
 #app:not(.has-answer) > .overview-landing { margin-bottom: 0; }
+
+.overview-method-link { color:#41369f; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
+.overview-method-link:focus-visible { outline:3px solid #4f46b8; outline-offset:3px; }

@@ -15,6 +15,14 @@ assert.deepEqual(admitted.evicted,['finished-old']);assert.equal(admitted.admitt
 assert.equal(jobs.has('pending'),true);assert.equal(jobs.size,3);
 jobs.set('new',job('pending',5));
 assert.equal(reserveRefreshSlot(jobs,limits).admitted,false);
+// Completion order, not launch order, determines oldest finished evidence.
+const reordered=new Map([
+ ['launched-first',{...job('complete',1),finishedAt:8}],
+ ['launched-second',{...job('complete',2),finishedAt:4}],
+ ['later',{...job('complete',3),finishedAt:9}],
+]);
+assert.deepEqual(reserveRefreshSlot(reordered,{maxActive:1,maxRetained:3}).evicted,['launched-second']);
+assert.equal(reordered.has('launched-first'),true);
 const cooldown=new Map([['protected-old',{...job('complete',1),repair:true}],['protected-new',{...job('complete',2),repair:true}]]);
 assert.equal(reserveRefreshSlot(cooldown,{maxActive:1,maxRetained:2,evictable:j=>!j.repair}).reason,'retention_capacity');
 assert.equal(cooldown.size,2);

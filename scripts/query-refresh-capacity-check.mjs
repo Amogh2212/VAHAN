@@ -61,6 +61,12 @@ assert.equal(scrapes,3);assert.equal(saves,3);
 const fourth=await query('Goa');
 await waitForQueryRefresh(fourth.liveRefresh.jobId,{pollMs:10,timeoutMs:5000});
 assert.equal(scrapes,4);
-await assert.rejects(()=>waitForQueryRefresh(first.liveRefresh.jobId),e=>e.statusCode===404);
+// Upstream collection is serialized, but persistence/finalization can finish
+// in either order. Exactly one of the two initial completed jobs is evicted.
+const initialRetention=await Promise.allSettled([first,second].map(answer=>waitForQueryRefresh(answer.liveRefresh.jobId)));
+assert.equal(initialRetention.filter(result=>result.status==='fulfilled').length,1);
+const evicted=initialRetention.filter(result=>result.status==='rejected');
+assert.equal(evicted.length,1);assert.equal(evicted[0].reason.statusCode,404);
+assert.equal((await waitForQueryRefresh(retry.liveRefresh.jobId)).summary.total,50);
 assert.equal((await waitForQueryRefresh(fourth.liveRefresh.jobId)).summary.total,50);
 console.log('Actual query admission fixture: two pending jobs, same-scope reuse, saved-only/missing deferral, no extra fetch/write, explicit retry, finished-job retention passed.');

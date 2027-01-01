@@ -38,6 +38,7 @@ try{
  await page.goto(base+'/insights.html');await page.locator('#regional .state-explore-trigger').first().waitFor();await page.locator('#sources summary').click();await scan('Insights with sources');
  await page.locator('#regional .state-explore-trigger').first().click();await scan('Insights state modal');await page.keyboard.press('Escape');
  await page.locator('#ev-group-more').click();await scan('Insights EV modal');await page.keyboard.press('Escape');await page.locator('.insights-archive-trigger').click();await scan('Insights archive dialog');await page.keyboard.press('Escape');
+ await page.goto(base+'/how-data-works.html');await scan('Data methodology guide');
  await page.goto(base+'/data-health.html');await page.locator('#healthRun').click();await page.waitForTimeout(200);await scan('Data confidence');
  await page.close();
  if(capture){
