@@ -65,7 +65,7 @@ async function checkCaptured(){
 if(captured){
  run.textContent='Compare captured snapshots';
  status.textContent='Private offline review. Compare the two recorded observation windows; this does not run the production checker.';
-}
+}else{status.textContent='Select Check saved data to compare the existing snapshots. Nothing is fetched from VAHAN or changed.';}
 run.addEventListener('click',async()=>{
  run.disabled=true;results.replaceChildren();status.textContent=captured?'Reading captured snapshots…':'Checking the existing saved evidence…';
  try{
@@ -77,3 +77,6 @@ run.addEventListener('click',async()=>{
   status.textContent='The evidence check could not finish. No agreement is claimed. Try again later.';
  }finally{run.disabled=false;}
 });
+
+// Enable only after the handler is attached, so an early click cannot be lost.
+run.disabled=false;

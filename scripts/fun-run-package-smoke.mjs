@@ -40,7 +40,7 @@ try{
  const totals=['2026-10','2026-11'].map(m=>map.editions.find(e=>e.month===m).states.find(s=>s.state==='Bihar').total);
  await page.waitForFunction(([a,b])=>document.querySelector('#leftTotal')?.textContent.replace(/\D/g,'')===String(a)&&document.querySelector('#rightTotal')?.textContent.replace(/\D/g,'')===String(b),totals);
  await page.getByRole('link',{name:'Review guide →'}).click();await page.getByRole('link',{name:'Data confidence'}).click();
- await page.locator('#healthRun').click();await page.getByText('Captured observations displayed.',{exact:false}).waitFor();
+ await page.getByRole('button',{name:'Compare captured snapshots'}).click();await page.getByText('Captured observations displayed.',{exact:false}).waitFor();
  assert.equal(await page.locator('.health-card').count(),2);assert.match(await page.locator('.health-results').textContent(),/\+1,444 registrations; \+209 battery EVs/);
  assert.deepEqual(errors,[]);
  console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison and captured data health.');
