@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+const context=vm.createContext({window:{}});
+vm.runInContext(await fs.readFile(new URL('../public/compare-export.js',import.meta.url),'utf8'),context);
+const {build,verifiedSide}=context.window.VahanCompareExport;
+const fixture=(count,from='2026-10',to='2026-10')=>({dataStatus:'complete',filters:{state:'Delhi',from,to,selectedFuelTypes:['PETROL']},trend:[{month:from,count}],summary:{total:count},freshness:{source:'fixture historical',lastFetchedAt:'2026-12-29T14:00:00Z'},liveRefresh:null});
+const a=fixture(100),b=fixture(70,'2026-11','2026-11');
+const csv=build(a,b,'=evil','Quote "test"');
+assert.match(csv,/"'=evil"/);assert.match(csv,/"Quote ""test"""/);
+assert.match(csv,/100,70,-30,-30/);assert.match(csv,/2026-11",70/);
+assert.match(csv,/fixture historical/);
+assert.match(build(fixture(0),b,'A','B'),/0,70,70,\r\n$/);
+assert.equal(verifiedSide({...a,dataStatus:'partial'},'A'),null);
+for(const malformed of [{...a,dataStatus:'stale'},{...a,liveRefresh:{status:'pending'}},{...a,trend:[{month:'2026-11',count:100}]},{...a,trend:[{month:'2026-10',count:99}]},{...a,trend:[{month:'2026-10',count:null}]},{...a,trend:[{month:'2026-10',count:100},{month:'2026-10',count:0}]},{...a,filters:{...a.filters,to:'2026-11'}},{...a,freshness:{}},{...a,filters:{...a.filters,unresolvedLocation:true}}])assert.equal(build(malformed,b,'A','B'),null);
+console.log('Compare CSV: exact scopes, monthly reconciliation, negative/zero baseline, stale/gap rejection, formula-safe text passed.');

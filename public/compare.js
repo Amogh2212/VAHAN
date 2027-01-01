@@ -21,6 +21,7 @@ const monthModeBtn = document.querySelector("#monthMode");
 const locationModeBtn = document.querySelector("#locationMode");
 const deltaSummary = document.querySelector("#deltaSummary");
 const compareInsight = document.querySelector("#compareInsight");
+const downloadCompareCsv = document.querySelector("#downloadCompareCsv");
 const chartPanel = document.querySelector("#chartPanel");
 const evidencePanel = document.querySelector("#compareEvidence");
 const sideDetails = document.querySelector("#compareSideDetails");
@@ -320,6 +321,7 @@ function resetSide(prefix, query, status = "Waiting") {
 }
 
 function setDraftNote(message = "") {
+  downloadCompareCsv.hidden = true;
   draftNote.hidden = !message;
   draftNote.textContent = message;
   if (message) makerPanel?.reset();
@@ -601,7 +603,23 @@ function computeDelta(left, right) {
   return { diff, pct };
 }
 
+function comparisonCsv() {
+  if(!draftNote.hidden)return null;
+  return window.VahanCompareExport?.build(comparisonResults.left,comparisonResults.right,leftQuery.value.trim(),rightQuery.value.trim())??null;
+}
+
+downloadCompareCsv.addEventListener("click",()=>{
+  const csv=comparisonCsv();
+  if(!csv)return;
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");
+  a.href=url;a.download="vahan-comparison.csv";
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+
 function renderDelta(leftData, rightData) {
+  downloadCompareCsv.hidden = !comparisonCsv();
   const sides = [leftData, rightData];
   const unavailable = (data) => ["missing", "fetch_failed"].includes(data.dataStatus)
     || (data.dataStatus === "refreshing" && !data.rows?.length);
