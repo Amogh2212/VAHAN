@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/query-chat.css?v=4" />
     <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v3" />
     <link rel="stylesheet" href="/overview-landing.css?v=1" />
+    <link rel="stylesheet" href="/question-builder.css?v=1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
     <a class="skip-link" id="skipToQuery" href="#queryLauncher">Skip to registration query</a>
@@ -38,7 +39,23 @@
           <div class="surface welcome">
            <section><div class="eyebrow">Vehicle registrations across India</div><h2 id="overviewStartTitle">Start with a question</h2>
            <p class="sub">Ask about a state, RTO, vehicle type, fuel, or time period.</p>
-           <form class="ask" id="overviewQueryForm"><label for="overviewQueryInput">Ask Vahan</label><div><input id="overviewQueryInput" required maxlength="1000" enterkeyhint="search" placeholder="e.g. EV registrations in Delhi from January to November 2026"><button class="cta" id="overviewAsk" type="submit">Search <span aria-hidden="true">→</span></button></div></form></section>
+           <form class="ask" id="overviewQueryForm"><label for="overviewQueryInput">Ask Vahan</label><div><input id="overviewQueryInput" required maxlength="1000" enterkeyhint="search" placeholder="e.g. EV registrations in Delhi from January to November 2026"><button class="cta" id="overviewAsk" type="submit">Search <span aria-hidden="true">→</span></button></div></form>
+           <details id="questionBuilder" class="question-builder">
+             <summary><span>Build a question</span><small>Choose filters instead of typing</small></summary>
+             <form id="questionBuilderForm">
+               <div class="question-builder-fields">
+                 <label>State or UT<select name="state" id="builderState"></select></label>
+                 <label>Vehicle type<select name="vehicle" id="builderVehicle"></select></label>
+                 <label>Fuel<select name="fuel" id="builderFuel"></select></label>
+                 <label>From month<input type="month" name="from" required></label>
+                 <label>To month<input type="month" name="to" required></label>
+               </div>
+               <div class="question-builder-bottom">
+                 <div><p class="builder-kicker">Your question</p><output id="builderPreview" aria-live="polite"></output><p id="builderError" role="alert" hidden></p><small id="builderPeriodNote">A current month may be incomplete.</small></div>
+                 <button type="submit" id="stageBuilderQuery" class="builder-stage">Use question <span aria-hidden="true">→</span></button>
+               </div>
+             </form>
+           </details></section>
           </div>
           <div class="section-label">Featured archive story</div>
           <div class="feature-grid">
@@ -173,5 +190,6 @@
     </div>
     <script src="/system.js?v=nav-v2"></script>
     <script src="/app.js?v=dashboard-overview-v6"></script>
+    <script type="module" src="/question-builder.js?v=1"></script>
   </body>
 </html>

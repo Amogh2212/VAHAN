@@ -476,6 +476,7 @@ const STATE_NAME_ALIAS_ENTRIES = [
   ["dadra and nagar haveli", "Dadra and Nagar Haveli"],
   ["ut of dnh and dd", "Dadra and Nagar Haveli"],
   ["jammu and kashmir", "Jammu & Kashmir"], ["jammu & kashmir", "Jammu & Kashmir"],
+  ["ladakh", "Ladakh"], ["lakshadweep", "Lakshadweep"],
 ];
 
 // Exact location parsing keeps backward compatibility with known city aliases,
