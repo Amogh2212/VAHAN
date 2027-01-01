@@ -34,6 +34,11 @@ try{
  await page.getByText('View monthly figures',{exact:true}).click();
  assert.equal(await page.locator('.map-state-trend-card tbody tr').count(),12);
  await page.screenshot({path:'outputs/map-verified-sparse-trend.png'});
+ await page.getByRole('button',{name:'Reset selection'}).click();
+ await page.locator('#mapFrom').fill('2026-10');await page.locator('#mapTo').fill('2026-10');
+ await page.getByRole('button',{name:'Apply',exact:true}).click();
+ await page.locator('#coverageText').filter({hasText:'2026-10'}).waitFor();
+ assert.equal(await page.locator('#mapDateHint').isVisible(),true);
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
  console.log('Strict private review browser: full 36-state Nov snapshot, captured time, accessible table, no invented RTO count or external requests.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

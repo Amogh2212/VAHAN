@@ -39,6 +39,15 @@ const pctFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 let stateSelectionRequest = 0;
 let mapSummaryRequest = 0;
 let appliedMapParams = null;
+let dateControlOverride = false;
+const mapDateHint = document.querySelector("#mapDateHint");
+function useDateControls(value) {
+  dateControlOverride = value;
+  if (mapDateHint) mapDateHint.hidden = !value;
+}
+mapFromInput?.addEventListener("input", () => useDateControls(true));
+mapToInput?.addEventListener("input", () => useDateControls(true));
+mapQueryInput?.addEventListener("input", () => useDateControls(false));
 let pendingMapSummary = null;
 let autoCoverageNotice = false;
 let mapCoverage = null;
@@ -380,6 +389,7 @@ function currentParams() {
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   if (vehicleSegment) params.set("vehicleSegment", vehicleSegment);
+  if (dateControlOverride) params.set("dateSource", "controls");
   return params;
 }
 function acceptMapDates(params, filters, updateInputs = false) {
@@ -393,7 +403,7 @@ function acceptMapDates(params, filters, updateInputs = false) {
   // A response can update the submitted dates, not a newer draft or a background scope.
   if (updateInputs) {
     const draft = currentParams();
-    if (["query", "from", "to"].every(key => draft.get(key) === params.get(key))) {
+    if (["query", "from", "to", "dateSource"].every(key => draft.get(key) === params.get(key))) {
       if (mapFromInput) mapFromInput.value = from;
       if (mapToInput) mapToInput.value = to;
     }
@@ -408,6 +418,7 @@ function currentBody() {
     from: mapFromInput?.value.trim() || null,
     to: mapToInput?.value.trim() || null,
     vehicleSegment,
+    ...(dateControlOverride ? { dateSource: "controls" } : {}),
     vehicleCategories: [],
     norms: [],
     vehicleClasses: [],
@@ -423,6 +434,9 @@ function monthKeyNumber(value) {
 function validateMonthRange() {
   const from = mapFromInput?.value.trim();
   const to = mapToInput?.value.trim();
+  const validMonth = month => /^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month ?? "");
+  if (!validMonth(from) || !validMonth(to)) return "Enter both months in YYYY-MM format.";
+  if (dateControlOverride && to > window.VahanMapPeriod.currentIndiaMonth()) return "Choose dates no later than the current month.";
   const fromNumber = monthKeyNumber(from);
   const toNumber = monthKeyNumber(to);
   if (!fromNumber || !toNumber) return "Enter both months in YYYY-MM format.";

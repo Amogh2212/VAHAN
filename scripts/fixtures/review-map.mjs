@@ -33,7 +33,8 @@ export function validateReviewMapData(input) {
  return {source,editions,latest:[...editions.keys()].sort().at(-1)};
 }
 function scopeFrom(params) {
- if([...params.keys()].some(key=>!['query','from','to'].includes(key))||['query','from','to'].some(key=>params.getAll(key).length!==1))return null;
+ if([...params.keys()].some(key=>!['query','from','to','dateSource'].includes(key))||['query','from','to'].some(key=>params.getAll(key).length!==1))return null;
+ if(params.getAll('dateSource').length>1||(params.has('dateSource')&&params.get('dateSource')!=='controls'))return null;
  const query=params.get('query')?.trim()??'';
  const from=params.get('from'),to=params.get('to');
  if(!monthPattern.test(from??'')||!monthPattern.test(to??'')||from>to||params.get('vehicleSegment')||params.get('compare'))return null;

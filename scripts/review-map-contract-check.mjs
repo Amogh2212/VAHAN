@@ -39,6 +39,8 @@ assert.equal(trend.data.months.filter(m=>m.status==='missing').length,10);
 assert.deepEqual(trend.data.months.at(-1),{month:'2026-11',status:'complete',evShare:.15,evTotal:30,total:200});
 assert.equal(reviewStateTrendResponse(review,'Delhi',params('2026-11','2026-11','matching registrations')).status,400);
 const unsupported=params('2026-11','2026-11');unsupported.set('fuel','diesel');assert.equal(reviewMapResponse(review,unsupported).status,400);
+const explicitControls=params('2026-11','2026-11');explicitControls.set('dateSource','controls');assert.equal(reviewMapResponse(review,explicitControls).status,200);
+explicitControls.append('dateSource','controls');assert.equal(reviewMapResponse(review,explicitControls).status,400);
 const duplicatePeriod=params('2026-11','2026-11');duplicatePeriod.append('to','2026-10');assert.equal(reviewMapResponse(review,duplicatePeriod).status,400);
 
 const bad=structuredClone(fixture);bad.editions[0].states[0].total+=1;assert.throws(()=>validateReviewMapData(bad),/sums/);

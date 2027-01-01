@@ -5223,10 +5223,25 @@ function mapBaseFilters(url) {
   return queryFiltersFromSearchParams(url.searchParams, { state: null, rto: null, locationText: null });
 }
 
-function mapFiltersFromUrl(url) {
+function mapDateSource(value, fallback) {
+  if (value == null) return false;
+  const validMonth = month => typeof month === "string" && /^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month);
+  if (value !== "controls" || !validMonth(fallback.from) || !validMonth(fallback.to) ||
+      fallback.from > fallback.to || fallback.to > currentMonthKey()) {
+    const error = new Error("Choose a valid From and To month, no later than the current month.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return true;
+}
+
+export function mapFiltersFromUrl(url) {
   const fallback = { ...mapBaseFilters(url), metric: "ev_share" };
   const query = url.searchParams.get("query");
-  return withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback) : fallback, url.searchParams.get("vehicleSegment"));
+  const dateSources = url.searchParams.getAll("dateSource");
+  const dateSource = dateSources.length > 1 ? "invalid" : dateSources[0];
+  mapDateSource(dateSource, fallback);
+  return withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback, { dateSource }) : fallback, url.searchParams.get("vehicleSegment"));
 }
 
 function hasExplicitMapLocation(query, filters = {}) {
@@ -5343,7 +5358,8 @@ function mapSavedRefreshInfo(groups) {
   };
 }
 
-export function mapFiltersFromQuery(query, fallback = {}) {
+export function mapFiltersFromQuery(query, fallback = {}, { dateSource } = {}) {
+  const preferControls = mapDateSource(dateSource, fallback);
   if (exactDayRequest(query)) {
     const error = new Error("The Map supports whole calendar months, not daily dates. Choose a month such as November 2026.");
     error.statusCode = 400;
@@ -5381,8 +5397,8 @@ export function mapFiltersFromQuery(query, fallback = {}) {
     rto: nationalLocation ? null : hasLocation ? ruleFilters.rto ?? fallback.rto ?? null : fallback.rto ?? null,
     locationText: nationalLocation ? null : hasLocation ? ruleFilters.locationText ?? fallback.locationText ?? null : fallback.locationText ?? null,
     ...(nationalLocation ? { rtoSearch: null } : {}),
-    from: ruleFilters.from ?? fallback.from ?? null,
-    to: ruleFilters.to ?? fallback.to ?? null,
+    from: preferControls ? fallback.from : ruleFilters.from ?? fallback.from ?? null,
+    to: preferControls ? fallback.to : ruleFilters.to ?? fallback.to ?? null,
     vehicleCategories: ruleFilters.vehicleCategories?.length ? ruleFilters.vehicleCategories : fallback.vehicleCategories ?? [],
     norms: ruleFilters.norms?.length ? ruleFilters.norms : fallback.norms ?? [],
     vehicleClasses: ruleFilters.vehicleClasses?.length ? ruleFilters.vehicleClasses : fallback.vehicleClasses ?? [],
@@ -8449,6 +8465,7 @@ const server = http.createServer(async (request, response) => {
       const filters = withMapVehicleSegment(mapFiltersFromQuery(
         boundedRequestText(body.query, "query", MAX_QUERY_CHARACTERS),
         fallbackFilters,
+        { dateSource: body.dateSource },
       ), body.vehicleSegment);
       const groups = availableMonthGroups(monthsByYear(filters.from, filters.to));
       if (!groups.length) {
