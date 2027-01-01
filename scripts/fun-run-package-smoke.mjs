@@ -50,6 +50,13 @@ try{
   const total=map.editions.reduce((sum,e)=>sum+e.states.find(s=>s.state==='Delhi').total,0);
   await page.waitForFunction(total=>document.querySelector('#total')?.textContent.replace(/\D/g,'')===String(total),total);
  }
+ const explicit=new URLSearchParams({from:'share',mode:'month',a:JSON.stringify({from:'2026-10',to:'2026-10',selectedFuelTypes:['PURE EV','ELECTRIC(BOV)']}),b:JSON.stringify({from:'2026-11',to:'2026-11',fuelSegment:'EV'})});
+ const before=(await page.request.get(base+'/__requests').then(r=>r.json())).length;
+ await page.goto(base+'/compare.html?'+explicit);
+ await page.locator('#copyCompareSetup').waitFor();
+ assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,before);
+ await page.locator('#compareBtn').click();
+ await page.waitForFunction(()=>document.querySelector('#leftTotal')?.textContent.replace(/\D/g,'')==='359227'&&document.querySelector('#rightTotal')?.textContent.replace(/\D/g,'')==='348333');
  assert.deepEqual(errors,[]);
  console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison and captured data health.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}

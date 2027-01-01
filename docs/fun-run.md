@@ -82,3 +82,6 @@ Re-validated the existing three-month December 31 archive, deriving only 36 publ
 
 ## Experiment 22: share a prepared comparison before fetching
 When both comparison scopes are explicit structured filters, the setup link can be copied straight from the query controls, before a result or any collection. Unparsed text is not included and editing it hides the link until resolved. Switching modes preserves a previously applied filter instead of replacing its label with the navigation example. CSV remains tied to reconciled results, not draft text. Link opening and swapping never submit queries.
+
+## Experiment 23: equivalent exact scopes in the portable review
+The offline registration endpoint now accepts explicit structured all-vehicle national October/November scopes and the exact two battery-EV fuel labels together. Those national answers reproduce the published values; the three-month state capture remains a separate observation. Individual fuels, categories, exclusions, unknown fields, conflicting query/structured inputs or uncaptured national periods are rejected. This lets a prepared comparison link and filter editor reproduce precisely the same historical totals without inventing underlying rows.

@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
-import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery,reviewStateTrendResponse} from './review-map.mjs';
+import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse,exactStateReviewQuery,reviewStateTrendResponse,reviewNationalRegistrationResponse,exactNationalReviewQuery} from './review-map.mjs';
 import {reviewGuide} from './review-guide.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
@@ -70,7 +70,13 @@ return http.createServer(async(req,res)=>{
  }
 
  if(url.pathname==='/api/query'){
-   let text='';for await(const part of req)text+=part;const body=JSON.parse(text);requests.push(body);
+   let text='';for await(const part of req)text+=part;
+   let body;
+   try{body=JSON.parse(text);}catch{res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'Invalid JSON query.'}));return;}
+   if(!body||typeof body!=='object'||Array.isArray(body)||(reviewMode&&(('query' in body)===('filters' in body)))){
+     res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'Use exactly one query or structured scope.'}));return;
+   }
+   requests.push(body);
    const exactDemoScope = (scope) => body.filters && Object.entries(scope).every(([key, value]) => body.filters[key] === value)
      && Object.entries(body.filters).every(([key, value]) => key in scope || value == null || (Array.isArray(value) && !value.length));
    const demoCurrent = body.query === comparisonQuery || exactDemoScope(comparisonFixture.filters);
@@ -86,16 +92,16 @@ return http.createServer(async(req,res)=>{
        const aggregate=reviewStateRegistrationResponse(reviewMap,scope);
        if(aggregate){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(aggregate));return;}
      }
-     const exactNational = /^((?:EV|Vehicle) registrations) across India in (October|November) 2026$/i.exec(body.query ?? '');
-     if(exactNational){
-       const month=exactNational[2].toLowerCase()==='october'?'2026-10':'2026-11';
-       const counts=month==='2026-10'?{total:3216119,ev:359227}:{total:4206971,ev:348333};
-       const isEV=/^EV/i.test(exactNational[1]),total=isEV?counts.ev:counts.total;
-       data={filters:{state:null,rto:null,from:month,to:month,fuelSegment:isEV?'EV':null,selectedFuelTypes:isEV?['ELECTRIC(BOV)','PURE EV']:[]},dataStatus:'complete',
-         summary:{total,monthlyAverage:total,peakMonth:month,peakMonthCount:total},rows:[],trend:[{month,count:total}],fuelBreakdown:[],
-         freshness:{source:'Published VAHAN report · December 29 verification, offline reproduction',latestMonth:month},
-         warnings:['Historical published aggregate only. Detailed fuel rows and live refresh are disabled in this review.'],persistenceStatus:'fixture',liveRefresh:null,scraper:{autoTriggered:false,failedRuns:[]}};
-       res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return;
+     const national=reviewNationalRegistrationResponse(body.filters??exactNationalReviewQuery(body.query));
+     if(national){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(national));return;}
+     if(body.filters){
+       const allowed=['state','rto','from','to','fuelSegment','selectedVehicleGroups','selectedVehicleClasses','selectedVehicleCategories','selectedFuelTypes','selectedNorms','excludedFuelTypes','excludedVehicleClasses','excludedVehicleCategories','excludedNorms'];
+       const invalidDemoFilter=Object.entries(body.filters).some(([key,value])=>!allowed.includes(key)||
+          (!['state','rto','from','to','fuelSegment'].includes(key)&&(!Array.isArray(value)||value.length))||
+          (key==='fuelSegment'&&value!=null));
+       if(invalidDemoFilter){
+         res.writeHead(422,{'content-type':'application/json'});res.end(JSON.stringify({error:'Offline review: no matching saved example for this filter scope.'}));return;
+       }
      }
      const demoMaharashtra = /^two[- ]wheeler registrations in Maharashtra in 2024$/i.test(body.query??'');
      if(!demoCurrent&&!demoPrevious&&!narrowed&&!demoMaharashtra){

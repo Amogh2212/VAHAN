@@ -61,9 +61,45 @@ export function reviewMapResponse(review,params) {
    freshness:{source:review.source,lastFetchedAt:observedFrom,latestMonth:filters.to}}};
 }
 
-export function reviewStateRegistrationResponse(review,scope) {
- if(!scope||!states.includes(scope.state)||scope.rto||(scope.fuelSegment!=null&&scope.fuelSegment!=='EV')||
-    Object.entries(scope).some(([key,value])=>!["state","rto","from","to","fuelSegment"].includes(key)&&(!Array.isArray(value)||value.length)))return null;
+const scopeFields=['state','rto','from','to','fuelSegment'];
+const inactiveDimensions=['selectedVehicleGroups','selectedVehicleClasses','selectedVehicleCategories','selectedNorms','excludedFuelTypes','excludedVehicleClasses','excludedVehicleCategories','excludedNorms'];
+// Support the two equivalent battery-EV scopes emitted by the filter editor
+// and share links. A single fuel label is not sufficient evidence for combined EV.
+export function normalizeReviewAggregateScope(scope){
+ if(!scope||typeof scope!=='object'||Array.isArray(scope)||
+    Object.keys(scope).some(key=>![...scopeFields,...inactiveDimensions,'selectedFuelTypes'].includes(key))||
+    inactiveDimensions.some(key=>key in scope&&(!Array.isArray(scope[key])||scope[key].length))||
+    scope.rto!=null||(scope.state!=null&&!states.includes(scope.state))||
+    !monthPattern.test(scope.from??'')||!monthPattern.test(scope.to??'')||scope.from>scope.to)return null;
+ const fuelSegment=scope.fuelSegment??null,fuelLabels=scope.selectedFuelTypes??[];
+ if((fuelSegment!==null&&fuelSegment!=='EV')||!Array.isArray(fuelLabels))return null;
+ const combinedLabels=fuelLabels.length===2&&fuelLabels.includes('ELECTRIC(BOV)')&&fuelLabels.includes('PURE EV');
+ if(fuelLabels.length&&!combinedLabels)return null;
+ return {state:scope.state??null,rto:null,from:scope.from,to:scope.to,fuelSegment:fuelSegment==='EV'||combinedLabels?'EV':null};
+}
+
+const publishedNational={ '2026-10':{total:3216119,ev:359227}, '2026-11':{total:4206971,ev:348333} };
+export function reviewNationalRegistrationResponse(input){
+ const scope=normalizeReviewAggregateScope(input);
+ if(!scope||scope.state!==null||scope.from!==scope.to||!Object.hasOwn(publishedNational,scope.from))return null;
+ const month=scope.from,counts=publishedNational[month],isEV=scope.fuelSegment==='EV';
+ const total=isEV?counts.ev:counts.total;
+ return {filters:{...scope,selectedFuelTypes:isEV?['ELECTRIC(BOV)','PURE EV']:[]},dataStatus:'complete',
+   summary:{total,monthlyAverage:total,peakMonth:month,peakMonthCount:total},rows:[],trend:[{month,count:total}],fuelBreakdown:[],
+   freshness:{source:'Published VAHAN report · December 29 verification, offline reproduction',latestMonth:month},
+   warnings:['Historical published aggregate only. Detailed fuel rows and live refresh are disabled in this review.'],persistenceStatus:'fixture',liveRefresh:null,scraper:{autoTriggered:false,failedRuns:[]}};
+}
+export function exactNationalReviewQuery(query){
+ if(typeof query!=='string')return null;
+ const match=/^((?:EV|Vehicle) registrations) across India in (October|November) 2026$/i.exec(query);
+ if(!match)return null;
+ const month=match[2].toLowerCase()==='october'?'2026-10':'2026-11';
+ return {state:null,rto:null,from:month,to:month,fuelSegment:/^EV/i.test(match[1])?'EV':null};
+}
+
+export function reviewStateRegistrationResponse(review,input) {
+ const scope=normalizeReviewAggregateScope(input);
+ if(!scope||scope.state===null)return null;
  const params=new URLSearchParams({query:"matching registrations",from:scope.from??"",to:scope.to??""});
  const result=reviewMapResponse(review,params);
  if(result.status!==200)return null;

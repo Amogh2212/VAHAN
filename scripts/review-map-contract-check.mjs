@@ -19,6 +19,9 @@ assert.equal(reviewStateRegistrationResponse(review,reviewScope).summary.total,2
 const evScope=exactStateReviewQuery('EV registrations in Delhi in November 2026');
 assert.equal(reviewStateRegistrationResponse(review,evScope).summary.total,30);
 assert.deepEqual(reviewStateRegistrationResponse(review,evScope).rows,[]);
+assert.equal(reviewStateRegistrationResponse(review,{...reviewScope,selectedFuelTypes:['PURE EV','ELECTRIC(BOV)']}).summary.total,30);
+assert.equal(reviewStateRegistrationResponse(review,{...reviewScope,selectedFuelTypes:['PURE EV']}),null);
+assert.equal(reviewStateRegistrationResponse(review,{...reviewScope,unknown:[]}),null);
 assert.equal(exactStateReviewQuery('EV registrations in Jammu and Kashmir in October 2026').state,'Jammu & Kashmir');
 for(const bad of ['Petrol registrations in Delhi in November 2026','EV registrations in Delhi in November 2026 please','EV registrations in Noida in November 2026','Vehicle registrations in Delhi and UP in November 2026'])assert.equal(exactStateReviewQuery(bad),null);
 assert.equal(reviewStateRegistrationResponse(review,{...evScope,from:'2026-09',to:'2026-09'}),null);
