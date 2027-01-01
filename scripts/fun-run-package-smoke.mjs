@@ -83,6 +83,16 @@ try{
  await page.locator('#differenceChartMode').click();
  assert.equal(await page.locator('.comparison-delta-mark').count(),12);
  assert.equal(await page.locator('.comparison-zero').count(),1);
+ await page.evaluate(()=>sessionStorage.clear());await page.goto(base+'/');await page.locator('#storyNational').click();
+ await page.locator('#archiveNational').waitFor();assert.match(await page.locator('#nationalStoryLine').textContent(),/9,90,852 more registrations/);
+ await page.locator('#questionBuilder summary').click();await page.locator('#builderState').selectOption('Uttar Pradesh');await page.locator('#builderRtoToggle').click();
+ await page.waitForFunction(()=>!document.querySelector('#builderRto').disabled);
+ await page.locator('#builderRto').selectOption('UP16');await page.locator('#questionBuilderForm [name=from]').fill('2024-01');await page.locator('#questionBuilderForm [name=to]').fill('2024-12');
+ const beforeRto=(await page.request.get(base+'/__requests').then(r=>r.json())).length;
+ await page.locator('#stageBuilderQuery').click();assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeRto);
+ await page.locator('#overviewAsk').click();await page.waitForFunction(()=>document.querySelector('#total')?.textContent.replace(/\D/g,'')==='120000');
+ assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeRto+1);
+ await page.goto(base+'/how-data-works.html');await page.getByRole('heading',{name:'From a question to a registration count.'}).waitFor();
  assert.deepEqual(errors,[]);
  console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison captured data health, exact Map link and signed chart.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}

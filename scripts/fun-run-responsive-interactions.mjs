@@ -46,6 +46,7 @@ try{
   if(map){await page.goto(base+'/rto-reports.html');await page.locator('#rtoCoverageReviewBtn').click();await measure('RTO coverage details');await page.keyboard.press('Escape');}
   if(map){await page.goto(base+'/map.html');await page.locator('.map-rankings button').first().waitFor();await measure('Map captured state result');await page.locator('#openMapStateTable').click();await measure('Map table dialog');await page.keyboard.press('Escape');await page.locator('.map-rankings button').first().click();await measure('Map detail');await page.getByText('12-month EV share trend',{exact:true}).click();await page.getByText('months with EV share',{exact:false}).waitFor();await page.getByText('View monthly figures',{exact:true}).click();await measure('Map sparse trend table');}
   await page.evaluate(()=>sessionStorage.clear());await page.goto(base+'/');await page.locator('#storyNational').click();await page.locator('#archiveNational').waitFor();await page.locator('#archiveNational summary').click();await measure('Published national story');
+  await page.locator('#questionBuilder summary').click();await page.locator('#builderState').selectOption('Uttar Pradesh');await page.locator('#builderRtoToggle').click();await page.waitForFunction(()=>!document.querySelector('#builderRto').disabled);await page.locator('#builderRto').selectOption('UP16');await measure('Question builder with exact RTO');
   await page.goto(base+'/how-data-works.html');await measure('Data methodology guide');
   await page.close();
  }

@@ -49,6 +49,18 @@ function noidaSlice(scope) {
     summary:{total,monthlyAverage:total/trend.length,peakMonth:peak.month,peakMonthCount:peak.count},fuelBreakdown,
   };
 }
+// Exact text created by the builder for the explicitly labelled Noida
+// fixture. No other RTO, vehicle/fuel scope or uncaptured year is accepted.
+function exactNoidaBuilderScope(query){
+ const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+ if(typeof query!=='string')return null;
+ const match=query.match(/^Vehicle registrations in UP16 RTO in Uttar Pradesh (?:(?:in ([A-Za-z]+))|(?:from ([A-Za-z]+) to ([A-Za-z]+))) (202[34])$/);
+ if(!match)return null;
+ const [,,start,end,year]=match;
+ const a=months.indexOf(match[1]??start)+1,b=months.indexOf(match[1]??end)+1;
+ if(a<1||b<a)return null;
+ return {state:'Uttar Pradesh',rto:comparisonFixture.filters.rto,from:year+'-'+String(a).padStart(2,'0'),to:year+'-'+String(b).padStart(2,'0')};
+}
 function fixtureSegmentCounts(scope, expectedTotal) {
   const slice=noidaSlice(scope);
   if (!slice || slice.summary.total!==expectedTotal) return null;
@@ -85,7 +97,7 @@ return http.createServer(async(req,res)=>{
    const demoCurrent = body.query === comparisonQuery || exactDemoScope(comparisonFixture.filters);
    const demoPrevious = body.query === comparisonPriorQuery || exactDemoScope(comparisonPriorFixture.filters);
    const narrowed=noidaSlice(body.filters ?? (body.query==="Vehicle registrations in Noida from January to November 2023"
-     ? {...comparisonPriorFixture.filters,to:"2023-11"} : null));
+     ? {...comparisonPriorFixture.filters,to:"2023-11"} : exactNoidaBuilderScope(body.query)));
    // The downloadable review uses only exact, explicitly labelled fixtures or
    // the already-published national aggregate. Never return a different scope
    // as if it answered an arbitrary offline question.
@@ -150,7 +162,7 @@ return http.createServer(async(req,res)=>{
      })),
    } : {status:'unavailable',reason:'no-matching-saved-split'};
  }else if(url.pathname==='/api/metadata/query-filters') data=reviewMap?{...metadata,states:[...reviewMap.editions.get(reviewMap.latest).rows.keys()]}:metadata;
- else if(url.pathname==='/api/metadata/rtos')data={rtos:reviewMap?[]:url.searchParams.get('state')==='Uttar Pradesh'?['NOIDA - UP16']:['PUNE - MH12','MUMBAI CENTRAL - MH01']};
+ else if(url.pathname==='/api/metadata/rtos')data=reviewMode?{rtos:url.searchParams.get('state')==='Uttar Pradesh'?['Noida - UP16']:[],catalogScope:'review-fixture'}:{rtos:url.searchParams.get('state')==='Uttar Pradesh'?['NOIDA - UP16']:['PUNE - MH12','MUMBAI CENTRAL - MH01']};
  else if(url.pathname==='/api/me')data={user:null};
  else if(url.pathname==='/api/rto-daily/coverage')data={enabled:true,cycle:null,summary:{},cohortSize:100};
  else if(url.pathname==='/api/rto-daily/search')data={matches:[{state:'Uttar Pradesh',rto:'NOIDA - UP16'}]};

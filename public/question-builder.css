@@ -23,3 +23,12 @@
 .question-builder-period select{min-height:38px;min-width:0;max-width:100%;padding:6px 10px;border:1px solid #c2c5d8;border-radius:7px;background:var(--bg-surface,#fff);color:var(--demo-ink,#1a233a);font:inherit;font-size:13px}
 .question-builder-period small{font-size:11px;color:var(--demo-muted,#505a70);margin:0}
 @media(max-width:480px){.question-builder-period{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}.question-builder-period select{width:100%}}
+
+.question-builder-rto{min-width:0}
+.question-builder-rto .builder-rto-toggle,.question-builder-rto #builderRtoRetry{min-height:36px;border:1px solid #c2c5d8;color:var(--demo-accent,#4338a8);background:#fff;font-size:12px;font-weight:700;padding:6px 12px}
+.question-builder-rto #builderRtoPanel:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 10px;padding:10px 0 0;max-width:580px}
+.question-builder-rto label{font-size:12px;color:var(--demo-muted,#505a70);font-weight:700}
+.question-builder-rto :is(select,input){font-size:13px;min-width:0;max-width:100%;min-height:42px}
+.question-builder-rto #builderRtoStatus{grid-column:1/-1;font-size:12px;color:var(--demo-muted,#505a70);margin:0}
+.question-builder-rto #builderRtoRetry{justify-self:start}
+@media(max-width:480px){.question-builder-rto #builderRtoPanel:not([hidden]){grid-template-columns:minmax(0,1fr)}.question-builder-rto .builder-rto-toggle,.question-builder-rto #builderRtoRetry{min-height:40px}}

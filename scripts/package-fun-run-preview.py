@@ -39,13 +39,14 @@ If port 8475 is busy, close the old preview or pass a different port:
 node scripts/run-fun-run-preview.mjs 8476 --open
 
 Try:
-- Overview → Build a question, choose a place/date/fuel, then Use question.
+- Overview → Build a question, choose a place/date/fuel, then Use question. To try an exact office, select Uttar Pradesh, Choose RTO and Noida; the 2024 example uses labelled fixture counts.
+- Overview → Latest India displays the published national story without a registration request; How the data works explains evidence and limitations.
 - Overview → Saved questions: explicitly save and reuse editable drafts, kept only on this browser.
 - Insights → Sources & methodology → Check consistency across saved views. Compare captured Map and report observation windows (not a live check).
 - Insights → State performance → select a state name, then stage a question or (in Biggest Movers) a comparison. Captured state examples work after explicit Search/Compare; other months are held.
 - Insights → Explore this month → All registrations or Electric registrations.
   Search returns the December 29 published aggregate for the exact October or November edition.
-- Compare → exact offline examples: Vehicle registrations in Noida in 2024 and 2023.
+- Compare → exact offline examples: Vehicle registrations in Noida in 2024 and 2023. Switch the chart to Difference to see B minus A month by month.
 - Review Guide → Data confidence → Simulate busy source/delayed update/expired refresh/unavailable data. These intentionally invented Noida examples exercise real UI behavior, not real registrations. During a simulated delayed update, visit another page and return to Dashboard to see the same original job resume.
 - RTO Reports → latest January 1 source evidence (2/100); the complete Daily report is withheld.
   

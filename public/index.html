@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/dashboard-overview.css?v=funrun31" />
     <link rel="stylesheet" href="/answer-coverage.css?v=1" />
     <link rel="stylesheet" href="/overview-landing.css?v=funrun41" />
-    <link rel="stylesheet" href="/question-builder.css?v=2" />
+    <link rel="stylesheet" href="/question-builder.css?v=funrun43" />
     <link rel="stylesheet" href="/question-shelf.css?v=1" />
   </head>
   <body class="editorial-home" data-atlas-route="dashboard">
@@ -61,6 +61,14 @@
                  <label>Fuel<select name="fuel" id="builderFuel"></select></label>
                  <label>From month<input type="month" name="from" required></label>
                  <label>To month<input type="month" name="to" required></label>
+               </div>
+               <div class="question-builder-rto">
+                 <button type="button" class="builder-rto-toggle" id="builderRtoToggle" aria-expanded="false" aria-controls="builderRtoPanel">Choose RTO (optional)</button>
+                 <div id="builderRtoPanel" hidden>
+                   <label for="builderRtoSearch">Find an office</label><input type="search" id="builderRtoSearch" placeholder="Name or code" disabled>
+                   <label for="builderRto">RTO office</label><select id="builderRto" name="rto" disabled><option value="">All RTOs in state</option></select>
+                   <p id="builderRtoStatus" role="status"></p><button type="button" id="builderRtoRetry" hidden>Retry office list</button>
+                 </div>
                </div>
                <div class="question-builder-bottom">
                  <div><p class="builder-kicker">Your question</p><output id="builderPreview" aria-live="polite"></output><p id="builderError" role="alert" hidden></p><small id="builderPeriodNote">A current month may be incomplete.</small></div>
@@ -241,7 +249,7 @@
     <script src="/dashboard-summary-copy.js?v=2"></script>
     <script src="/query-recovery.js?v=1"></script>
     <script src="/app.js?v=funrun31"></script>
-    <script type="module" src="/question-builder.js?v=2"></script>
+    <script type="module" src="/question-builder.js?v=funrun43"></script>
     <script type="module" src="/question-shelf.js?v=1"></script>
     <script type="module" src="/overview-story.js?v=1"></script>
   </body>
