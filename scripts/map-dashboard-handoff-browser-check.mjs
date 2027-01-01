@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {chromium} from 'playwright';
+import {createFixtureServer} from './fixtures/e-dashboard.mjs';
+const file=process.argv[2];if(!file)throw Error('Pass local private Map aggregate derivative');
+const map=JSON.parse(await fs.readFile(file,'utf8')),server=createFixtureServer({reviewMode:true,reviewMapData:map});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
+let calls=[],errors=[];page.on('request',r=>{if(r.url().endsWith('/api/query'))calls.push(r.postDataJSON());});page.on('pageerror',e=>errors.push(e.message));
+try{
+ await page.goto(base+'/map.html');await page.locator('.map-rankings button').first().waitFor();await page.locator('#mapStateSelect').selectOption('Delhi');
+ const link=page.getByRole('link',{name:'Open Dashboard filters',exact:true});await link.waitFor();
+ assert.match(await link.getAttribute('href'),/from=map-dashboard/);
+ await link.click();const dialog=page.locator('.filter-sheet');await dialog.waitFor();
+ await dialog.getByRole('button',{name:'Apply filters'}).waitFor();
+ await page.waitForFunction(()=>!document.querySelector('.filter-sheet button[type=submit]').disabled);
+ assert.equal(await dialog.locator('[name=state]').inputValue(),'Delhi');
+ assert.equal(await dialog.locator('[name=from]').inputValue(),'2026-11');
+ assert.equal(await dialog.locator('[name=to]').inputValue(),'2026-11');assert.deepEqual(calls,[]);
+ await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/map-dashboard-filter-draft.png'});
+ await dialog.getByRole('button',{name:'Apply filters'}).click();
+ await page.waitForFunction(()=>document.querySelector('#total').textContent.replace(/\D/g,'')==='114277');
+ assert.equal(calls.length,1);assert.equal(calls[0].filters.state,'Delhi');
+ assert.equal(calls[0].filters.from,'2026-11');assert.equal(calls[0].filters.to,'2026-11');
+ await page.goto(base+'/?from=map-dashboard&state=Delhi&start=2026-11&end=2026-11&query=should-not-run');
+ assert.equal(await page.locator('.filter-sheet').count(),0);assert.equal(calls.length,1);
+ await page.route('**/api/metadata/query-filters',async route=>{const res=await route.fetch();const meta=await res.json();meta.states=meta.states.filter(state=>state!=='Ladakh');await route.fulfill({json:meta});});
+ await page.goto(base+'/?from=map-dashboard&state=Ladakh&start=2026-11&end=2026-11');
+ await page.waitForFunction(()=>document.querySelector('.filter-sheet [name=state]')?.value==='Ladakh');
+ assert.equal(await page.locator('.filter-sheet [name=state]').inputValue(),'Ladakh');assert.equal(calls.length,1);
+ assert.deepEqual(errors,[]);
+ console.log('Map Dashboard staged handoff: no query before Apply, exact state/month, captured count, invalid link held.');
+}finally{await browser.close();await new Promise(r=>server.close(r));}

@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDashboardComparisons } from '../../lib/dashboard-comparisons.mjs';
-import {validateReviewMapData,reviewMapResponse} from './review-map.mjs';
+import {validateReviewMapData,reviewMapResponse,reviewStateRegistrationResponse} from './review-map.mjs';
 import { comparisonFixture, comparisonFixtureNow, comparisonFixtureRows, comparisonQuery, comparisonPriorFixture, comparisonPriorQuery } from './dashboard-comparison-data.mjs';
 const root=path.resolve('public');
 const counts=[173348,148091,152806,173552,160256,135274,140476,137112,138070,259252,268441,164751];
@@ -74,6 +74,10 @@ return http.createServer(async(req,res)=>{
    // the already-published national aggregate. Never return a different scope
    // as if it answered an arbitrary offline question.
    if(reviewMode){
+     if(reviewMap&&body.filters){
+       const aggregate=reviewStateRegistrationResponse(reviewMap,body.filters);
+       if(aggregate){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(aggregate));return;}
+     }
      const exactNational = /^((?:EV|Vehicle) registrations) across India in (October|November) 2026$/i.exec(body.query ?? '');
      if(exactNational){
        const month=exactNational[2].toLowerCase()==='october'?'2026-10':'2026-11';
@@ -121,8 +125,8 @@ return http.createServer(async(req,res)=>{
        label,a:picks[0][i],b:picks[1][i],
      })),
    } : {status:'unavailable',reason:'no-matching-saved-split'};
- }else if(url.pathname==='/api/metadata/query-filters') data=metadata;
- else if(url.pathname==='/api/metadata/rtos')data={rtos:url.searchParams.get('state')==='Uttar Pradesh'?['NOIDA - UP16']:['PUNE - MH12','MUMBAI CENTRAL - MH01']};
+ }else if(url.pathname==='/api/metadata/query-filters') data=reviewMap?{...metadata,states:[...reviewMap.editions.get(reviewMap.latest).rows.keys()]}:metadata;
+ else if(url.pathname==='/api/metadata/rtos')data={rtos:reviewMap?[]:url.searchParams.get('state')==='Uttar Pradesh'?['NOIDA - UP16']:['PUNE - MH12','MUMBAI CENTRAL - MH01']};
  else if(url.pathname==='/api/me')data={user:null};
  else if(url.pathname==='/api/rto-daily/coverage')data={enabled:true,cycle:null,summary:{},cohortSize:100};
  else if(url.pathname==='/api/rto-daily/search')data={matches:[{state:'Uttar Pradesh',rto:'NOIDA - UP16'}]};

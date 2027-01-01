@@ -58,3 +58,21 @@ export function reviewMapResponse(review,params) {
    latestMonth:filters.to,observationWindow:{from:observedFrom,to:observedAt,completeStates:rows.length,totalStates:states.length}},
    freshness:{source:review.source,lastFetchedAt:observedFrom,latestMonth:filters.to}}};
 }
+
+export function reviewStateRegistrationResponse(review,scope) {
+ if(!scope||!states.includes(scope.state)||scope.rto||scope.fuelSegment||
+    Object.entries(scope).some(([key,value])=>!["state","rto","from","to","fuelSegment"].includes(key)&&(!Array.isArray(value)||value.length)))return null;
+ const params=new URLSearchParams({query:"matching registrations",from:scope.from??"",to:scope.to??""});
+ const result=reviewMapResponse(review,params);
+ if(result.status!==200)return null;
+ const item=result.data.states.find(row=>row.state===scope.state);
+ if(!item)return null;
+ const months=requestedMapMonths(scope.from,scope.to);
+ const trend=months.map(month=>({month,count:review.editions.get(month).rows.get(scope.state).total}));
+ const peak=trend.reduce((best,row)=>row.count>best.count?row:best);
+ return {filters:{...scope,aiProvider:"Filter editor"},dataStatus:"complete",summary:{total:item.total,
+   monthlyAverage:item.total/months.length,peakMonth:peak.month,peakMonthCount:peak.count},rows:[],trend,fuelBreakdown:[],
+   freshness:{...result.data.freshness,source:review.source+" · private December 31 review"},
+   warnings:["Captured state totals only. This differs from the published December 29 report observation window. No live source fetch or RTO-level details."],
+   persistenceStatus:"fixture",liveRefresh:null,scraper:{autoTriggered:false,failedRuns:[]}};
+}

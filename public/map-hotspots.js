@@ -56,7 +56,7 @@
    * Render into the state's existing RTO panel.
    * range is the applied response filters ({ from, to }); queryFor receives the RTO name.
    */
-  function render(container, rtos, { range, queryFor } = {}) {
+  function render(container, rtos, { range, queryFor, hrefFor } = {}) {
     const doc = container.ownerDocument;
     function el(tag, className, text) {
       const node = doc.createElement(tag);
@@ -113,8 +113,12 @@
         el("span", "", item.complete ? `${numbers.format(item.ev)} EV registrations / ${numbers.format(item.total)} total` : "EV registrations unavailable"),
       );
       card.append(title, stats);
+      const href=hrefFor?.(item.name);
       const query = queryFor?.(item.name);
-      if (typeof query === "string" && query.trim()) {
+      if(typeof href==="string"&&href.startsWith("/?from=map-dashboard&")){
+        const link=el("a","secondary-action map-query-link","Open Dashboard filters");
+        link.href=href;link.setAttribute("aria-label",`Open Dashboard filters for ${item.name}`);card.append(link);
+      }else if (typeof query === "string" && query.trim()) {
         const link = el("a", "back-link", "Run query");
         link.href = `/?query=${encodeURIComponent(query)}`;
         link.setAttribute("aria-label", `Run dashboard query for ${item.name}`);

@@ -1864,6 +1864,9 @@ setExportButtonsEnabled(false);
 // A report/guide may stage an editable question, never trigger collection.
 // A draft parameter takes precedence over any auto-run query and persisted answer.
 const {draftRequested,draft:initialDraft,query:initialQuery} = VahanUI.parseDraftNavigation(window.location.search);
+const mapDraftRequested = new URLSearchParams(location.search).getAll("from").includes("map-dashboard");
+const mapDraft = mapDraftRequested ? window.VahanMapCompareHandoff?.readDashboard(location.search) : null;
+
 const navigationType = performance.getEntriesByType("navigation")[0]?.type;
 if (!initialQuery && navigationType === "reload") {
   try {
@@ -1872,7 +1875,13 @@ if (!initialQuery && navigationType === "reload") {
     // Storage can be unavailable; there is no persisted answer to clear.
   }
 }
-if (draftRequested) {
+if(mapDraftRequested){
+  if(mapDraft){
+    document.querySelector('#openFilters').focus();
+    void VahanUI.openFilters({filters:mapDraft,title:"Review Map registration scope",section:"geography",
+      onApply: filters=>submitAnswer({filters},VahanUI.describeScope(filters))});
+  }else renderWarnings(["The Map filter link could not be verified. Use Filters to choose a registration scope."]);
+} else if (draftRequested) {
   if (initialDraft && overviewQueryInput) {
     overviewQueryInput.value = initialDraft;
     overviewQueryInput.dispatchEvent(new Event("input", { bubbles: true }));

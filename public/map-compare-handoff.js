@@ -136,5 +136,35 @@
     actions.append(node("p", note, "map-rank-note"));
   }
 
-  window.VahanMapCompareHandoff = { read, render };
+  // A Dashboard draft uses the same audited all-fuel Map scope and exact
+  // category/class/norm labels. It is staged for user review, never auto-run.
+  const dashboardParams = new Set(["from","state","rto","start","end",...dimensions.map(([,param])=>param)]);
+  function validRto(value) {
+    return typeof value==="string"&&value.trim()===value&&Boolean(value)&&value.length<=160&&!/[\u0000-\u001f\u007f]/.test(value);
+  }
+  function readDashboard(search) {
+    if(typeof search!=="string"||search.length>maxSearchLength)return null;
+    const params=new URLSearchParams(search);
+    if(singleton(params,"from")!=="map-dashboard"||[...params.keys()].some(k=>!dashboardParams.has(k)))return null;
+    const state=singleton(params,"state"),from=singleton(params,"start"),to=singleton(params,"end");
+    const rto=params.has("rto")?singleton(params,"rto"):null;
+    if(!states.has(state)||!dates(from,to)||(params.has("rto")&&!validRto(rto)))return null;
+    const scope={state,rto,from,to};
+    for(const [,param,selected] of dimensions){
+      const values=labels(params.getAll(param));if(!values)return null;scope[selected]=values;
+    }
+    return scope;
+  }
+  function dashboardHref(filters,state,rto=null) {
+    if(!states.has(state)||(rto!==null&&!validRto(rto)))return null;
+    const scope=normalMapScope(filters);
+    if(!scope)return null;
+    const params=new URLSearchParams({from:"map-dashboard",state,start:scope.from,end:scope.to});
+    if(rto)params.set("rto",rto);
+    for(const [,param,selected] of dimensions)for(const value of scope[selected])params.append(param,value);
+    const search=params.toString();
+    return readDashboard(search)?"/?"+search:null;
+  }
+
+  window.VahanMapCompareHandoff = { read, render, readDashboard, dashboardHref };
 })();

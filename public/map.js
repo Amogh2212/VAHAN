@@ -430,18 +430,8 @@ function validateMonthRange() {
   return null;
 }
 
-function dashboardQuery(state, rto = null) {
-  const params = appliedMapParams ?? currentParams();
-  const from = latestMapFilters?.from ?? params.get("from");
-  const to = latestMapFilters?.to ?? params.get("to");
-  const baseQuery = (params.get("query") || "registrations")
-    .replace(/\b(?:across\s+(?:all\s+)?states|all\s+states|across\s+india|pan\s+india)\b/gi, "").trim();
-  const location = rto ? `${rto}, ${state}` : state;
-  // The dashboard text parser has no guaranteed equivalent for these exact category pairs.
-  if (latestMapFilters?.vehicleSegment) return null;
-  const parts = [baseQuery, "in", location];
-  if (from && to) parts.push(`from ${from} to ${to}`);
-  return parts.join(" ");
+function dashboardHref(state,rto=null) {
+  return window.VahanMapCompareHandoff.dashboardHref(latestMapFilters,state,rto);
 }
 
 function renderMapSkeleton() {
@@ -681,7 +671,7 @@ function renderStateDetail(data) {
   latestStateDetailData = data;
   const item = data.state;
   selectedStateTitle.textContent = item.state;
-  const query = dashboardQuery(item.state);
+  const dashboardDraft = dashboardHref(item.state);
   const primaryLabel = metricLabel(data.filters);
   const primaryValue = formatMapValue(mapValue(item, data.filters), data.filters);
   const baseline = comparisonBaseline(data.filters);
@@ -705,7 +695,7 @@ function renderStateDetail(data) {
       <div class="metric"><span>Saved RTOs</span><strong>${Number.isSafeInteger(item.rtoCount) ? fmt.format(item.rtoCount) : "Unavailable"}</strong></div>
       ${comparisonMetrics}
     </div>
-    ${query ? `<a class="back-link map-query-link" href="/?query=${encodeURIComponent(query)}">Run dashboard query</a>` : ""}
+    ${dashboardDraft ? `<a class="secondary-action map-query-link" href="${escapeHtml(dashboardDraft)}">Open Dashboard filters</a><small class="map-rank-note">Explore the underlying registrations; review the filters before applying.</small>` : ""}
   `;
   if (item.missingMonths?.length) {
     const missing = item.missingMonths.map((entry) => `${entry.month}: ${entry.issues.map(mapIssueLabel).join(", ")}`).join("; ");
@@ -718,17 +708,17 @@ function renderStateDetail(data) {
   }
   if (mapMetric(data.filters) === "registrations") {
     rtoList.innerHTML = data.rtos.length ? data.rtos.map(row => {
-      const link = dashboardQuery(item.state, row.rto);
+      const link = dashboardHref(item.state, row.rto);
       return `<article class="rto-card">
         <strong>${escapeHtml(row.rto)}</strong>
         <span>${fmt.format(row.total)} matching registrations</span>
-        ${link ? `<a class="back-link" href="/?query=${encodeURIComponent(link)}">Run query</a>` : ""}
+        ${link ? `<a class="secondary-action map-query-link" href="${escapeHtml(link)}">Open Dashboard filters</a>` : ""}
       </article>`;
     }).join("") : '<p class="map-rank-note">No saved RTO rows match these filters.</p>';
     return;
   }
   window.VahanMapHotspots.render(rtoList, data.rtos, {
-    queryFor: rto => dashboardQuery(item.state, rto),
+    hrefFor: rto => dashboardHref(item.state,rto),
     range: data.filters,
   });
 }
