@@ -45,7 +45,7 @@
     if (document.querySelector('.filter-sheet')) return;
     const opener = document.activeElement;
     const dialog = document.createElement('dialog'); dialog.className = 'filter-sheet'; dialog.setAttribute('aria-labelledby','filterTitle');
-    dialog.innerHTML = `<form><header class="filter-header"><div><h2 id="filterTitle">${esc(title)}</h2><span class="panel-kicker">Changes apply together</span></div><button type="button" data-close aria-label="Close filters">✕</button></header><div class="filter-body"><p role="status">Loading filter options…</p></div><footer class="filter-footer"><button type="button" data-clear>Clear selections</button><div><button type="button" data-close>Cancel</button> <button type="submit" disabled>Apply filters</button></div></footer></form>`;
+    dialog.innerHTML = `<form><header class="filter-header"><div><h2 id="filterTitle">${esc(title)}</h2><span class="panel-kicker">Changes apply together</span></div><button type="button" data-close aria-label="Close filters">✕</button></header><div class="filter-body"><p role="status">Loading filter options…</p></div><footer class="filter-footer"><p class="filter-draft-problem" role="status" hidden></p><button type="button" data-clear>Clear selections</button><div><button type="button" data-close>Cancel</button> <button type="submit" disabled>Apply filters</button></div></footer></form>`;
     document.body.append(dialog); dialog.showModal();
     dialog.addEventListener('close', () => { dialog.remove(); if (opener?.isConnected) opener.focus(); });
     dialog.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dialog.close()));
@@ -56,37 +56,135 @@
     const month = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}).slice(0,7);
     scope.from ||= `${month.slice(0,4)}-01`; scope.to ||= month;
     const select = (name, label, values, all) => `<label>${label}<select name="${name}"><option value="">${all}</option>${[...new Set([...values,...(scope[name]?[scope[name]]:[])])].map((v) => `<option value="${esc(v)}"${scope[name] === v ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
-    const multi = ([name,label,key]) => `<div class="filter-multi"><p class="filter-help" id="label-${name}">${label}</p><input class="filter-search" type="search" aria-label="Search ${label.toLowerCase()}" data-search="${name}" placeholder="Find ${label.toLowerCase()}"><div class="filter-options" role="group" aria-labelledby="label-${name}">${[...new Set([...options[key], ...scope[name]])].map((v) => `<label><input type="checkbox" name="${name}" value="${esc(v)}"${scope[name].includes(v)?' checked':''}>${esc(v)}</label>`).join('')}</div></div>`;
-    dialog.querySelector('.filter-body').innerHTML = `<p class="filter-help">Leave selections empty for all values. Choose a broad vehicle group or exact classes and categories. Exclusions support one vehicle/category/norm dimension at a time.</p><p class="filter-error" role="alert" hidden></p><fieldset id="filter-geography"><legend>Geography & time</legend><div class="filter-fields">${select('state','State',options.states,'All India')}${select('rto','RTO',scope.rto ? [scope.rto] : [],'All RTOs')}<label>From month<input type="month" name="from" required max="${month}" value="${esc(scope.from)}"></label><label>To month<input type="month" name="to" required max="${month}" value="${esc(scope.to)}"></label></div><p class="filter-help" id="rtoNotice" role="status"></p></fieldset><fieldset id="filter-vehicle"><legend>Vehicle context</legend><div class="filter-fields">${fields.slice(0,3).map(multi).join('')}</div></fieldset><fieldset id="filter-fuel"><legend>Fuel & norms</legend><div class="filter-fields"><label>Fuel family<select name="fuelSegment"><option value="">All fuels / selected labels</option><option value="EV"${scope.fuelSegment === 'EV' ? ' selected' : ''}>Battery electric (BOV + Pure EV)</option><option value="NON_EV"${scope.fuelSegment === 'NON_EV' ? ' selected' : ''}>Non-EV fuels</option></select></label>${fields.slice(3,5).map(multi).join('')}</div></fieldset><fieldset><legend>Exclusions</legend><div class="filter-fields">${fields.slice(5).map(multi).join('')}</div></fieldset>`;
+    const multi = ([name,label,key]) => `<div class="filter-multi" data-filter-group="${name}"><div class="filter-multi-heading"><p class="filter-help" id="label-${name}">${label}</p><span class="filter-selected-count" data-count aria-live="polite"></span></div><input class="filter-search" type="search" aria-label="Search ${label.toLowerCase()}" data-search="${name}" placeholder="Find ${label.toLowerCase()}"><div class="filter-selection-actions" hidden><button type="button" data-selected-only aria-pressed="false" aria-label="Show selected ${label.toLowerCase()} only">Selected only</button><button type="button" data-clear-group aria-label="Clear ${label.toLowerCase()}">Clear group</button></div><div class="filter-options" role="group" aria-labelledby="label-${name}">${[...new Set([...options[key], ...scope[name]])].map((v) => `<label><input type="checkbox" name="${name}" value="${esc(v)}"${scope[name].includes(v)?' checked':''}>${esc(v)}</label>`).join('')}</div><p class="filter-no-match" data-no-match role="status" hidden>No matching options. Change the search or show all options.</p></div>`;
+    dialog.querySelector('.filter-body').innerHTML = `<p class="filter-help">Leave selections empty for all values. Choose a broad vehicle group or exact classes and categories. Exclusions support one vehicle/category/norm dimension at a time.</p><p class="filter-error" role="alert" hidden></p><fieldset id="filter-geography"><legend>Geography & time</legend><div class="filter-fields">${select('state','State',options.states,'All India')}${select('rto','RTO',scope.rto ? [scope.rto] : [],'All RTOs')}<label>From month<input type="month" name="from" required max="${month}" value="${esc(scope.from)}"></label><label>To month<input type="month" name="to" required max="${month}" value="${esc(scope.to)}"></label></div><p class="filter-help" id="rtoNotice" role="status"></p><button type="button" class="filter-retry" id="retryFilterRtos" hidden>Retry RTO options</button></fieldset><fieldset id="filter-vehicle"><legend>Vehicle context</legend><div class="filter-fields">${fields.slice(0,3).map(multi).join('')}</div></fieldset><fieldset id="filter-fuel"><legend>Fuel & norms</legend><div class="filter-fields"><label>Fuel family<select name="fuelSegment"><option value="">All fuels / selected labels</option><option value="EV"${scope.fuelSegment === 'EV' ? ' selected' : ''}>Battery electric (BOV + Pure EV)</option><option value="NON_EV"${scope.fuelSegment === 'NON_EV' ? ' selected' : ''}>Non-EV fuels</option></select></label>${fields.slice(3,5).map(multi).join('')}</div></fieldset><fieldset><legend>Exclusions</legend><div class="filter-fields">${fields.slice(5).map(multi).join('')}</div></fieldset>`;
     const form = dialog.querySelector('form'), apply = form.querySelector('[type=submit]'), errorBox = form.querySelector('.filter-error');
+    const problemBox = form.querySelector('.filter-draft-problem');
+    const retryRtos = form.querySelector('#retryFilterRtos');
+    let loadingRtos = true, rtoFailed = false, submitting = false;
     const showError = (message) => { errorBox.textContent = message; errorBox.hidden = !message; if (message) errorBox.scrollIntoView({block:'nearest'}); };
+    const readDraft = () => {
+      const data = new FormData(form), draft = Object.fromEntries(['state','rto','from','to','fuelSegment'].map((k) => [k, data.get(k) || null]));
+      for (const [key] of fields) draft[key] = data.getAll(key);
+      return draft;
+    };
+    const draftProblem = (draft) => {
+      const validMonth = v => typeof v === 'string' && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(v);
+      if (!validMonth(draft.from) || !validMonth(draft.to)) return 'Choose both a start and end month.';
+      if (draft.from > draft.to) return 'The start month must be before or equal to the end month.';
+      if (draft.to > month) return 'Choose dates no later than the current month.';
+      if (draft.selectedVehicleGroups.length && (draft.selectedVehicleClasses.length || draft.selectedVehicleCategories.length)) return 'Choose a broad vehicle group or exact classes/categories, not both.';
+      if (['excludedVehicleClasses','excludedVehicleCategories','excludedNorms'].filter(k=>draft[k].length).length>1) return 'Exclude vehicle classes, categories or norms in one dimension only.';
+      const normalize = v => String(v).trim().toUpperCase();
+      for (const [key,label] of fields.filter(([k]) => k.startsWith('excluded'))) {
+        const selected = new Set((draft[key.replace('excluded','selected')]??[]).map(normalize));
+        if (draft[key].some(v=>selected.has(normalize(v)))) return 'The same value cannot be included and excluded: '+label.toLowerCase()+'.';
+      }
+      const battery = new Set(['ELECTRIC(BOV)','PURE EV']);
+      const fuels = draft.selectedFuelTypes.map(normalize);
+      const hasBattery=fuels.some(v=>battery.has(v)), hasOther=fuels.some(v=>!battery.has(v));
+      if (hasBattery && hasOther) return 'Choose battery-electric or other fuel labels in a single query, not both.';
+      if (draft.fuelSegment==='EV' && hasOther || draft.fuelSegment==='NON_EV' && hasBattery) return 'The selected fuel labels must match the chosen fuel family.';
+      if (draft.fuelSegment==='EV' && !fuels.length && draft.excludedFuelTypes.some(v=>battery.has(normalize(v)))) return 'Battery electric includes BOV and Pure EV. Select exact fuel labels instead of excluding one from the family.';
+      return '';
+    };
+    const groupUi = [...form.querySelectorAll('[data-filter-group]')].map(group => {
+      const search=group.querySelector('[data-search]'), only=group.querySelector('[data-selected-only]'), clear=group.querySelector('[data-clear-group]');
+      const inputs=[...group.querySelectorAll('input[type=checkbox]')], count=group.querySelector('[data-count]');
+      const actions=group.querySelector('.filter-selection-actions'), noMatch=group.querySelector('[data-no-match]');
+      const update=()=>{
+        const n=inputs.filter(input=>input.checked).length;
+        const label=n?`${n} selected`:'No selection';
+        if(count.textContent!==label)count.textContent=label;
+        if(!n)only.setAttribute('aria-pressed','false');
+        actions.hidden=!n;
+        const selectedOnly=only.getAttribute('aria-pressed')==='true', needle=search.value.trim().toLowerCase();
+        let visible=0;
+        for(const input of inputs){
+          const show=(!selectedOnly||input.checked)&&input.parentElement.textContent.toLowerCase().includes(needle);
+          input.parentElement.hidden=!show;
+          if(show)visible++;
+        }
+        noMatch.hidden=visible>0;
+        group.querySelector('.filter-options').hidden=visible===0;
+      };
+      search.addEventListener('input',update);
+      only.addEventListener('click',()=>{
+        only.setAttribute('aria-pressed',String(only.getAttribute('aria-pressed')!=='true'));search.value='';update();
+      });
+      clear.addEventListener('click',()=>{
+        inputs.forEach(input=>{input.checked=false;});
+        search.value='';update();search.focus();showError('');syncDraft();
+      });
+      return {update,reset(){search.value='';only.setAttribute('aria-pressed','false');update();}};
+    });
+    const syncDraft=()=>{
+      const message=loadingRtos?'Loading RTO options…':rtoFailed?'Retry the RTO list before applying.':draftProblem(readDraft());
+      if(problemBox.textContent!==(message||''))problemBox.textContent=message||'';
+      problemBox.hidden=!message;
+      apply.disabled=Boolean(message)||submitting;
+    };
     const loadRtos = async (clear = false) => {
       const id = ++rtoRequest, rto = form.elements.rto, current = clear ? '' : rto.value;
-      rto.disabled = true; apply.disabled = true;
-      if (clear) form.querySelector('#rtoNotice').textContent = 'RTO selection cleared for the new state.';
+      loadingRtos=true;rtoFailed=false;retryRtos.hidden=true;rto.disabled = true;
+      if (clear) {
+        rto.value='';
+        form.querySelector('#rtoNotice').textContent = 'RTO selection cleared for the new state.';
+      }
+      syncDraft();
       try {
         const result = await json(`/api/metadata/rtos?state=${encodeURIComponent(form.elements.state.value)}`);
         if (id !== rtoRequest || !dialog.open) return;
+        if (!Array.isArray(result.rtos) || result.rtos.some(v=>typeof v!=='string')) throw Error('Could not verify RTO options.');
         rto.innerHTML = '<option value="">All RTOs</option>' + result.rtos.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
         if (result.rtos.includes(current)) rto.value = current;
-        else if (current && current !== 'ALL RTO') { const old = new Option(current,current,true,true); rto.add(old); }
-        rto.disabled = false; apply.disabled = false;
-      } catch (error) { if (id === rtoRequest) showError(error.message); }
+        else if (current && current !== 'ALL RTO') {
+          const matching=result.rtos.filter(v=>v.trim().toLowerCase()===current.trim().toLowerCase());
+          if(matching.length===1)rto.value=matching[0];
+          else {const old = new Option(current,current,true,true); rto.add(old);}
+        }
+        form.querySelector('#rtoNotice').textContent=current&&!result.rtos.includes(rto.value)&&rto.value?'Previously selected RTO is not listed in current options; it will be checked on Apply.':clear?'Choose an RTO in the selected state or leave all RTOs.':'';
+        rto.disabled = false;loadingRtos=false;syncDraft();return true;
+      } catch (error) {
+        if (id === rtoRequest && dialog.open) {
+          loadingRtos=false;rtoFailed=true;retryRtos.hidden=false;
+          form.querySelector('#rtoNotice').textContent='RTO options unavailable. Retry to continue.';
+          syncDraft();
+        }
+      }
     };
+    retryRtos.addEventListener('click',async()=>{if(await loadRtos()&&dialog.open)form.elements.rto.focus();});
     form.elements.state.addEventListener('change', () => { showError(''); loadRtos(true); });
-    form.querySelectorAll('[data-search]').forEach((search) => search.addEventListener('input', () => {
-      search.nextElementSibling.querySelectorAll('label').forEach((label) => { label.hidden = !label.textContent.toLowerCase().includes(search.value.toLowerCase()); });
-    }));
-    form.querySelector('[data-clear]').addEventListener('click', () => { form.querySelectorAll('[type=checkbox]').forEach((c) => { c.checked = false; }); form.elements.state.value = ''; form.elements.fuelSegment.value = ''; showError(''); loadRtos(true); });
+    form.addEventListener('change', event=>{
+      if(event.target.matches('[data-search]'))return;
+      if(event.target.type==='checkbox'){
+        const focused=document.activeElement===event.target;
+        groupUi.forEach(group=>group.update());
+        if(focused&&event.target.parentElement.hidden)event.target.closest('[data-filter-group]').querySelector('[data-selected-only]').focus();
+      }
+      showError('');syncDraft();
+    });
+    for(const name of ['from','to'])form.elements[name].addEventListener('input',()=>{showError('');syncDraft();});
+    form.querySelector('[data-clear]').addEventListener('click', () => {
+      form.querySelectorAll('[type=checkbox]').forEach((c) => { c.checked = false; });
+      groupUi.forEach(group=>group.reset());
+      form.elements.state.value = ''; form.elements.fuelSegment.value = ''; showError(''); loadRtos(true);
+    });
+    groupUi.forEach(group=>group.update());
     form.addEventListener('submit', async (event) => {
-      event.preventDefault(); if (apply.disabled) return;
-      const data = new FormData(form), draft = Object.fromEntries(['state','rto','from','to','fuelSegment'].map((k) => [k, data.get(k) || null]));
-      for (const [key] of fields) draft[key] = data.getAll(key);
-      if (draft.from > draft.to) { showError('The start month must be before or equal to the end month.'); return; }
-      if (draft.selectedVehicleGroups.length && (draft.selectedVehicleClasses.length || draft.selectedVehicleCategories.length)) { showError('Choose a broad vehicle group or exact classes/categories, then apply again.'); return; }
-      for (const [key] of fields.filter(([k]) => k.startsWith('excluded'))) if (draft[key].some((v) => draft[key.replace('excluded','selected')]?.includes(v))) { showError('The same value cannot be both included and excluded.'); return; }
-      apply.disabled = true; apply.textContent = 'Applying…'; showError('');
-      try { await onApply(draft); if (dialog.open) dialog.close(); } catch (error) { if (dialog.open) showError(error.message); } finally { apply.disabled = false; apply.textContent = 'Apply filters'; }
+      event.preventDefault();if(apply.disabled||submitting||loadingRtos||rtoFailed)return;
+      const draft=readDraft(), problem=draftProblem(draft);
+      if(problem){showError(problem);syncDraft();return;}
+      submitting=true;apply.disabled=true;apply.textContent='Applying…';showError('');
+      form.querySelectorAll('fieldset').forEach(field=>field.disabled=true);
+      form.querySelector('[data-clear]').disabled=true;
+      try { await onApply(draft); if (dialog.open) dialog.close(); }
+      catch (error) { if (dialog.open) showError(error.message); }
+      finally {
+        submitting=false;form.querySelectorAll('fieldset').forEach(field=>field.disabled=false);
+        form.querySelector('[data-clear]').disabled=false;
+        apply.textContent='Apply filters';if(dialog.open)syncDraft();
+      }
     });
     await loadRtos();
     if (section && dialog.open) dialog.querySelector(`#filter-${section}`)?.scrollIntoView({block:'start'});

@@ -1,5 +1,5 @@
 /* Compatibility entrypoint for shared route styling. */
-@import url("/system.css?v=rto-switch-match");
+@import url("/system.css?v=funrun40");
 
 /* Report controls must override the shared shell spacing and button theme. */
 .rto-report-shell.tracked-shell {
