@@ -35,6 +35,7 @@ const queryChatStates = {
   answered: "Result ready",
   unavailable: "Data unavailable",
   stale: "Showing saved data",
+  revise: "Revise your question",
   error: "Query couldn’t complete",
 };
 
@@ -99,7 +100,7 @@ queryPanel.addEventListener("keydown", (event) => {
   }
 });
 
-function addQueryChatMessage(text, { user = false, dashboardLink = false } = {}) {
+function addQueryChatMessage(text, { user = false, dashboardLink = false, recoveryActions = [] } = {}) {
   const message = document.createElement("div");
   message.className = user ? "query-chat-message is-user" : "query-chat-message";
   const line = document.createElement("p");
@@ -120,6 +121,19 @@ function addQueryChatMessage(text, { user = false, dashboardLink = false } = {})
     // The dashboard displays only the most recent result.
     queryChatLog.querySelector(".text-action")?.remove();
     message.append(view);
+  }
+  if(!user&&recoveryActions.length){
+    const box=document.createElement("div");box.className="query-recovery-actions";
+    for(const item of recoveryActions){
+      if(item.kind==="route"){
+        const link=document.createElement("a");link.href=item.href;link.textContent=item.label+" →";box.append(link);
+      }else if(item.kind==="stage"){
+        const button=document.createElement("button");button.type="button";button.textContent=item.label;
+        button.addEventListener("click",()=>{input.value=item.query;input.dispatchEvent(new Event("input",{bubbles:true}));setQueryChatStatus("idle");input.focus();});
+        box.append(button);
+      }
+    }
+    message.append(box);
   }
   queryChatLog.append(message);
   scrollQueryChat();
@@ -1464,7 +1478,8 @@ function clearQueryClarification() {
 }
 
 function showQueryClarification(body, payload, label) {
-  if (!queryClarification) return false;
+  const choices=(Array.isArray(body.rtoChoices)?body.rtoChoices:[]).filter(choice=>choice&&typeof choice.label==="string"&&choice.label.trim()&&typeof choice.state==="string"&&choice.state.trim());
+  if (!queryClarification||(!choices.length&&!(body.rtoPrompt&&otherRtoForm&&otherRtoInput))) return false;
   document.querySelector("#queryClarificationMessage").textContent = body.error;
   const options = document.querySelector("#queryClarificationChoices");
   options.replaceChildren();
@@ -1474,7 +1489,7 @@ function showQueryClarification(body, payload, label) {
     otherRtoForm.hidden = true;
     otherRtoForm.onsubmit = null;
   }
-  for (const choice of Array.isArray(body.rtoChoices) ? body.rtoChoices : []) {
+  for (const choice of choices) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary-action";
@@ -1547,7 +1562,9 @@ async function runQuery(query, payload = { query }) {
       if (body.code === "dashboard_query_clarification_required" && showQueryClarification(body, payload, query)) {
         return { status: "clarification", requestId };
       }
-      throw new Error(body.error ?? `Query failed: ${response.status}`);
+      const error=new Error(body.error ?? `Query failed: ${response.status}`);
+      error.queryIssue={code:body.code,intent:body.unsupportedIntent,example:body.supportedExample};
+      throw error;
     }
     const data = await response.json();
     if (!render(data, query, requestId)) return { status: "stale", requestId };
@@ -1662,8 +1679,9 @@ async function submitAnswer(payload, label) {
   } catch (error) {
     if (activeSubmissionToken === submissionToken) {
       if (payload.query) {
-        setQueryChatStatus("error");
-        addQueryChatMessage(error.message);
+        const recoveryActions=window.VahanQueryRecovery?.actions(error.queryIssue,payload.query)??[];
+        setQueryChatStatus(recoveryActions.length?"revise":"error");
+        addQueryChatMessage(error.message,{recoveryActions});
       }
       renderWarnings(!payload.query || queryPanel.hidden ? [error.message] : []);
     }
@@ -1679,7 +1697,7 @@ async function submitAnswer(payload, label) {
 }
 input.addEventListener("input", () => {
   clearQueryClarification();
-  if (queryChatStatus.dataset.state === "clarify") setQueryChatStatus("idle");
+  if (["clarify","revise"].includes(queryChatStatus.dataset.state)) setQueryChatStatus("idle");
 });
 form.addEventListener("submit", (event) => {
   event.preventDefault();

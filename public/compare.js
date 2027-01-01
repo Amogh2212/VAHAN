@@ -5,9 +5,11 @@ const comparisonEvidence = {left:null, right:null};
 const compareParams = new URLSearchParams(location.search);
 const compareOrigin = compareParams.get("from");
 const fromShare = compareParams.getAll("from").includes("share");
-const fromDashboard = !fromShare && compareOrigin === "dashboard";
-const fromMap = !fromShare && compareOrigin === "map";
-const isStagedHandoff = fromDashboard || fromMap || fromShare;
+const fromRecovery = !fromShare && compareParams.getAll("from").includes("recovery");
+const fromNav = !fromShare && !fromRecovery && compareParams.getAll("from").includes("nav");
+const fromDashboard = !fromShare && !fromRecovery && !fromNav && compareOrigin === "dashboard";
+const fromMap = !fromShare && !fromRecovery && !fromNav && compareOrigin === "map";
+const isStagedHandoff = fromDashboard || fromMap || fromShare || fromRecovery || fromNav;
 const dashboardHandoffKey = "vahan:compare-from-dashboard:v1";
 const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const fmt = new Intl.NumberFormat("en-IN");
@@ -366,18 +368,18 @@ function setMode(nextMode) {
   modeHelp.textContent = modeConfig[nextMode].help;
   leftQuery.placeholder = modeConfig[nextMode].left;
   rightQuery.placeholder = modeConfig[nextMode].right;
-  if (!isStagedHandoff) {
+  if (!isStagedHandoff || fromNav) {
     if (!leftDirty) leftQuery.value = modeConfig[nextMode].left;
     if (!rightDirty) rightQuery.value = modeConfig[nextMode].right;
   } else {
-    leftQuery.placeholder = "Choose baseline filters";
+    leftQuery.placeholder = fromRecovery?"Enter baseline query or choose filters":"Choose baseline filters";
     rightQuery.placeholder = "Choose filters or enter a query";
   }
   resetCompareState(fromMap
     ? (leftQuery.value && rightQuery.value ? "States and filters are set from the map. Press Compare to run." : "This map selection is unavailable. Edit both filters or return to the map.")
     : fromDashboard ? "Choose what to compare against your baseline." : fromShare
       ? (leftQuery.value&&rightQuery.value ? "Shared filters are ready. Review them, then press Compare." : "This shared setup could not be verified. Edit both filters.")
-      : "Press Compare to run this view.");
+      : fromRecovery ? "Enter both registration scopes, then press Compare. Nothing has been fetched yet." : fromNav ? "Review the example queries or edit both scopes. Press Compare to fetch results." : "Press Compare to run this view.");
   if (isStagedHandoff) showDashboardBaseline();
 }
 
@@ -780,7 +782,7 @@ swapQueriesBtn?.addEventListener("click", () => {
   comparisonScopes.right = leftScope;
   [comparisonSnapshots.left, comparisonSnapshots.right] = [comparisonSnapshots.right, comparisonSnapshots.left];
   leftDirty = rightDirty = true;
-  if (fromMap || fromShare) {
+  if (fromMap || fromShare || fromRecovery || fromNav) {
     activeCompareRun += 1;
     compareBtn.textContent = "Compare";
     resetCompareState(fromMap ? "States swapped. Press Compare to run." : "Scopes swapped. Press Compare to run.");
@@ -878,6 +880,8 @@ if (fromDashboard) {
     input.value=comparisonScopes[side]?VahanUI.describeScope(comparisonScopes[side]):"";
   }
   currentMode=handoff?.mode??"month";
+ } else if (fromRecovery) {
+  leftQuery.value="";rightQuery.value="";
 } else if (fromMap) {
   const handoff = window.VahanMapCompareHandoff?.read(location.search);
   for (const [side, input] of [["left", leftQuery], ["right", rightQuery]]) {
