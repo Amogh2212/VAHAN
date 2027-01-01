@@ -2,10 +2,12 @@ const comparisonScopes = {left:null, right:null};
 const comparisonResults = {left:null, right:null};
 const comparisonSnapshots = {left:null, right:null};
 const comparisonEvidence = {left:null, right:null};
-const compareOrigin = new URLSearchParams(location.search).get("from");
-const fromDashboard = compareOrigin === "dashboard";
-const fromMap = compareOrigin === "map";
-const isStagedHandoff = fromDashboard || fromMap;
+const compareParams = new URLSearchParams(location.search);
+const compareOrigin = compareParams.get("from");
+const fromShare = compareParams.getAll("from").includes("share");
+const fromDashboard = !fromShare && compareOrigin === "dashboard";
+const fromMap = !fromShare && compareOrigin === "map";
+const isStagedHandoff = fromDashboard || fromMap || fromShare;
 const dashboardHandoffKey = "vahan:compare-from-dashboard:v1";
 const monthPattern = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const fmt = new Intl.NumberFormat("en-IN");
@@ -22,6 +24,11 @@ const locationModeBtn = document.querySelector("#locationMode");
 const deltaSummary = document.querySelector("#deltaSummary");
 const compareInsight = document.querySelector("#compareInsight");
 const downloadCompareCsv = document.querySelector("#downloadCompareCsv");
+const copyCompareSetup = document.querySelector("#copyCompareSetup");
+const compareShareNote = document.querySelector("#compareShareNote");
+const compareShareDialog = document.querySelector("#compareShareDialog");
+const compareShareUrl = document.querySelector("#compareShareUrl");
+
 const chartPanel = document.querySelector("#chartPanel");
 const evidencePanel = document.querySelector("#compareEvidence");
 const sideDetails = document.querySelector("#compareSideDetails");
@@ -322,6 +329,9 @@ function resetSide(prefix, query, status = "Waiting") {
 
 function setDraftNote(message = "") {
   downloadCompareCsv.hidden = true;
+  copyCompareSetup.hidden = true;
+  compareShareNote.hidden = true;
+  compareShareNote.textContent = "";
   draftNote.hidden = !message;
   draftNote.textContent = message;
   if (message) makerPanel?.reset();
@@ -364,7 +374,9 @@ function setMode(nextMode) {
   }
   resetCompareState(fromMap
     ? (leftQuery.value && rightQuery.value ? "States and filters are set from the map. Press Compare to run." : "This map selection is unavailable. Edit both filters or return to the map.")
-    : fromDashboard ? "Choose what to compare against your baseline." : "Press Compare to run this view.");
+    : fromDashboard ? "Choose what to compare against your baseline." : fromShare
+      ? (leftQuery.value&&rightQuery.value ? "Shared filters are ready. Review them, then press Compare." : "This shared setup could not be verified. Edit both filters.")
+      : "Press Compare to run this view.");
   if (isStagedHandoff) showDashboardBaseline();
 }
 
@@ -618,8 +630,32 @@ downloadCompareCsv.addEventListener("click",()=>{
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 
+function shareSetupLink() {
+ if(!draftNote.hidden)return null;
+ const left=resolvedCompareScope(comparisonResults.left),right=resolvedCompareScope(comparisonResults.right);
+ return window.VahanCompareShare?.build(left,right,currentMode)??null;
+}
+copyCompareSetup.addEventListener("click",async()=>{
+ const href=shareSetupLink();
+ if(!href)return;
+ const url=new URL(href,location.origin).href;
+ try{
+   if(!navigator.clipboard?.writeText)throw Error("Clipboard unavailable");
+   await navigator.clipboard.writeText(url);
+   compareShareNote.textContent=location.hostname==="localhost"||location.hostname==="127.0.0.1"?"Local preview link copied. It works only while this review server is running.":"Setup link copied. It opens editable filters, not saved results.";
+   compareShareNote.hidden=false;
+ }catch{
+   compareShareUrl.value=url;
+   compareShareDialog.showModal();
+   compareShareUrl.focus();
+   compareShareUrl.select();
+ }
+});
+document.querySelector("#closeCompareShare").addEventListener("click",()=>compareShareDialog.close());
+compareShareDialog.addEventListener("close",()=>copyCompareSetup.focus());
 function renderDelta(leftData, rightData) {
   downloadCompareCsv.hidden = !comparisonCsv();
+  copyCompareSetup.hidden = !shareSetupLink();
   const sides = [leftData, rightData];
   const unavailable = (data) => ["missing", "fetch_failed"].includes(data.dataStatus)
     || (data.dataStatus === "refreshing" && !data.rows?.length);
@@ -744,10 +780,10 @@ swapQueriesBtn?.addEventListener("click", () => {
   comparisonScopes.right = leftScope;
   [comparisonSnapshots.left, comparisonSnapshots.right] = [comparisonSnapshots.right, comparisonSnapshots.left];
   leftDirty = rightDirty = true;
-  if (fromMap) {
+  if (fromMap || fromShare) {
     activeCompareRun += 1;
     compareBtn.textContent = "Compare";
-    resetCompareState("States swapped. Press Compare to run.");
+    resetCompareState("Scopes swapped. Press Compare to run.");
     updateCompareReady();
     return;
   }
@@ -835,6 +871,13 @@ if (fromDashboard) {
   comparisonSnapshots.left = handoff?.snapshot ?? null;
   leftQuery.value = handoff ? VahanUI.describeScope(handoff.scope) : "";
   rightQuery.value = "";
+ } else if (fromShare) {
+  const handoff = window.VahanCompareShare?.read(location.search);
+  for(const [side,input] of [["left",leftQuery],["right",rightQuery]]){
+    comparisonScopes[side]=handoff?.[side]??null;
+    input.value=comparisonScopes[side]?VahanUI.describeScope(comparisonScopes[side]):"";
+  }
+  currentMode=handoff?.mode??"month";
 } else if (fromMap) {
   const handoff = window.VahanMapCompareHandoff?.read(location.search);
   for (const [side, input] of [["left", leftQuery], ["right", rightQuery]]) {
@@ -842,7 +885,7 @@ if (fromDashboard) {
     input.value = comparisonScopes[side] ? VahanUI.describeScope(comparisonScopes[side]) : "";
   }
 }
-setMode(fromMap ? "location" : "month");
+setMode(fromMap ? "location" : fromShare ? currentMode : "month");
 if (!isStagedHandoff) runCompare(new Event("submit"));
 
 for (const prefix of ['left','right']) {

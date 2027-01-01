@@ -148,3 +148,14 @@
   border-radius: .55rem;
 }
 #compareMakersRows button { margin: .15rem .25rem .15rem 0; }
+
+.compare-result-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.compare-share-note{margin:5px 0;font-size:12px}
+.compare-share-dialog{width:min(530px,calc(100% - 24px));border:1px solid #d9dce7;background:#fff;color:#182139;border-radius:14px;padding:22px}
+.compare-share-dialog[open]{display:grid;gap:12px}
+.compare-share-dialog::backdrop{background:#18213988}
+.compare-share-dialog h2,.compare-share-dialog p{margin:0}
+.compare-share-dialog input{width:100%;min-width:0}
+.compare-share-dialog label{font-size:13px;font-weight:650}
+.compare-share-dialog button{justify-self:end}
+@media(max-width:600px){.compare-result-actions{justify-content:flex-start}}
