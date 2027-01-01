@@ -33,3 +33,6 @@ Run `npm run preview:fun-run` from the branch or `node scripts/run-fun-run-previ
 - `npm run check:fun-run:browser` runs isolated fixture-based browser checks (requires the normal Playwright Chromium installation; optionally set `VAHAN_TEST_CHROMIUM` to an installed executable). It verifies no fetch when staging, one explicit Search, validation, keyboard focus and mobile widths.
 - Existing query composition, fuzzy, routing and Map evidence checks should continue passing.
 - Review screenshots and fixtures only; do not make claims about live data from a fixture.
+
+## Experiment 9: print a monthly article
+Print / Save PDF uses the browser's built-in print dialog. A print stylesheet removes interactive navigation, disables chart animation, expands evidence and sources, and displays current-edition bars (rather than an arbitrary focused or historical chart). The article retains its published scope, values and source notes. Existing on-screen selections are restored after printing. The October and November editions are exercised by browser tests.

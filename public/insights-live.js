@@ -132,6 +132,47 @@
   dialog.addEventListener('close',()=>trigger?.focus());render();
 })();
 
+// A print-friendly report keeps the article's full market comparison and
+// sources together, without changing chart selections in the live article.
+(() => {
+  const issue=document.querySelector('.issue-head');
+  if(!issue)return;
+  const actions=document.createElement('div');actions.className='insights-issue-actions';
+  const button=document.createElement('button');button.type='button';button.className='insights-print-trigger';button.textContent='Print / Save PDF';
+  actions.append(button);issue.append(actions);
+  let currentPrint=null;
+  function prepare() {
+    if(currentPrint)return;
+    const controls=[...document.querySelectorAll('[data-category-view][aria-pressed="true"],[data-ev-mode][aria-pressed="true"],[data-maker-year][aria-pressed="true"]')];
+    const sources=[...document.querySelectorAll('.insights details')].map(el=>({el,open:el.open}));
+    const chart=document.querySelector('.hero-chart[data-series-chart]');
+    const focused=chart?.dataset.activeSeries??'';
+    currentPrint={controls,sources,chart,focused};
+    if(focused)chart.querySelector('[data-series="'+CSS.escape(focused)+'"]')?.click();
+    for(const section of document.querySelectorAll('[data-category-chart]')){
+      const control=section.querySelector('[data-category-view="bar"]');
+      if(control&&control.getAttribute('aria-pressed')!=='true')control.click();
+    }
+    const ev=document.querySelector('[data-ev-mode="bars"]');
+    if(ev&&ev.getAttribute('aria-pressed')!=='true')ev.click();
+    const years=[...document.querySelectorAll('[data-maker-year]')].sort((a,b)=>Number(b.dataset.makerYear)-Number(a.dataset.makerYear));
+    if(years[0]&&years[0].getAttribute('aria-pressed')!=='true')years[0].click();
+    for(const {el} of sources)el.open=true;
+    document.documentElement.classList.add('insights-print-ready');
+  }
+  function restore() {
+    if(!currentPrint)return;
+    const state=currentPrint;currentPrint=null;
+    for(const control of state.controls)if(control.isConnected&&control.getAttribute('aria-pressed')!=='true')control.click();
+    if(state.focused&&state.chart?.dataset.activeSeries!==state.focused)state.chart.querySelector('[data-series="'+CSS.escape(state.focused)+'"]')?.click();
+    for(const {el,open} of state.sources)el.open=open;
+    document.documentElement.classList.remove('insights-print-ready');
+  }
+  window.addEventListener('beforeprint',prepare);
+  window.addEventListener('afterprint',restore);
+  button.addEventListener('click',()=>window.print());
+})();
+
 // An edition switch is populated only from the static reviewed archive index.
 // It never runs a query or uses a URL supplied by a visitor.
 (async () => {
@@ -170,7 +211,7 @@
     const monthName=new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'});
     const date=m=>new Date(m+'-01T00:00:00Z');
     const trigger=make('button','insights-archive-trigger');trigger.type='button';trigger.setAttribute('aria-haspopup','dialog');
-    trigger.append(make('span','archive-trigger-label','Browse reports'),make('span','archive-trigger-current',full.format(date(current.month))),make('span','archive-trigger-arrow','▾'));issue.append(trigger);
+    trigger.append(make('span','archive-trigger-label','Browse reports'),make('span','archive-trigger-current',full.format(date(current.month))),make('span','archive-trigger-arrow','▾'));(issue.querySelector('.insights-issue-actions')??issue).append(trigger);
     const dialog=make('dialog','insights-archive-dialog');dialog.setAttribute('aria-labelledby','archive-title');
     const top=make('header','archive-top');const heading=make('div');const title=make('h2','','Report archive');title.id='archive-title';heading.append(make('span','archive-kicker','VAHAN INSIGHTS'),title,make('p','','Choose a month to read its registration report.'));
     const close=make('button','archive-close','×');close.type='button';close.setAttribute('aria-label','Close report archive');top.append(heading,close);

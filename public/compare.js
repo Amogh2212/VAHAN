@@ -783,7 +783,7 @@ swapQueriesBtn?.addEventListener("click", () => {
   if (fromMap || fromShare) {
     activeCompareRun += 1;
     compareBtn.textContent = "Compare";
-    resetCompareState("Scopes swapped. Press Compare to run.");
+    resetCompareState(fromMap ? "States swapped. Press Compare to run." : "Scopes swapped. Press Compare to run.");
     updateCompareReady();
     return;
   }
