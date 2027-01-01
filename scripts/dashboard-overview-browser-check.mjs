@@ -20,15 +20,15 @@ try {
     await fs.mkdir(capture, { recursive: true });
     await page.screenshot({ path: `${capture}/dashboard-start.png` });
   }
-  const example = page.getByRole("button", { name: /Two-wheelers in Maharashtra/ });
+  const example = page.getByRole("button", { name: /What about two-wheelers/ });
+  const registrationRequests=[];
+  page.on("request", request => { if(request.url().endsWith("/api/query"))registrationRequests.push(request); });
   await example.press("Enter");
-  assert.equal(await page.locator("#queryInput").evaluate((el) => el === document.activeElement), true);
-  await page.locator("#queryInput").press("Escape");
-  assert.equal(await example.evaluate((el) => el === document.activeElement), true);
-  await example.click();
-  assert.match(await page.locator("#queryInput").inputValue(), /Maharashtra in October 2026/);
-  await page.locator("#queryInput").fill("Two wheeler registrations in Maharashtra in 2024");
-  await page.getByRole("button", { name: "Run query", exact: true }).click();
+  assert.equal(await page.locator("#overviewQueryInput").evaluate((el) => el === document.activeElement), true);
+  assert.match(await page.locator("#overviewQueryInput").inputValue(), /Maharashtra from July to October 2026/);
+  assert.equal(registrationRequests.length,0,"presets stage instead of submitting");
+  await page.locator("#overviewQueryInput").fill("Two wheeler registrations in Maharashtra in 2024");
+  await page.locator("#overviewAsk").click();
   await page.getByRole("button", { name: "View on dashboard" }).click();
   await page.waitForFunction(() => document.querySelector("#total").textContent === "20,51,429");
   assert.equal(await page.locator(".overview-start").isVisible(), false);

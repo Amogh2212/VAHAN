@@ -422,7 +422,7 @@ function dataWarnings(data) {
     : null;
   return [
     ...new Set(
-      [statusMessages[data.dataStatus], scraperMessage, ...(data.warnings ?? [])]
+      [data.liveRefresh?.status==="deferred" ? null : statusMessages[data.dataStatus], scraperMessage, ...(data.warnings ?? [])]
         .filter(Boolean)
         .filter((message) => !/(decode.*failed.*fallback|gemini.*decode.*failed)/i.test(message)),
     ),
@@ -430,6 +430,7 @@ function dataWarnings(data) {
 }
 
 function statusLabel(data) {
+  if (data.liveRefresh?.status === "deferred") return data.rows?.length ? data.dataStatus==="partial"?"Partial":"Saved only" : "Unavailable";
   if (data.liveRefresh?.status === "pending") return "Refreshing";
   if (data.dataStatus === "fetch_failed") return "Fetch failed";
   if (data.dataStatus === "stale") return "Stale";
@@ -700,7 +701,7 @@ function renderDelta(leftData, rightData) {
     return;
   }
   const { diff, pct } = computeDelta(leftData, rightData);
-  const provisional = sides.some((data) => ["partial", "stale", "refreshing"].includes(data.dataStatus) || data.liveRefresh?.status === "pending");
+  const provisional = sides.some((data) => ["partial", "stale", "refreshing"].includes(data.dataStatus) || ["pending","deferred"].includes(data.liveRefresh?.status));
   deltaSummary.innerHTML = `
     <div class="compare-verdict">
       <strong>${provisional ? "Difference in available data" : diff ? `${formatChange(diff)} registrations` : "Same total"}</strong>
@@ -710,7 +711,7 @@ function renderDelta(leftData, rightData) {
   const unequal = leftMonths && rightMonths && leftMonths !== rightMonths;
   const notes = [
     unequal && `Different period lengths: A ${leftMonths} mo., B ${rightMonths} mo.`,
-    provisional && "A result is incomplete or updating. See Source & coverage.",
+    provisional && "A result is incomplete, saved only, or updating. See Source & coverage.",
   ].filter(Boolean);
   compareInsight.hidden = !notes.length;
   compareInsight.textContent = notes.join(" ");

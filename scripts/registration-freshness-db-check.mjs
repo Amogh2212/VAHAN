@@ -7,6 +7,7 @@ import net from "node:net";
 import EmbeddedPostgres from "embedded-postgres";
 import { upsertRegistrationRows, replaceRegistrationRows, RegistrationFreshnessConflict, queryRegistrationRows } from "../lib/registrations.mjs";
 import { query, getPool, closePool } from "../lib/db.mjs";
+import { createQueryRefreshAudit, updateQueryRefreshAudit } from "../lib/query-refresh-audit.mjs";
 // Environment is isolated before importing the server. No real VAHAN, AI,
  // notifications or production connections are used.
 delete process.env.DATABASE_URL;
@@ -70,6 +71,19 @@ try {
   const auditStart=schema.indexOf("create table if not exists query_refresh_audits");
   const auditEnd=schema.indexOf("create table if not exists",auditStart+1);
   await query(schema.slice(auditStart,auditEnd<0?undefined:auditEnd));
+  await check("late job association preserves final outcome, error and coverage",async()=>{
+    const filters={state:"Delhi",from:"2026-10",to:"2026-10"};
+    const audit=await createQueryRefreshAudit({canonicalKey:"audit-race-fixture",filters,requestedMonths:[{year:2026,months:[10]}],coverage:{complete:false},outcome:"fetching"});
+    const id="bfe0a1a2-34e5-4981-8a26-c1c624d59750";
+    await updateQueryRefreshAudit(audit.id,{outcome:"failed",error:"fixture failure",coverage:{complete:false,reason:"source_missing"}});
+    await updateQueryRefreshAudit(audit.id,{refreshJobId:id});
+    const result=(await query("select outcome,error_message,coverage_json,refresh_job_id from query_refresh_audits where id=$1",[audit.id])).rows[0];
+    assert.equal(result.outcome,"failed");assert.equal(result.error_message,"fixture failure");
+    assert.deepEqual(result.coverage_json,{complete:false,reason:"source_missing"});assert.equal(result.refresh_job_id,id);
+    await updateQueryRefreshAudit(audit.id,{outcome:"complete",error:null,coverage:{complete:true}});
+    const completed=(await query("select outcome,error_message from query_refresh_audits where id=$1",[audit.id])).rows[0];
+    assert.equal(completed.outcome,"complete");assert.equal(completed.error_message,null);
+  });
   await check("older batch after newer replacement held atomically",async()=>{await reset(newer);await rejected(replaceRegistrationRows(old));await exact(newer)});
   await check("newer replacement succeeds",async()=>{await reset(old);await replaceRegistrationRows(newer);await exact(newer)});
   await check("upsert cannot overwrite newer replacement",async()=>{await reset(newer);await rejected(upsertRegistrationRows(old));await exact(newer)});

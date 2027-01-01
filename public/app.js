@@ -292,6 +292,9 @@ function selectedVehicleCategoryText(filters = {}) {
 
 function reliabilityMessage(data) {
   const status = data.dataStatus ?? "complete";
+  if (data.liveRefresh?.status === "deferred") return data.rows?.length
+    ? status==="partial" ? "Live refresh is busy. Showing an incomplete saved total. Search again later." : "Live refresh is busy. Showing saved data only. Search again later."
+    : "Live refresh is busy and no saved data matches this query. Search again later.";
   if (status === "stale") {
     return "Showing saved data because the VAHAN refresh failed.";
   }
@@ -870,7 +873,7 @@ function renderAnswerComparisons(data) {
 function renderAnswerData(data) {
   const status = data.dataStatus ?? "complete";
   const pill = document.querySelector("#sourceStatusPill");
-  pill.textContent = dataStatusLabel(status);
+  pill.textContent = data.liveRefresh?.status === "deferred" ? (data.rows?.length ? status==="partial"?"Partial":"Saved only" : "Unavailable") : dataStatusLabel(status);
   pill.classList.toggle("success", ["complete", "live"].includes(status));
   pill.classList.toggle("warning", ["stale", "partial", "refreshing"].includes(status));
   pill.classList.toggle("error", ["missing", "fetch_failed"].includes(status));
@@ -903,6 +906,7 @@ function renderAnswerData(data) {
 
 // These backend messages repeat what the answer state or storage detail already says.
 const duplicateAnswerMessages = [
+  /^Live refresh queue is full\. No new fetch started\./i,
   /^Showing saved data now\. Missing or latest months/i,
   /^Resolved .+ using the VAHAN RTO catalog\.$/i,
   /^Fetching \d+ missing\/latest months? from the Public Dashboard\./i,
@@ -1039,6 +1043,7 @@ function render(data, query, requestId) {
   const status = data.dataStatus ?? "complete";
   if (chatStatusRequestId === requestId) {
     setQueryChatStatus(data.liveRefresh?.status === "pending" ? "refreshing"
+      : data.liveRefresh?.status === "deferred" ? (data.rows?.length ? "stale" : "unavailable")
       : ["missing", "fetch_failed"].includes(status) ? "unavailable"
       : status === "stale" ? "stale" : "answered");
   }

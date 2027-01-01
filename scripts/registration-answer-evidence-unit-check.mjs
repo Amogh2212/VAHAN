@@ -43,6 +43,8 @@ assert.deepEqual(registrationFuelBreakdown([...detailsOnly, totalRows[1]]), [], 
 assert.deepEqual(registrationFuelBreakdown([totalRows[0]], [{ fuelType: "PETROL", count: 17615 }]), [{ fuelType: "PETROL", count: 17615 }]);
 assert.deepEqual(registrationFuelBreakdown([totalRows[0]], [{ fuelType: "PETROL", count: 17602 }]), [], "separate fuel evidence must reconcile exactly to the displayed total");
 assert.deepEqual(registrationFuelBreakdown([totalRows[0]], [{ fuelType: "ALL", count: 17615 }]), []);
+assert.deepEqual(registrationFuelBreakdown([totalRows[0]], [{fuelType:"PETROL",count:10000},{fuelType:" petrol ",count:7615}]),[],"duplicate supplied fuel rows must not form a misleading pie");
+assert.deepEqual(registrationFuelBreakdown([totalRows[0]], [{fuelType:"PETROL",count:17614.5},{fuelType:"CNG",count:.5}]),[],"fractional registration counts are invalid");
 const scopedRows = [totalRows[0],
   { ...detailedRows[0], vehicle_category_filter: "MOTOR CAR" },
   { ...detailedRows[0], state: "Maharashtra", rto: "PUNE - MH12" },

@@ -13,11 +13,12 @@ import { chromium } from "playwright";
 import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { canonicalAggregateState, matchesRegistrationState, reconcileAggregateStateAliases } from "./lib/state-aggregate-aliases.mjs";
 import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
+import { activeRefreshJob, reserveRefreshSlot } from "./lib/refresh-admission.mjs";
 import { hasDatabaseUrl } from "./lib/db.mjs";
 import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
 import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
 import { buildDashboardComparisons, dashboardComparisonEvidence } from "./lib/dashboard-comparisons.mjs";
-import { registrationFuelBreakdown, selectRegistrationAnswerRows } from "./lib/registration-answer-evidence.mjs";
+import { registrationFuelBreakdown, selectRegistrationAnswerRows, verifiedSuppliedFuelBreakdown } from "./lib/registration-answer-evidence.mjs";
 import {
   configuredQueryAgentMode,
   enqueueQueryAgentShadow,
@@ -203,6 +204,12 @@ const DASHBOARD_QUERY_RATE_LIMIT_WINDOW_MS = envNumber("DASHBOARD_QUERY_RATE_LIM
 const DASHBOARD_QUERY_RATE_LIMIT_MAX = envNumber("DASHBOARD_QUERY_RATE_LIMIT_MAX", 10);
 const DASHBOARD_QUERY_RATE_LIMIT_GLOBAL_MAX = envNumber("DASHBOARD_QUERY_RATE_LIMIT_GLOBAL_MAX", 500);
 const REFRESH_JOB_TTL_MS = envNumber("REFRESH_JOB_TTL_MS", 30 * 60_000);
+// Per-process safety valves; they do not change the normal saved-first flow
+// or automatically retry a request that cannot be admitted.
+const MAX_PENDING_QUERY_REFRESH_JOBS = Math.max(1, Math.min(64, Math.floor(envNumber("MAX_PENDING_QUERY_REFRESH_JOBS", 12))));
+const MAX_RETAINED_QUERY_REFRESH_JOBS = Math.max(MAX_PENDING_QUERY_REFRESH_JOBS + 1, Math.min(512, Math.floor(envNumber("MAX_RETAINED_QUERY_REFRESH_JOBS", 128))));
+const MAX_RETAINED_MAP_REFRESH_JOBS = Math.max(2, Math.min(128, Math.floor(envNumber("MAX_RETAINED_MAP_REFRESH_JOBS", 48))));
+const REFRESH_CAPACITY_MESSAGE = "Live refresh queue is full. No new fetch started. Search again later for updated data.";
 const MAP_REFRESH_JOB_TTL_MS = envNumber("MAP_REFRESH_JOB_TTL_MS", 60 * 60_000);
 const MAP_AUTO_COVERAGE_COOLDOWN_MS = 10 * 60_000;
 const REQUEST_TIMEOUT_MS = Math.max(5_000, envNumber("REQUEST_TIMEOUT_MS", 30_000));
@@ -900,7 +907,7 @@ function cleanupJobMap(map, ttlMs) {
   if (ttlMs <= 0) return;
   const now = Date.now();
   for (const [id, job] of map.entries()) {
-    if (job.status !== "pending" && now - (job.finishedAt ?? job.createdAt) > ttlMs) {
+    if (!activeRefreshJob(job) && now - (job.finishedAt ?? job.createdAt) > ttlMs) {
       map.delete(id);
     }
   }
@@ -5381,35 +5388,31 @@ export function mapFiltersFromQuery(query, fallback = {}) {
 
 function canUsePublicFuelDistribution(filters) {
   if (!filters?.from || !filters?.to || filters.from.slice(0, 4) !== filters.to.slice(0, 4)) return false;
-  return filters.from.endsWith("-01") && filters.to.endsWith("-12")
-    && !filters.selectedFuelTypes?.length && !filters.excludedFuelTypes?.length
-    && !filters.fuelType && !filters.fuelFilters?.length;
+  return filters.from.endsWith("-01") && filters.to.endsWith("-12") && filters.to<currentMonthKey()
+    && !filters.cappedFutureDateRange && !filters.unresolvedLocation && !filters.ambiguousRtos?.length
+    && !filters.fuelSegment && !filters.selectedFuelTypes?.length && !filters.excludedFuelTypes?.length
+    && !filters.fuelType && !filters.fuelFilters?.length && !filters.selectedVehicleGroups?.length
+    && !["excludedVehicleGroups","excludedVehicleClasses","excludedVehicleCategories","excludedNorms"].some(key=>filters[key]?.length)
+    && !(filters.rtoSearch&&!filters.rto);
 }
 
-async function publicFuelDistributionForQuery(filters, rows) {
+// This optional chart is never part of the immediate saved response, a
+// disabled/deferred refresh, or failure fallback. It consumes the same
+// serialized source slot as registration collection and must reconcile.
+async function publicFuelDistributionForQuery(filters, rows, fetchDistribution=fetchPublicFuelDistribution) {
   if (!canUsePublicFuelDistribution(filters)) return null;
   rows = selectRegistrationAnswerRows(rows);
+  if(new Set(rows.map(row=>monthKey(row.year,row.month))).size!==12||registrationFuelBreakdown(rows).length)return null;
   try {
-    const distribution = await fetchPublicFuelDistribution({
+    const distribution = await withPublicDashboardRefreshSlot(()=>fetchDistribution({
       state: filters.state ?? "",
-      rto: filters.rtoSearch ?? filters.rto ?? "",
+      rto: filters.rto ?? "",
       year: Number(filters.from.slice(0, 4)),
       vehicleCategories: filters.selectedVehicleCategories ?? filters.vehicleCategories ?? [],
       vehicleClasses: filters.selectedVehicleClasses ?? filters.vehicleClasses ?? [],
       norms: filters.selectedNorms ?? filters.norms ?? [],
-    });
-    const total = distribution.reduce((sum, item) => sum + item.count, 0);
-    const rowTotal = rows.reduce((sum, row) => sum + Number(row.vehicle_count ?? 0), 0);
-    const rowFuelTypes = new Set(rows.map((row) => String(row.fuel_type ?? "ALL")));
-    // Aggregate cache rows carry fuel_type=ALL, so they cannot validate the
-    // chart total by fuel. For a complete, unfiltered year, the upstream
-    // chart is the authoritative fuel split. When fuel-specific rows exist,
-    // retain the equality guard against accidental scope mismatches.
-    if (rowFuelTypes.size === 1 && rowFuelTypes.has("ALL")) return distribution;
-    // Allow a small upstream/cache variance for complete-year aggregate
-    // queries, while keeping exact fuel and partial-period queries strict.
-    const relativeDifference = rowTotal > 0 ? Math.abs(total - rowTotal) / rowTotal : Infinity;
-    return rowTotal > 0 && relativeDifference <= 0.01 ? distribution : null;
+    }));
+    return verifiedSuppliedFuelBreakdown(rows,distribution);
   } catch (error) {
     console.warn(`[fuel-distribution] optional chart fetch failed: ${safeErrorMessage(error)}`);
     return null;
@@ -5427,13 +5430,27 @@ function freshMapGroupsForFilters(filters) {
   );
 }
 
-function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null }) {
+export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null, runScraper=runScraperForMapFiltersWithProgress }) {
   cleanupRefreshJobs();
   const effectiveGroups = availableMonthGroups(groups);
+  const admissionKey = JSON.stringify({ filters, groups:effectiveGroups, repair:repair?.key??null, repairBatches });
+  const existing = [...mapRefreshJobs.values()].find(job=>activeRefreshJob(job)&&job.admissionKey===admissionKey);
+  if(existing)return existing;
+  const admission = reserveRefreshSlot(mapRefreshJobs,{
+    maxActive:1,maxRetained:MAX_RETAINED_MAP_REFRESH_JOBS,
+    // Do not evict evidence used to suppress repeating automatic repairs.
+    evictable:job=>!job.repair?.key || Date.now()-(job.finishedAt??job.createdAt)>=MAP_AUTO_COVERAGE_COOLDOWN_MS,
+  });
+  if(!admission.admitted){
+    throw Object.assign(new Error("Another Map refresh is running or the review queue is full. Try again later."),{
+      statusCode:409,headers:{"retry-after":"15"},
+    });
+  }
   // Opaque identifiers prevent enumeration and cannot be reused after a server restart.
   const id = crypto.randomUUID();
   const job = {
     id,
+    admissionKey,
     status: "pending",
     filters,
     groups: effectiveGroups,
@@ -5493,10 +5510,10 @@ function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null,
       if (repairBatches) {
         for (const [index, groups] of repairBatches.entries()) {
           if (index) await new Promise(resolve => setTimeout(resolve, 500));
-          await runScraperForMapFiltersWithProgress(filters, availableMonthGroups(groups), job.progress, saveRun);
+          await runScraper(filters, availableMonthGroups(groups), job.progress, saveRun);
         }
       } else {
-        await runScraperForMapFiltersWithProgress(filters, effectiveGroups, job.progress, saveRun);
+        await runScraper(filters, effectiveGroups, job.progress, saveRun);
       }
       const runs = job.runs;
       const freshRows = runs.filter((run) => run.dimension !== "maker").flatMap((run) => run.rows ?? []);
@@ -5711,7 +5728,10 @@ export function dashboardPayload({
   const resultRows = selectRegistrationAnswerRows(
     filters.ambiguousRtos ? [] : preFiltered ? reconcileAggregateStateAliases(rows) : filterRows(rows, filters),
   );
-  const status = liveRefresh?.status === "pending"
+  const deferred = liveRefresh?.status === "deferred";
+  const status = deferred
+    ? resultRows.length ? missingMonths.length ? "partial" : "stale" : "missing"
+    : liveRefresh?.status === "pending"
     ? resolveImmediateDataStatus({ rows: resultRows, missingMonths, liveRefresh })
     : liveRefresh?.status === "failed" && liveRefresh.rolling
       ? resultRows.length ? (missingMonths.length ? "partial" : "stale") : "fetch_failed"
@@ -5750,8 +5770,8 @@ export function dashboardPayload({
         : null,
       persistenceStatus === "pending" ? "Fresh Public Dashboard data is displayed now and is being saved in the background." : null,
       persistenceStatus === "partial" ? "Fresh data was saved locally, but could not be saved to the database." : null,
-      status === "stale" ? "Showing last known matching local data because the live fetch failed." : null,
-      dataReliabilityWarning(status, summary),
+      status === "stale" && !deferred ? "Showing last known matching local data because the live fetch failed." : null,
+      deferred ? REFRESH_CAPACITY_MESSAGE : dataReliabilityWarning(status, summary),
       status === "partial" ? "Some requested months are missing from local data." : null,
       filters.semanticConfidence !== null && filters.semanticConfidence !== undefined && filters.semanticConfidence < 0.75
         ? "Semantic filter confidence is medium/low. Review the interpreted filters before using the result."
@@ -5810,13 +5830,13 @@ function liveRefreshInfo(job) {
 export function findPendingRefreshJob({ jobsByCanonicalKey, jobs, canonicalKey }) {
   const existingId = jobsByCanonicalKey.get(canonicalKey);
   const existing = existingId ? jobs.get(existingId) : null;
-  return existing?.status === "pending" ? existing : null;
+  return activeRefreshJob(existing) ? existing : null;
 }
 
 function startLiveRefreshJob({
   filters, baseRows, refreshGroups, llmFilters, auditId = null, canonicalKey,
   rolling, baseCoverageRows, baseMissingMonths, comparisonOptions = null,
-  scrape = runScraperForFilters, save = queueScrapedRowsPersistence,
+  scrape = runScraperForFilters, save = queueScrapedRowsPersistence, fetchDistribution = fetchPublicFuelDistribution,
 }) {
   cleanupRefreshJobs();
   const existing = findPendingRefreshJob({
@@ -5826,13 +5846,15 @@ function startLiveRefreshJob({
   });
   if (existing) {
     existing.comparisonOptions ??= comparisonOptions;
-    if (auditId && !existing.auditIds.includes(auditId)) {
-      existing.auditIds.push(auditId);
-      void updateQueryRefreshAudit(auditId, { outcome: "fetching", refreshJobId: existing.id })
-        .catch((auditError) => console.warn(`[refresh:${existing.id}] Audit update failed: ${safeErrorMessage(auditError)}`));
-    }
+    if (auditId && !existing.auditIds.includes(auditId)) existing.auditIds.push(auditId);
     return existing;
   }
+  const admission = reserveRefreshSlot(refreshJobs,{
+    maxActive:MAX_PENDING_QUERY_REFRESH_JOBS,maxRetained:MAX_RETAINED_QUERY_REFRESH_JOBS,
+  });
+  if(!admission.admitted)return null;
+  // Keep the secondary canonical index bounded with its registry.
+  if(admission.evicted.length)cleanupRefreshJobs();
   // Opaque identifiers prevent enumeration and cannot be reused after a server restart.
   const id = crypto.randomUUID();
   const job = {
@@ -5911,12 +5933,8 @@ function startLiveRefreshJob({
         ? runs.find((run) => !run.success)?.error
           ?? (missingMonths.length > 0 ? "Public dashboard did not return every requested month." : "Public dashboard refresh failed.")
         : null;
-      void Promise.all(job.auditIds.map((entryId) => updateQueryRefreshAudit(entryId, {
-        outcome: missingMonths.length > 0 ? "incomplete" : job.status,
-        refreshJobId: job.id,
-        error: job.error,
-        coverage: { complete: missingMonths.length === 0, missingMonths },
-      }))).catch((auditError) => console.warn(`[refresh:${id}] Audit update failed: ${safeErrorMessage(auditError)}`));
+      job.auditOutcome=missingMonths.length ? "incomplete" : job.status;
+      job.auditCoverage={ complete:missingMonths.length===0,missingMonths };
       if (job.status === "failed") {
         notifyTelegramAlert([
           "Query refresh failed.",
@@ -5934,7 +5952,7 @@ function startLiveRefreshJob({
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
         freshnessInfo: rolling ? queryResultFreshness(filters, combinedRows, combinedCoverage) : freshness(combinedRows),
-        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, combinedRows),
+        fuelDistribution: !rolling && job.status==="complete" && !missingMonths.length ? await publicFuelDistributionForQuery(filters,combinedRows,fetchDistribution) : null,
       });
       job.payload = await withSavedDashboardComparisons(finalPayload, job.comparisonOptions);
     } catch (error) {
@@ -5952,17 +5970,14 @@ function startLiveRefreshJob({
           console.warn(`[refresh] Could not reload saved rows: ${safeErrorMessage(readError)}`);
         }
       }
-      void Promise.all(job.auditIds.map((entryId) => updateQueryRefreshAudit(entryId, {
-        outcome: "failed",
-        refreshJobId: job.id,
-        error: error.message,
-      }))).catch((auditError) => console.warn(`[refresh:${id}] Audit update failed: ${safeErrorMessage(auditError)}`));
+      job.auditOutcome="failed";
+      job.auditCoverage=undefined;
       notifyTelegramAlert([
         "Query refresh failed.",
         `Scope: ${describeFilters(filters)}`,
         error.message,
       ].join("\n"));
-      job.payload = dashboardPayload({
+      try { job.payload = dashboardPayload({
         filters,
         rows: savedRows,
         scraperRuns: job.scraperRuns,
@@ -5971,9 +5986,17 @@ function startLiveRefreshJob({
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
         freshnessInfo: rolling ? queryResultFreshness(filters, savedRows, savedCoverage) : freshness(savedRows),
-        fuelDistribution: rolling ? null : await publicFuelDistributionForQuery(filters, savedRows),
-      });
+        fuelDistribution: null,
+      }); } catch (payloadError) {
+        job.payload=null;
+        console.warn(`[refresh:${id}] Saved fallback could not be rendered: ${safeErrorMessage(payloadError)}`);
+      }
       console.error(`[refresh:${id}] ${safeErrorMessage(error)}`);
+    } finally {
+      job.finishedAt=Date.now();
+      void Promise.all(job.auditIds.map(entryId=>updateQueryRefreshAudit(entryId,{
+        outcome:job.auditOutcome??job.status,refreshJobId:job.id,error:job.error,coverage:job.auditCoverage,
+      }))).catch(auditError=>console.warn(`[refresh:${id}] Audit update failed: ${safeErrorMessage(auditError)}`));
     }
   })();
 
@@ -6220,7 +6243,7 @@ export async function queryData(input, {
   decodeAi = (queryText, vocabulary, repairOptions) => decodeDashboardAiQuery(queryText, vocabulary, repairOptions),
   routingMode = configuredDashboardQueryRoutingMode(),
   repairAudience = null,
-  scrape, save, readRegistrationCache = readRegistrationsCsv,
+  scrape, save, fetchDistribution, readRegistrationCache = readRegistrationsCsv,
 } = {}) {
   const structured = Object.prototype.hasOwnProperty.call(input, "filters");
   const hasRtoChoice = Object.prototype.hasOwnProperty.call(input, "rtoChoice");
@@ -6573,12 +6596,21 @@ export async function queryData(input, {
         llmFilters,
         auditId: audit.id,
         canonicalKey,
-        rolling, baseCoverageRows: coverageRows, baseMissingMonths: missingMonths, comparisonOptions, scrape, save,
+        rolling, baseCoverageRows: coverageRows, baseMissingMonths: missingMonths, comparisonOptions, scrape, save, fetchDistribution,
       })
     : null;
-  if (liveRefreshJob && audit.id) {
-    void updateQueryRefreshAudit(audit.id, { outcome: "fetching", refreshJobId: liveRefreshJob.id })
-      .catch((auditError) => console.warn(`[query-refresh] Audit update failed: ${safeErrorMessage(auditError)}`));
+  const deferred = refreshGroups.length>0&&!liveRefreshJob;
+  if (deferred) {
+    coverage.refreshReason="queue_capacity";
+    coverage.refreshQueued=false;
+    if(audit.id)void updateQueryRefreshAudit(audit.id,{
+      outcome:coverage.complete?"cached":"incomplete",error:REFRESH_CAPACITY_MESSAGE,coverage,
+    }).catch(auditError=>console.warn(`[query-refresh] Deferred audit update failed: ${safeErrorMessage(auditError)}`));
+  } else if (liveRefreshJob && audit.id) {
+    // The row was inserted as fetching already. Only associate the job ID,
+    // so a fast finalization cannot be overwritten by a late fetching update.
+    void updateQueryRefreshAudit(audit.id,{refreshJobId:liveRefreshJob.id})
+      .catch(auditError=>console.warn(`[query-refresh] Audit update failed: ${safeErrorMessage(auditError)}`));
   }
   const refreshContext = {
     canonicalFiltersJson: canonicalRefreshJson(filters),
@@ -6588,18 +6620,19 @@ export async function queryData(input, {
     coverage,
   };
 
-  const fuelDistribution = rolling ? null : await publicFuelDistributionForQuery(filters, answerRows);
   const payload = dashboardPayload({
     filters,
     rows: answerRows,
     missingMonths,
     llmFilters,
-    liveRefresh: liveRefreshJob ? liveRefreshInfo(liveRefreshJob) : null,
+    liveRefresh: liveRefreshJob ? { ...liveRefreshInfo(liveRefreshJob),status:"pending",error:null } : deferred
+      ? {status:"deferred",reason:"queue_capacity",jobId:null,requiredMonths:refreshGroups.flatMap(group=>group.months.map(month=>monthKey(group.year,month)))}
+      : null,
     preFiltered: true,
-    freshnessInfo: rolling ? queryResultFreshness(filters, answerRows, coverageRows) : freshness(rows),
+    freshnessInfo: rolling ? queryResultFreshness(filters, answerRows, coverageRows) : freshness(answerRows),
     dataQualityWarnings,
     refreshContext,
-    fuelDistribution,
+    fuelDistribution:null,
   });
   if (routing.state === "local") recordDashboardLocalSuccess(routing);
   if (routing.state === "repair" && repairProviderName === "groq") {
@@ -6674,6 +6707,7 @@ export async function waitForQueryRefresh(jobId, { timeoutMs = 300_000, pollMs =
 
   const started = Date.now();
   while (job.status === "pending" || !job.payload) {
+    if (job.finishedAt && !job.payload) throw Object.assign(new Error("Refresh finished without usable registration evidence."),{statusCode:502});
     if (Date.now() - started > timeoutMs) {
       const error = new Error(`Timed out waiting for refresh job ${jobId}`);
       error.statusCode = 504;
@@ -8233,6 +8267,9 @@ const server = http.createServer(async (request, response) => {
       if (!job) {
         sendJson(response, 404, { error: "Refresh job not found" });
         return;
+      }
+      if (job.finishedAt && !job.payload) {
+        sendJson(response, 502, {error:"Refresh finished without usable registration evidence."}); return;
       }
       if (!job.payload || job.status === "pending") {
         sendJson(response, 200, { liveRefresh: { ...liveRefreshInfo(job), status: "pending" } });
