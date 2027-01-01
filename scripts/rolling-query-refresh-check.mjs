@@ -110,13 +110,17 @@ const october = await queryData(octoberInput, fixture);
 const sameOctober = await queryData(octoberInput, fixture);
 assert.equal(october.dataStatus, "refreshing");
 assert.equal(october.liveRefresh.jobId, sameOctober.liveRefresh.jobId);
+await assert.rejects(()=>waitForQueryRefresh("1"),error=>error.statusCode===404);
+assert.match(october.liveRefresh.jobId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 release();
 assert.equal((await wait(october)).summary.total, 103);
 assert.equal(scrapeCalls, 1);
 assert.equal(saveCalls, 1);
 
 fail = true;
-const failed = await wait(await queryData(octoberInput, fixture));
+const failedInitial = await queryData(octoberInput, fixture);
+assert.notEqual(failedInitial.liveRefresh.jobId,october.liveRefresh.jobId,"new jobs must have distinct opaque IDs");
+const failed = await wait(failedInitial);
 assert.equal(failed.dataStatus, "stale");
 assert.equal(failed.summary.total, 103, "do not use rows from a failed scrape");
 assert.equal(failed.freshness.lastFetchedAt, "2026-11-20T00:00:00.000Z");

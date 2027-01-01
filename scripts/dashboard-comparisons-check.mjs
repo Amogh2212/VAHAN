@@ -194,7 +194,7 @@ try {
       } });
     });
     await review.route("**/api/query-refresh/test-prior", (route) => route.fulfill({
-      json: { ...comparisonPriorFixture, comparisonEvidence: evidence(comparisonPriorFixture), liveRefresh: { status: "complete" } },
+      json: { ...comparisonPriorFixture, comparisonEvidence: evidence(comparisonPriorFixture), liveRefresh: { jobId: "test-prior", status: "complete" } },
     }));
     await review.goto(url);
     await review.locator("#total").getByText("1,20,000", { exact: true }).waitFor();

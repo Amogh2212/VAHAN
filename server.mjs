@@ -827,7 +827,6 @@ const VEHICLE_CLASS_ALIASES = [
 let dataCache = null;
 let databaseUnavailable = false;
 let persistenceQueue = Promise.resolve();
-let nextRefreshJobId = 1;
 const refreshJobs = new Map();
 const refreshJobsByCanonicalKey = new Map();
 let publicDashboardRefreshTail = Promise.resolve();
@@ -5431,7 +5430,8 @@ function freshMapGroupsForFilters(filters) {
 function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null }) {
   cleanupRefreshJobs();
   const effectiveGroups = availableMonthGroups(groups);
-  const id = String(nextRefreshJobId++);
+  // Opaque identifiers prevent enumeration and cannot be reused after a server restart.
+  const id = crypto.randomUUID();
   const job = {
     id,
     status: "pending",
@@ -5833,7 +5833,8 @@ function startLiveRefreshJob({
     }
     return existing;
   }
-  const id = String(nextRefreshJobId++);
+  // Opaque identifiers prevent enumeration and cannot be reused after a server restart.
+  const id = crypto.randomUUID();
   const job = {
     id,
     status: "pending",

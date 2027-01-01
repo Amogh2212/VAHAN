@@ -27,8 +27,9 @@ function payload(query='',filters=null){
     selectedFuelTypes:[right ? 'DIESEL' : 'PETROL'],
     excludedNorms: right ? ['BHARAT STAGE III'] : [],
   } : {};
-  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-${/shorter/i.test(query)?'03':'04'}`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:/fuel-mix/.test(query) ? [{fuelType:'PETROL',count:Math.round(total*(right ? .75 : .9))},{fuelType:'ELECTRIC(BOV)',count:/unbalanced/.test(query)?1:total-Math.round(total*(right ? .75 : .9))}] : [{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/failure/i.test(query)?'failure':'success',requiredMonths:[`${year}-04`]}:null};
+  return {filters:filters??{state:right?'Delhi':'Maharashtra',from:`${year}-01`,to:`${year}-${/shorter/i.test(query)?'03':'04'}`,...richScope},dataStatus:missing?'missing':/partial|gap/i.test(query)?'partial':/pending/i.test(query)?'refreshing':'complete',summary:{total,monthlyAverage:total/4,peakMonth:trend.at(-1)?.month},trend,rows:trend.map(item=>({year,month:Number(item.month.slice(-2)),vehicle_count:item.count})),fuelBreakdown:/fuel-mix/.test(query) ? [{fuelType:'PETROL',count:Math.round(total*(right ? .75 : .9))},{fuelType:'ELECTRIC(BOV)',count:/unbalanced/.test(query)?1:total-Math.round(total*(right ? .75 : .9))}] : [{fuelType:'PETROL',count:total}],freshness:{source:'Fixture archive',lastFetchedAt:right && /different-time/.test(query) ? '2026-12-01T10:00:00Z' : '2026-12-01T00:00:00Z'},warnings:/shared-warning/i.test(query)?['A common coverage note.',right?'Scope B note.':'Scope A note.']:[],scraper:{failedRuns:[]},liveRefresh:/pending/i.test(query)?{status:'pending',jobId:/bad-total/i.test(query)?'bad-total':/empty-failure/i.test(query)?'empty-failure':/failure/i.test(query)?'failure':/wrong-job/i.test(query)?'wrong-job':'success',requiredMonths:[`${year}-04`]}:null};
 }
+const refreshRequests=[];
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://fixture');
   const json=(body,status=200)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
@@ -39,8 +40,14 @@ const server=http.createServer(async(req,res)=>{
     return json(payload(body.query??body.filters?.state,body.filters));
   }
   if(url.pathname.startsWith('/api/query-refresh/')){
+    refreshRequests.push(url.pathname);
     if(url.pathname.endsWith('/failure'))return json({error:'Fixture refresh failed'},503);
-    await delay(250);const body=payload('refreshed 2025');body.summary.total=999;body.trend[3].count=699;return json(body);
+    await delay(250);const body=payload('refreshed 2025');body.summary.total=999;body.trend[3].count=699;
+    const id=url.pathname.split('/').at(-1);
+    body.liveRefresh={jobId:id==='wrong-job'?'other-id':id,status:'complete'};
+    if(id==='bad-total')body.summary.total=1;
+    if(id==='empty-failure'){body.liveRefresh.status='failed';body.dataStatus='fetch_failed';body.rows=[];body.trend=[];body.summary.total=0;}
+    return json(body);
   }
   if(url.pathname==='/api/metadata/query-filters')return json(metadata);
   if(url.pathname==='/api/metadata/rtos')return json({rtos:['PUNE - MH12','NOIDA - UP16']});
@@ -160,7 +167,29 @@ try{
     await compare('pending failure 2025','right 2026');await page.waitForFunction(()=>document.querySelector('#leftStatus').textContent==='Stale',null,{timeout:8000});assert.equal(await page.locator('#leftTotal').innerText(),'600');assert.match(await page.locator('#leftWarnings').textContent(),/fail|saved/i);
   });
   await check('Old refresh cannot overwrite a new submitted comparison',async()=>{
-    await compare('pending left 2025','right 2026');await compare('zero 2025','right 2026');await delay(3100);assert.equal(await page.locator('#leftTotal').innerText(),'0');assert.equal(await page.locator('#leftQueryLabel').textContent(),'zero 2025');
+    await compare('pending left 2025','right 2026');const before=refreshRequests.length;await compare('zero 2025','right 2026');await delay(3100);assert.equal(refreshRequests.length,before,'superseded run must not issue obsolete polls');assert.equal(await page.locator('#leftTotal').innerText(),'0');assert.equal(await page.locator('#leftQueryLabel').textContent(),'zero 2025');
+  });
+  await check('Identical pending comparisons poll one server job',async()=>{
+    const before=refreshRequests.length;await compare('pending left 2025','pending left 2025');
+    await page.waitForFunction(()=>document.querySelector('#leftTotal').textContent==='999'&&document.querySelector('#rightTotal').textContent==='999');
+    assert.equal(refreshRequests.length,before+1);
+  });
+  await check('Mismatched refresh ID preserves saved result rather than adopting new totals',async()=>{
+    await compare('pending wrong-job 2025','right 2026');
+    await page.waitForFunction(()=>document.querySelector('#leftStatus').textContent==='Stale',null,{timeout:8000});
+    assert.equal(await page.locator('#leftTotal').innerText(),'600');
+    assert.match(await page.locator('#leftWarnings').textContent(),/did not match/i);
+  });
+  await check('Mismatched monthly arithmetic is withheld',async()=>{
+    await compare('pending bad-total 2025','right 2026');
+    await page.waitForFunction(()=>document.querySelector('#leftStatus').textContent==='Stale',null,{timeout:8000});
+    assert.equal(await page.locator('#leftTotal').innerText(),'600');
+    assert.match(await page.locator('#leftWarnings').textContent(),/valid registration evidence/i);
+  });
+  await check('Failed empty refresh payload retains prior cached count',async()=>{
+    await compare('pending empty-failure 2025','right 2026');
+    await page.waitForFunction(()=>document.querySelector('#leftStatus').textContent==='Stale',null,{timeout:8000});
+    assert.equal(await page.locator('#leftTotal').innerText(),'600');
   });
   await check('Shared provenance and warnings appear once; each scope keeps its own note',async()=>{
     await compare('shared-warning left 2025','shared-warning right 2026');

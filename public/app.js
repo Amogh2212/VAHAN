@@ -144,6 +144,7 @@ const comparisonNumberFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigi
 const comparisonChangeFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const monthFmt = new Intl.DateTimeFormat("en", { month: "short", year: "numeric" });
 let activeRefreshJobId = null;
+let activeRefreshController = null;
 let activeQueryController = null;
 let activeQueryRequestId = 0;
 let chatStatusRequestId = null;
@@ -242,14 +243,19 @@ function persistLatestResult(result) {
       data: result.data,
     }));
   } catch {
-    // Storage can be unavailable or full; the in-page answer remains usable.
+    // If a new answer cannot fit, never let the previous scope reappear on
+    // navigation. The in-page result remains usable even if storage is denied.
+    try { sessionStorage.removeItem(DASHBOARD_STATE_KEY); } catch { /* unavailable */ }
   }
 }
 
 function readPersistedResult() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(DASHBOARD_STATE_KEY) ?? "null");
-    if (!saved?.query || !saved?.data?.summary || !Array.isArray(saved.data.rows)) return null;
+    if (typeof saved?.query !== "string" || !saved.query.trim() || !validRefreshAnswer(saved.data)) {
+      sessionStorage.removeItem(DASHBOARD_STATE_KEY);
+      return null;
+    }
     return saved;
   } catch {
     return null;
@@ -691,7 +697,8 @@ async function fetchComparisonScope(filters, signal) {
     if (signal.aborted) throw signal.reason;
     try {
       const result = await fetchJson(`/api/query-refresh/${encodeURIComponent(jobId)}`);
-      if (result.liveRefresh?.status !== "pending") return result;
+      if (result?.liveRefresh?.jobId !== jobId) throw new Error("The returned comparison job did not match.");
+      if (result.liveRefresh.status !== "pending") return result;
     } catch (error) {
       if (signal.aborted) throw error;
       break;
@@ -1533,7 +1540,7 @@ async function runQuery(query, payload = { query }) {
   clearQueryClarification();
   resetPriorYear();
   if (latestData) updatePriorYearView();
-  activeRefreshJobId = null;
+  stopRefreshPolling();
   activeQueryController?.abort();
   const requestId = ++activeQueryRequestId;
   chatStatusRequestId = payload.query ? requestId : null;
@@ -1568,15 +1575,7 @@ async function runQuery(query, payload = { query }) {
     }
     const data = await response.json();
     if (!render(data, query, requestId)) return { status: "stale", requestId };
-    if (data.liveRefresh?.status === "pending" && data.liveRefresh.jobId) {
-      activeRefreshJobId = data.liveRefresh.jobId;
-      pollLiveRefresh(data.liveRefresh.jobId, requestId, query).catch(() => {
-        if (requestId !== activeQueryRequestId || activeRefreshJobId !== data.liveRefresh.jobId) return;
-        activeRefreshJobId = null;
-        if (chatStatusRequestId === requestId) setQueryChatStatus(data.rows?.length ? "stale" : "unavailable");
-        renderWarnings(["Could not check for updated data. Run the query again to retry."]);
-      });
-    }
+    if (data.liveRefresh?.status === "pending") startRefreshPolling(data, requestId, query);
     return { status: "rendered", requestId };
   } catch (error) {
     if (error.name === "AbortError" || requestId !== activeQueryRequestId) {
@@ -1590,69 +1589,96 @@ async function runQuery(query, payload = { query }) {
   }
 }
 
-async function pollLiveRefresh(jobId, requestId, query) {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    if (requestId !== activeQueryRequestId || activeRefreshJobId !== jobId) return;
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    if (requestId !== activeQueryRequestId || activeRefreshJobId !== jobId) return;
+// The same opaque job may be resumed after navigating to another page.
+// Polling is read-only; abandoning a result never cancels server collection.
+function validRefreshAnswer(data) {
+  if (!data || !data.filters || typeof data.filters !== "object" || Array.isArray(data.filters) ||
+      !data.summary || !Number.isSafeInteger(data.summary.total) || data.summary.total < 0 ||
+      !Array.isArray(data.rows) || !Array.isArray(data.trend) || !Array.isArray(data.fuelBreakdown)) return false;
+  const isCount = n => Number.isSafeInteger(n) && n >= 0;
+  const months = new Set();
+  for (const point of data.trend) {
+    if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(point?.month ?? "") || !isCount(point.count) || months.has(point.month)) return false;
+    months.add(point.month);
+  }
+  return data.trend.reduce((sum,point)=>sum+point.count,0)===data.summary.total &&
+    data.rows.every(row=>row && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(rowMonth(row)) && typeof row.fuel_type==="string" && isCount(row.vehicle_count)) &&
+    data.fuelBreakdown.every(item=>item && typeof item.fuelType==="string" && isCount(item.count));
+}
 
-    const response = await fetch(`/api/query-refresh/${encodeURIComponent(jobId)}`, { cache: "no-store" });
-    if (!response.ok) {
-      if (requestId === activeQueryRequestId && activeRefreshJobId === jobId) {
-        const message = `Live refresh failed: ${response.status}`;
-        activeRefreshJobId = null;
-        if (latestData) {
-          render({
-            ...latestData,
-            dataStatus: latestData.rows?.length ? "stale" : "fetch_failed",
-            liveRefresh: latestData.liveRefresh
-              ? { ...latestData.liveRefresh, status: "failed", error: message }
-              : null,
-            warnings: [...(latestData.warnings ?? []), message],
-          }, query, requestId);
-        } else {
-          renderWarnings([message]);
-        }
-      }
-      return;
-    }
+function stopRefreshPolling() {
+  activeRefreshController?.abort();
+  activeRefreshController = null;
+  activeRefreshJobId = null;
+}
 
-    const data = await response.json();
-    if (requestId !== activeQueryRequestId || activeRefreshJobId !== jobId) return;
-    if (data.liveRefresh?.status === "pending") continue;
+function refreshUnavailable(data, message) {
+  return { ...data, dataStatus: data.rows?.length ? "stale" : "fetch_failed",
+    liveRefresh: data.liveRefresh ? { ...data.liveRefresh, status: "failed", error: message } : null,
+    warnings: [...new Set([...(data.warnings ?? []), message])] };
+}
 
-    if (requestId === activeQueryRequestId && activeRefreshJobId === jobId) {
-      activeRefreshJobId = null;
-      if (data.liveRefresh?.status === "failed" && !data.rows?.length && latestData?.rows?.length) {
-        render({
-          ...latestData,
-          dataStatus: "stale",
-          liveRefresh: data.liveRefresh,
-          warnings: [...new Set([...(latestData.warnings ?? []), ...(data.warnings ?? [])])],
-        }, query, requestId);
-        return;
-      }
-      render(data, query, requestId);
-    }
+function failRefreshPoll(jobId, requestId, query, message) {
+  if (requestId !== activeQueryRequestId || activeRefreshJobId !== jobId) return;
+  const data = latestResult?.requestId === requestId ? latestData : null;
+  stopRefreshPolling();
+  if (data) render(refreshUnavailable(data, message), query, requestId);
+  else renderWarnings([message]);
+}
+
+function startRefreshPolling(data, requestId, query) {
+  if (requestId !== activeQueryRequestId) return;
+  stopRefreshPolling();
+  const jobId = data.liveRefresh?.jobId;
+  if (typeof jobId !== "string" || !jobId.trim() || jobId.length > 160) {
+    render(refreshUnavailable(data, "The refresh job identifier is unavailable. Search again to request fresh data."), query, requestId);
     return;
   }
+  const controller = new AbortController();
+  activeRefreshController = controller;
+  activeRefreshJobId = jobId;
+  pollLiveRefresh(jobId, requestId, query, controller.signal).catch(() => {
+    if (controller.signal.aborted) return;
+    failRefreshPoll(jobId, requestId, query, "Could not check for updated data. Search again to retry.");
+  });
+}
 
-  if (requestId === activeQueryRequestId && activeRefreshJobId === jobId) {
-    const message = "Public Dashboard refresh timed out. Submit the query again for the latest data.";
-    activeRefreshJobId = null;
-    if (latestData) {
-      render({
-        ...latestData,
-        dataStatus: latestData.rows?.length ? "stale" : "fetch_failed",
-        liveRefresh: latestData.liveRefresh
-          ? { ...latestData.liveRefresh, status: "failed", error: message }
-          : null,
-        warnings: [...(latestData.warnings ?? []), message],
-      }, query, requestId);
-    } else {
-      renderWarnings([message]);
+async function pollLiveRefresh(jobId, requestId, query, signal) {
+  const current = () => !signal.aborted && requestId === activeQueryRequestId && activeRefreshJobId === jobId;
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    if (!current()) return;
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    if (!current()) return;
+    const response = await fetch(`/api/query-refresh/${encodeURIComponent(jobId)}`, { cache: "no-store", signal });
+    if (!current()) return;
+    if (!response.ok) {
+      failRefreshPoll(jobId, requestId, query, response.status === 404
+        ? "The original refresh is no longer available. Search again to request fresh data."
+        : `Live refresh failed: ${response.status}`);
+      return;
     }
+    const data = await response.json();
+    if (!current()) return;
+    // A stale or mismatched job response must never replace the saved scope.
+    if (data?.liveRefresh?.jobId !== jobId) {
+      failRefreshPoll(jobId, requestId, query, "The refresh response could not be matched to this answer. Search again to verify.");
+      return;
+    }
+    if (data.liveRefresh.status === "pending") continue;
+    if (!["complete","failed"].includes(data.liveRefresh.status) || !validRefreshAnswer(data)) {
+      failRefreshPoll(jobId, requestId, query, "The refresh response did not contain valid registration evidence. Search again to verify.");
+      return;
+    }
+    stopRefreshPolling();
+    if (data.liveRefresh.status === "failed" && !data.rows.length && latestData?.rows?.length) {
+      render({ ...latestData, dataStatus: "stale", liveRefresh: data.liveRefresh,
+        warnings: [...new Set([...(latestData.warnings ?? []), ...(data.warnings ?? [])])] }, query, requestId);
+      return;
+    }
+    render(data, query, requestId);
+    return;
   }
+  failRefreshPoll(jobId, requestId, query, "Public Dashboard refresh timed out. Search again for the latest data.");
 }
 
 /* Events */
@@ -1957,13 +1983,20 @@ if(mapDraftRequested){
   if (savedResult) {
     const savedStructured = savedResult.data.filters?.aiProvider === "Filter editor";
     input.value = savedStructured ? "" : savedResult.query;
+    const requestId = ++activeQueryRequestId;
+    chatStatusRequestId = savedStructured ? null : requestId;
     if (savedResult.data.liveRefresh?.status === "pending") {
-      runQuery(savedResult.query, savedStructured ? {filters:VahanUI.editableScope(savedResult.data.filters)} : {query:savedResult.query}).catch((error) => {
-        renderWarnings([error.message]);
-        app.classList.remove("loading");
-      });
+      const jobId = savedResult.data.liveRefresh.jobId;
+      // Legacy sequential IDs might identify another job after a deployment.
+      // Only reattach to a version-4 opaque ID issued by the updated server.
+      if (typeof jobId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId)) {
+        render(savedResult.data, savedResult.query, requestId);
+        startRefreshPolling(savedResult.data, requestId, savedResult.query);
+      } else {
+        render(refreshUnavailable(savedResult.data, "The previous refresh cannot be resumed after a website update. Search again to request fresh data."), savedResult.query, requestId);
+      }
     } else {
-      render(savedResult.data, savedResult.query, ++activeQueryRequestId);
+      render(savedResult.data, savedResult.query, requestId);
     }
   }
 }

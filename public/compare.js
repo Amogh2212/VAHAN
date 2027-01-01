@@ -60,6 +60,13 @@ let currentMode = "month";
 let leftDirty = false;
 let rightDirty = false;
 let activeCompareRun = 0;
+let comparisonController = null;
+function invalidateCompareRun() {
+  activeCompareRun += 1;
+  comparisonController?.abort();
+  comparisonController = null;
+  return activeCompareRun;
+}
 const driversPanel = document.querySelector("#compareDrivers");
 const driversButton = document.querySelector("#loadCompareDrivers");
 const driversTable = document.querySelector("#compareDriversTable");
@@ -118,6 +125,7 @@ function renderDateMatch(left, right) {
 dateMatchButton.addEventListener("click", () => {
   if (!offeredDateMatch || compareBtn.disabled) return;
   const [a,b] = offeredDateMatch;
+  invalidateCompareRun();
   comparisonScopes.left=a; comparisonScopes.right=b;
   const keepSnapshot = (side,scope) => {
     const current=comparisonResults[side];
@@ -360,7 +368,7 @@ function resetCompareState(message = "Run both queries to compare totals.") {
 
 function setMode(nextMode) {
   if (!isStagedHandoff) comparisonScopes.left = comparisonScopes.right = null;
-  activeCompareRun += 1;
+  invalidateCompareRun();
   compareBtn.disabled = false;
   compareBtn.textContent = "Compare";
   currentMode = nextMode;
@@ -587,10 +595,11 @@ function renderSide(prefix, query, data, status = statusLabel(data)) {
 
 }
 
-async function fetchQuery(query) {
+async function fetchQuery(query, signal) {
   const response = await fetch("/api/query", {
     method: "POST",
     cache: "no-store",
+    signal,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(typeof query === "string" ? { query } : query),
   });
@@ -601,13 +610,26 @@ async function fetchQuery(query) {
   return response.json();
 }
 
-async function pollQueryRefresh(jobId) {
+async function pollQueryRefresh(jobId, signal) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
+    signal.throwIfAborted();
     await new Promise((resolve) => setTimeout(resolve, 2500));
-    const response = await fetch(`/api/query-refresh/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+    signal.throwIfAborted();
+    const response = await fetch(`/api/query-refresh/${encodeURIComponent(jobId)}`, { cache: "no-store", signal });
     if (!response.ok) throw new Error(`Live refresh failed: ${response.status}`);
     const data = await response.json();
-    if (data.liveRefresh?.status !== "pending") return data;
+    signal.throwIfAborted();
+    if(data?.liveRefresh?.jobId !== jobId) throw new Error("Refresh response did not match this comparison.");
+    if (data.liveRefresh.status === "pending") continue;
+    if (!["complete","failed"].includes(data.liveRefresh.status) || !data.filters ||
+        !Number.isSafeInteger(data.summary?.total) || data.summary.total < 0 ||
+        !Array.isArray(data.rows) || !Array.isArray(data.trend) ||
+        data.trend.some(point=>!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(point?.month??"")||!Number.isSafeInteger(point.count)||point.count<0) ||
+        new Set(data.trend.map(point=>point.month)).size!==data.trend.length ||
+        data.trend.reduce((sum,point)=>sum+point.count,0)!==data.summary.total) {
+      throw new Error("Refresh response lacked valid registration evidence.");
+    }
+    return data;
   }
   throw new Error("Live VAHAN refresh is still running. Compare again in a few minutes for the latest data.");
 }
@@ -694,12 +716,29 @@ function renderDelta(leftData, rightData) {
   compareInsight.textContent = notes.join(" ");
 }
 
-async function refreshPendingCompare(runId, leftQueryText, rightQueryText, leftData, rightData) {
+async function refreshPendingCompare(runId, signal, leftQueryText, rightQueryText, leftData, rightData) {
+  // Identical A/B scopes can be attached to the same server job. Poll once,
+  // while preserving each side's own cached fallback if the check fails.
+  const jobs = new Map();
+  const staleSide = (data,message,liveRefresh) => ({
+    ...data, dataStatus: data.rows?.length ? "stale" : "fetch_failed",
+    liveRefresh: liveRefresh ?? { ...data.liveRefresh, status:"failed" },
+    warnings: [...new Set([...(data.warnings ?? []),message])],
+  });
   const refresh = async (data) => {
-    if (data.liveRefresh?.status !== 'pending' || !data.liveRefresh.jobId) return data;
-    try { return await pollQueryRefresh(data.liveRefresh.jobId); }
-    catch (error) {
-      return {...data, dataStatus: data.rows?.length ? 'stale' : 'fetch_failed', liveRefresh: {...data.liveRefresh, status:'failed'}, warnings:[...(data.warnings ?? []), `Refresh failed; showing saved data. ${error.message}`]};
+    if (data.liveRefresh?.status !== "pending") return data;
+    const jobId = data.liveRefresh.jobId;
+    if (typeof jobId !== "string" || !jobId.trim() || jobId.length > 160)
+      return staleSide(data,"The refresh identifier is unavailable. Compare again to retry.");
+    try {
+      if (!jobs.has(jobId)) jobs.set(jobId,pollQueryRefresh(jobId,signal));
+      const result = await jobs.get(jobId);
+      if (result.liveRefresh.status === "failed" && !result.rows.length && data.rows?.length)
+        return staleSide(data,"Refresh failed; retained saved registration evidence.",result.liveRefresh);
+      return result;
+    } catch (error) {
+      if (signal.aborted) return data;
+      return staleSide(data,`Refresh could not be verified. ${error.message}`);
     }
   };
   const [leftFinal,rightFinal] = await Promise.all([refresh(leftData),refresh(rightData)]);
@@ -723,7 +762,9 @@ function unavailableSide(message) {
 async function runCompare(event, { throwOnError = false } = {}) {
   event.preventDefault();
   if (isStagedHandoff && (!leftQuery.value.trim() || !rightQuery.value.trim())) return;
-  const runId = ++activeCompareRun;
+  const runId = invalidateCompareRun();
+  const controller = new AbortController();
+  comparisonController = controller;
   comparisonResults.left = comparisonResults.right = null;
   setDraftNote();
   ComparisonChart.clear();
@@ -748,7 +789,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
       throw new Error("Enter both queries before comparing.");
     }
     const getSide = (side, query) => comparisonSnapshots[side]
-      ?? fetchQuery(comparisonScopes[side] ? { filters: comparisonScopes[side] } : query);
+      ?? fetchQuery(comparisonScopes[side] ? { filters: comparisonScopes[side] } : query, controller.signal);
     const outcomes = await Promise.allSettled([getSide("left", left), getSide("right", right)]);
     if (activeCompareRun !== runId) return;
     const [leftData, rightData] = outcomes.map((entry) => entry.status === "fulfilled"
@@ -759,7 +800,7 @@ async function runCompare(event, { throwOnError = false } = {}) {
     renderDelta(leftData, rightData);
 
     if (leftData.liveRefresh?.status === "pending" || rightData.liveRefresh?.status === "pending") {
-      refreshPendingCompare(runId, left, right, leftData, rightData);
+      refreshPendingCompare(runId, controller.signal, left, right, leftData, rightData);
     }
   } catch (error) {
     if (activeCompareRun !== runId) return;
@@ -789,7 +830,7 @@ swapQueriesBtn?.addEventListener("click", () => {
   [comparisonSnapshots.left, comparisonSnapshots.right] = [comparisonSnapshots.right, comparisonSnapshots.left];
   leftDirty = rightDirty = true;
   if (fromMap || fromShare || fromRecovery || fromNav) {
-    activeCompareRun += 1;
+    invalidateCompareRun();
     compareBtn.textContent = "Compare";
     resetCompareState(fromMap ? "States swapped. Press Compare to run." : "Scopes swapped. Press Compare to run.");
     updateCompareReady();
@@ -806,19 +847,20 @@ function onCompareInput(prefix) {
   else rightDirty = true;
   if (!isStagedHandoff) {
     if (compareBtn.disabled) {
-      activeCompareRun += 1;
+      invalidateCompareRun();
       compareBtn.disabled = false;
       compareBtn.textContent = "Compare";
       resetCompareState("Press Compare to run the updated queries.");
     } else if (comparisonResults.left || comparisonResults.right) {
       // Keep the previous evidence and its chart together; draft text is not a result.
-      activeCompareRun += 1;
-      setDraftNote("Showing the previous result. Press Compare to apply your edits.");
+      invalidateCompareRun();
+      const wasRefreshing = Object.values(comparisonResults).some(result=>result?.liveRefresh?.status==="pending");
+      setDraftNote(wasRefreshing ? "Showing the previous saved result. Live checking is paused for this draft. Press Compare to apply your edits." : "Showing the previous result. Press Compare to apply your edits.");
     }
     return;
   }
   if (comparisonResults[prefix] || compareBtn.textContent === "Comparing...") {
-    activeCompareRun += 1;
+    invalidateCompareRun();
     compareBtn.textContent = "Compare";
     resetCompareState("Press Compare to use the new selection.");
     showDashboardBaseline();
@@ -922,7 +964,7 @@ for (const prefix of ['left','right']) {
       if(prefix==="left") leftDirty=true; else rightDirty=true;
       input.value = VahanUI.describeScope(filters);
       if (isStagedHandoff) {
-        activeCompareRun += 1;
+        invalidateCompareRun();
         compareBtn.textContent = "Compare";
         resetCompareState("Filters are set. Press Compare when both sides are ready.");
         showDashboardBaseline();
