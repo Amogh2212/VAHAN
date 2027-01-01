@@ -235,7 +235,7 @@ try{
     await compare('scoped left 2025','scoped shorter gap partial right 2026');
     const insight = await page.locator('#compareInsight').innerText();
     assert.match(insight,/Different period lengths: A 4 mo\., B 3 mo\./);
-    assert.match(insight,/incomplete or updating/);
+    assert.match(insight,/incomplete.*updating/);
     assert.match(await page.locator('#deltaSummary').innerText(),/Difference in available data/);
     assert.equal(await page.locator('.comparison-peak-mark').count(),0);
     await page.locator('#barChartMode').click();

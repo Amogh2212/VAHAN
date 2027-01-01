@@ -895,7 +895,7 @@ function renderMapData(data) {
     const fetchCount = data.liveRefresh.fetchStateCount ?? data.liveRefresh.progress?.totalStates;
     setMapStatus(savedCount !== null && savedCount !== undefined && fetchCount !== null && fetchCount !== undefined
       ? `Showing saved map while VAHAN fetches in the background. Updating ${fmt.format(fetchCount)} state${fetchCount === 1 ? "" : "s"} as each fetch completes; ${fmt.format(savedCount)} saved state${savedCount === 1 ? "" : "s"} ${savedCount === 1 ? "is" : "are"} visible now.`
-      : `Showing saved map while VAHAN fetches ${data.liveRefresh.requiredMonths.join(", ")} in the background.`, "pending");
+      : `Showing saved map while VAHAN fetches ${(data.liveRefresh.requiredMonths??[]).join(", ")} in the background.`, "pending");
   } else if (data.liveRefresh?.status === "complete") {
     const rows = data.liveRefresh.scraper?.runs?.reduce((sum, run) => sum + (run.rowsScraped ?? 0), 0) ?? 0;
     const complete = data.coverage.availableStates === data.coverage.totalStates;
@@ -1153,6 +1153,20 @@ function matchedMapStates(data) {
   return data.states.filter(row => valid(row) && valid(prior.get(row.state))).length;
 }
 
+// An opaque job can only update the exact map scope that started it.
+function mapScopeSignature(filters) {
+  if(!filters||typeof filters!=="object"||Array.isArray(filters))return null;
+  const stable=value=>Array.isArray(value)?value.map(stable).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
+    : value&&typeof value==="object"?Object.fromEntries(Object.keys(value).sort().map(key=>[key,stable(value[key])])):value;
+  return JSON.stringify(stable(filters));
+}
+function matchesMapRefresh(data,jobId,expectedFilters,expectedPrior=null) {
+  const expected=mapScopeSignature(expectedFilters),actual=mapScopeSignature(data?.filters);
+  return Boolean(expected&&actual===expected&&data.liveRefresh?.jobId===jobId&&
+    ["pending","complete","failed"].includes(data.liveRefresh.status)&&Array.isArray(data.states)&&data.coverage&&
+    (!expectedPrior||(mapScopeSignature(data.prior?.filters)===mapScopeSignature(expectedPrior)&&Array.isArray(data.prior.states))));
+}
+
 async function repairMapCoverage(writeStatus, { isCurrent = () => true, automatic = false } = {}) {
   if (!previousMap || mapColorMode !== "change" || !appliedMapParams || !isCurrent()) return;
   if (!automatic) autoMapCoverage.cancel();
@@ -1175,6 +1189,10 @@ async function repairMapCoverage(writeStatus, { isCurrent = () => true, automati
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(automatic ? { automatic: true } : {}),
   });
+  const jobId=data.liveRefresh?.jobId;
+  const expectedFilters=structuredClone(data.filters),expectedPrior=structuredClone(data.prior?.filters??null);
+  if(data.liveRefresh?.status==="pending"&&(typeof jobId!=="string"||!jobId||!expectedPrior||!matchesMapRefresh(data,jobId,expectedFilters,expectedPrior)))
+    throw new Error("The coverage refresh could not be matched to this map.");
   for (let i = 0; data.liveRefresh?.status === "pending" && (automatic || i < 240); i++) {
     if (!stillViewing()) return;
     const runs = data.liveRefresh.scraper?.runs?.length ?? 0;
@@ -1187,7 +1205,10 @@ async function repairMapCoverage(writeStatus, { isCurrent = () => true, automati
     }
     await new Promise(resolve => setTimeout(resolve, 2500));
     if (!stillViewing()) return;
-    data = await load(`/api/map-refresh/${encodeURIComponent(data.liveRefresh.jobId)}`);
+    data = await load(`/api/map-refresh/${encodeURIComponent(jobId)}`);
+    if(!stillViewing())return;
+    if(!matchesMapRefresh(data,jobId,expectedFilters,expectedPrior))
+      throw new Error("The coverage refresh response did not match this map. Saved evidence is unchanged.");
   }
   if (!stillViewing()) return;
   if (data.liveRefresh?.status === "pending") {
@@ -1241,14 +1262,17 @@ async function startAllStatesFetch() {
     });
     const data = await response.json();
     if (request !== mapSummaryRequest) return;
-    if (!response.ok) throw new Error(data.error ?? `Map fetch failed: ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(data.error ?? `Map fetch failed: ${response.status}`),{status:response.status});
+    if(data.liveRefresh?.status==="pending"&&(typeof data.liveRefresh.jobId!=="string"||!data.liveRefresh.jobId||!matchesMapRefresh(data,data.liveRefresh.jobId,data.filters)))
+      throw new Error("The returned fetch could not be matched to the Map scope. Saved evidence is unchanged.");
+    const expectedFilters=structuredClone(data.filters);
     appliedMapParams = acceptMapDates(params, data.filters, true);
     renderMapData(data);
     if (selectedState) void selectState(selectedState);
     if (!data.liveRefresh?.jobId && mapColorMode === "change") void loadMap(appliedMapParams);
     if (data.liveRefresh?.jobId) {
       activeMapJobId = data.liveRefresh.jobId;
-      void pollMapRefresh(activeMapJobId).catch((error) => {
+      void pollMapRefresh(activeMapJobId,expectedFilters).catch((error) => {
         if (request !== mapSummaryRequest) return;
         activeMapJobId = null;
         setFetchButtonBusy(false);
@@ -1259,7 +1283,7 @@ async function startAllStatesFetch() {
   } catch (error) {
     if (request === mapSummaryRequest) {
       if (mapFetchProgress) mapFetchProgress.hidden = true;
-      setMapStatus(error.message, "error");
+      setMapStatus(error.message, [409,429].includes(error.status)?"warning":"error");
     }
   } finally {
     if (request === mapSummaryRequest && !activeMapJobId) {
@@ -1268,7 +1292,7 @@ async function startAllStatesFetch() {
   }
 }
 
-async function pollMapRefresh(jobId) {
+async function pollMapRefresh(jobId,expectedFilters) {
   for (let attempt = 0; attempt < 240; attempt += 1) {
     if (activeMapJobId !== jobId) return;
     await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -1277,7 +1301,7 @@ async function pollMapRefresh(jobId) {
     if (activeMapJobId !== jobId) return;
     if (!response.ok) {
       if (mapFetchProgress) mapFetchProgress.hidden = true;
-      setMapStatus(`Map fetch status failed: ${response.status}`, "error");
+      setMapStatus(response.status===404?"The original Map refresh is no longer available. Saved data is still shown; fetch again to retry.":`Map fetch status failed: ${response.status}`, response.status===404?"warning":"error");
       if (activeMapJobId === jobId) {
         activeMapJobId = null;
         setFetchButtonBusy(false);
@@ -1286,6 +1310,13 @@ async function pollMapRefresh(jobId) {
     }
     const data = await response.json();
     if (activeMapJobId !== jobId) return;
+    if(!matchesMapRefresh(data,jobId,expectedFilters)){
+      activeMapJobId=null;
+      setFetchButtonBusy(false);
+      if(mapFetchProgress)mapFetchProgress.hidden=true;
+      setMapStatus("The fetch response did not match this map. Saved evidence is unchanged.","warning");
+      return;
+    }
     renderMapData(data);
     if (data.liveRefresh?.status !== "pending") {
       activeMapJobId = null;

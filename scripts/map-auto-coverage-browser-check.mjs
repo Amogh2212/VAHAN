@@ -52,7 +52,7 @@ try {
         return route.fulfill({ json: { ...finishedRepair, liveRefresh: pending } });
       }
       await settleFinish;
-      return route.fulfill({ json: fullCoverage });
+      return route.fulfill({ json: {...fullCoverage,liveRefresh:{status:"complete",jobId:"preview-coverage-job"}} });
     }
     if (url.pathname === "/api/map/coverage-repair") {
       const body = request.postDataJSON();
