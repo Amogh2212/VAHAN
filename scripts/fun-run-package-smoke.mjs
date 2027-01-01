@@ -25,7 +25,7 @@ try{
  }
  assert.match(output,/VAHAN private offline review/);
  browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
- const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+ const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce',acceptDownloads:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
  await page.goto(base+'/__review-guide');assert.match(await page.locator('.meta').innerText(),new RegExp(revision.slice(0,12)));assert.equal(await page.locator('.guide-card').count(),6);
  if(process.env.VAHAN_TEST_SCREENSHOT_DIR){await fs.mkdir(process.env.VAHAN_TEST_SCREENSHOT_DIR,{recursive:true});await page.screenshot({path:process.env.VAHAN_TEST_SCREENSHOT_DIR+'/review-guide-real-revision.png'});}
@@ -42,6 +42,11 @@ try{
  await page.getByRole('link',{name:'Review guide →'}).click();await page.getByRole('link',{name:'Data confidence'}).click();
  await page.getByRole('button',{name:'Compare captured snapshots'}).click();await page.getByText('Captured observations displayed.',{exact:false}).waitFor();
  assert.equal(await page.locator('.health-card').count(),2);assert.match(await page.locator('.health-results').textContent(),/\+1,444 registrations; \+209 battery EVs/);
+ const [evidenceCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#healthExport').click()]);
+ const evidenceText=await fs.readFile(await evidenceCsv.path(),'utf8');
+ assert.match(evidenceText,/Captured offline comparison only/);
+ assert.match(evidenceText,/1444,209/);assert.match(evidenceText,/no independent Dashboard\/Compare observation/);
+
  if(map.editions.some(e=>e.month==='2026-09')){
   await page.getByRole('link',{name:'Review guide →'}).click();
   await page.getByRole('link',{name:'Stage Delhi Sep–Nov'}).click();

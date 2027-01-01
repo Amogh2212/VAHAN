@@ -10,7 +10,7 @@ try{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port;
  browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
- const page=await browser.newPage({viewport:{width:1440,height:1000}});
+ const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true});
  const errors=[],requests=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.route('**/*',async route=>{
@@ -20,7 +20,9 @@ try{
    return route.continue();
  });
  await page.goto(base+'/data-health.html');
- const button=page.locator('#healthRun');await button.waitFor();
+ const button=page.locator('#healthRun'),download=page.locator('#healthExport');await button.waitFor();
+ const takeCsv=async()=>{const before=requests.length;const [artifact]=await Promise.all([page.waitForEvent('download'),download.click()]);const contents=await fs.readFile(await artifact.path(),'utf8');assert.equal(requests.length,before,'downloading current evidence must not perform a source request');return contents;};
+ assert.equal(await download.isDisabled(),true);
  assert.deepEqual(requests,[],'Opening the page must not read evidence');
  await button.click();
  if(capturedData){
@@ -31,6 +33,15 @@ try{
    assert.match(await page.locator('.health-results').textContent(),/\+433 registrations; \+66 battery EVs/);
    assert.match(await page.locator('.health-results').textContent(),/\+1,444 registrations; \+209 battery EVs/);
    assert.deepEqual(requests,[['GET','/__review-snapshots']]);
+   assert.equal(await download.isEnabled(),true);
+   const csv=await takeCsv();
+   assert.match(csv,/Captured offline comparison only/);
+   assert.match(csv,/no independent Dashboard\/Compare observation/);
+   assert.match(csv,/1444,209/);
+   assert.equal(await page.getByRole('link',{name:'Open published report'}).count(),2);
+   const setup=await page.getByRole('link',{name:'Review registration query'}).last().getAttribute('href');
+   assert.ok(setup.startsWith('/?from=dashboard-share'));
+
    if(process.env.VAHAN_TEST_SCREENSHOT_DIR){
      await fs.mkdir(process.env.VAHAN_TEST_SCREENSHOT_DIR,{recursive:true});
      await page.screenshot({path:process.env.VAHAN_TEST_SCREENSHOT_DIR+'/data-health-desktop.png',fullPage:true});
@@ -38,6 +49,17 @@ try{
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
      await page.screenshot({path:process.env.VAHAN_TEST_SCREENSHOT_DIR+'/data-health-mobile.png',fullPage:true});
    }
+   await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+   const beforePosts=requests.filter(([method])=>method==='POST').length;
+   await page.getByRole('link',{name:'Review battery EV query'}).last().click();
+   const sheet=page.locator('dialog.filter-sheet');await sheet.waitFor();
+   await sheet.locator('input[name=from]').waitFor();
+   assert.equal(await sheet.locator('input[name=from]').inputValue(),'2026-11');
+   assert.equal(await sheet.locator('input[name=to]').inputValue(),'2026-11');
+   assert.equal(await sheet.locator('input[name=selectedFuelTypes][value="ELECTRIC(BOV)"]').isChecked(),true);
+   assert.equal(await sheet.locator('input[name=selectedFuelTypes][value="PURE EV"]').isChecked(),true);
+   await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
+   assert.equal(requests.filter(([method])=>method==='POST').length,beforePosts);
  }else{
    await page.getByText('The evidence check could not finish.',{exact:false}).waitFor();
    assert.equal(await page.locator('.health-card').count(),0);
@@ -65,8 +87,13 @@ try{
    });
    for(const [scenario,label] of [['match','Matched'],['different','Mismatch in overlapping windows'],['missing','Not comparable'],['race',null]]){
      mode=scenario;reads.length=0;await button.click();
-     if(label){await page.getByText(label,{exact:true}).waitFor();assert.equal(await page.locator('.health-card').count(),1);}
-     else{await page.getByText('The evidence check could not finish.',{exact:false}).waitFor();assert.equal(await page.locator('.health-card').count(),0);}
+     if(label){await page.getByText(label,{exact:true}).waitFor();assert.equal(await page.locator('.health-card').count(),1);
+       await download.waitFor();assert.equal(await download.isEnabled(),true);
+       const csv=await takeCsv();assert.match(csv,/Read-only saved national evidence/);
+       if(mode==='missing')assert.match(csv,/not_comparable/);
+       if(mode==='different')assert.match(csv,/mismatch_overlapping_windows/);
+     }
+     else{await page.getByText('The evidence check could not finish.',{exact:false}).waitFor();assert.equal(await page.locator('.health-card').count(),0);assert.equal(await download.isDisabled(),true);}
      assert.deepEqual(reads,['/health','/insights-editions.json','/api/registrations','/api/registrations','/api/map/summary','/insights.html','/health','/insights-editions.json']);
    }
 

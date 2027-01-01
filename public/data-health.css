@@ -5,3 +5,12 @@
 @media(max-width:620px){.health-main{margin-top:20px}.health-header{align-items:flex-start;flex-direction:column;gap:12px}.health-explainer{grid-template-columns:1fr}.health-explainer>div{border-right:0;border-bottom:1px solid #e8e6ef;padding:12px}.health-card{padding:13px}.health-table th,.health-table td{padding:8px}}
 
 .health-run:disabled{opacity:.65;cursor:wait}
+
+.health-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-end;flex:0 1 auto;min-width:0}
+.health-export{min-height:44px;padding:10px 13px;border:1px solid #a8a3ca;border-radius:8px;background:#fff;color:#4f46b8;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.health-export:disabled{opacity:.6;cursor:not-allowed}
+.health-export:focus-visible,.health-source-link:focus-visible,.health-table:focus-visible{outline:2px solid #4f46b8;outline-offset:3px}
+.health-actions{display:flex;flex-wrap:wrap;gap:8px 15px;align-items:center;margin:12px 0 0}
+.health-source-link{font-size:13px;color:#4f46b8;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.health-link-note{margin:6px 0 0}
+@media(max-width:620px){.health-toolbar{justify-content:flex-start;width:100%}.health-actions{gap:4px 14px}.health-source-link{min-height:40px;display:inline-flex;align-items:center}}

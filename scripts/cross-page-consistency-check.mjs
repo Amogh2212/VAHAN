@@ -24,6 +24,12 @@ for(const mutate of [
  e=>e.rows[1].fuel_type=e.rows[0].fuel_type,
  e=>e.rows[0].vehicle_count=null,
  e=>e.filters.vehicleCategories=['2W'],
+ e=>e.filters.selectedVehicleClasses=['MOTOR CAR'],
+ e=>e.filters.excludedFuelTypes=['DIESEL'],
+ e=>e.filters.rtoSearch='Noida',
+ e=>e.filters.selectedFuelTypes=['PETROL'],
+ e=>e.rows[0].scraped_at='2026-11-30T18:29:59.999Z',
+ e=>e.rows[0].scraped_at='2026-12-32T00:00:00Z',
  e=>e.rows[0].month=10,
  e=>e.summary.total=0,
  e=>e.freshness.lastFetchedAt=later
@@ -41,7 +47,11 @@ for(const mutate of [
  m=>m.states[1].total=null,
  m=>m.states[1].evTotal=2,
  m=>m.filters.rto='UP16',
- m=>m.coverage.availableStates=35
+ m=>m.coverage.availableStates=35,
+ m=>m.filters.selectedFuelTypes=['PETROL'],
+ m=>m.filters.excludedVehicleClasses=['MOTOR CAR'],
+ m=>m.coverage.observationWindow.from='2026-12-28T00:00:00.000Z',
+ m=>m.states[0].evidenceThrough='2026-12-30T00:00:00.000Z'
 ]){
  const bad=structuredClone(map);mutate(bad);assert.throws(()=>mapEvidence(month,bad));
 }
@@ -50,11 +60,19 @@ assert.equal(insightEvidence(month,html).ev,10);
 assert.throws(()=>insightEvidence('2026-10',html),/edition/);
 assert.throws(()=>insightEvidence(month,html.replace('Battery-electric registrations','Other fuels')),/count/);
 assert.throws(()=>insightEvidence(month,html.replace('5:30 am IST','')),/date/);
+assert.throws(()=>insightEvidence(month,html.replace('29 Dec 2026','32 Dec 2026')),/date/);
+assert.throws(()=>insightEvidence(month,html.replace('29 Dec 2026, 5:30 am','30 Nov 2026, 11:59 pm')),/closed/);
+assert.throws(()=>insightEvidence(month,'<p>National data last verified: 28 Dec 2026, 8:30 am IST</p>'+html),/repeated/);
+assert.equal(shared.validEvidenceDate('2026-11-30T18:30:00.000Z'),true);
+assert.equal(shared.validEvidenceRecord({total:1,ev:0,from:'2026-11-30T18:30:00.000Z',to:'2026-11-30T18:30:00.000Z'},month),true);
+assert.equal(shared.validEvidenceRecord({total:1,ev:0,from:'2026-11-30T18:29:59.999Z',to:'2026-11-30T18:30:00.000Z'},month),false);
+assert.equal(shared.validEvidenceDate('2026-02-30T00:00:00Z'),false);
 const sources={dashboardCompare:valid,map:mapEvidence(month,map),insights:insightEvidence(month,html)};
 assert.equal(compare(month,sources).status,'match');
 assert.equal(compare(month,{...sources,insights:{...sources.insights,total:99}}).status,'mismatch_overlapping_windows');
 assert.equal(compare(month,{...sources,insights:{...sources.insights,total:99,from:'2026-12-28T00:00:00Z',to:'2026-12-28T00:00:59Z'}}).status,'mismatch_different_windows');
 assert.equal(compare(month,{dashboardCompare:valid},['missing']).status,'not_comparable');
+assert.equal(compare(month,{...sources,map:{...sources.map,ev:101}}).status,'not_comparable');
 const health={status:'ok',storage:'postgres',database:{status:'ok'},buildCommit:'test'};
 const requests=[];
 async function read(path,type){

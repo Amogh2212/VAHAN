@@ -7,7 +7,7 @@
 <link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/atlas.css">
-<link rel="stylesheet" href="/data-health.css">
+<link rel="stylesheet" href="/data-health.css?v=funrun32">
 </head>
 <body data-atlas-route="data-health" data-health-mode="saved">
 <a class="skip-link" href="#main">Skip to data consistency</a>
@@ -15,7 +15,7 @@
 <main id="main" class="health-main">
 <header class="health-header">
 <div><div class="health-eyebrow">Data confidence · Read only</div><h1>Do the numbers agree?</h1><p>Compare exact national registration and battery-EV figures for the two most recent published reports.</p></div>
-<button class="health-run" id="healthRun" type="button" disabled>Check saved data</button>
+<div class="health-toolbar"><button class="health-run" id="healthRun" type="button" disabled>Check saved data</button><button class="health-export" id="healthExport" type="button" disabled>Download evidence CSV</button></div>
 </header>
 <section class="health-explainer" aria-label="What is checked">
 <div><strong>Dashboard &amp; Compare</strong><p>Shared saved national registration rows.</p></div>
@@ -27,6 +27,7 @@
 <aside class="health-notes"><h2>Why a difference can happen</h2><p>VAHAN can revise earlier monthly registrations after publication. Two snapshots captured at different times may legitimately differ. A difference does not prove an error, and matching totals do not guarantee every individual vehicle category matches. Missing evidence is not zero.</p></aside>
 </main>
 <script src="/system.js?v=fun-run-staged-nav-v1"></script>
-<script type="module" src="/data-health.js"></script>
+<script src="/compare-share.js?v=2"></script>
+<script type="module" src="/data-health.js?v=funrun32"></script>
 </body>
 </html>
