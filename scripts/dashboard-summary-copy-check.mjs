@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {chromium} from 'playwright';
 import {createFixtureServer} from './fixtures/e-dashboard.mjs';
 const context=vm.createContext({window:{},document:{querySelector:()=>null},location:{pathname:'/'},URLSearchParams,Intl,Date});
-for(const name of ['system.js','compare-export.js','dashboard-summary-copy.js'])vm.runInContext(await fs.readFile(new URL('../public/'+name,import.meta.url),'utf8'),context);
+for(const name of ['system.js','answer-coverage.js','compare-export.js','dashboard-summary-copy.js'])vm.runInContext(await fs.readFile(new URL('../public/'+name,import.meta.url),'utf8'),context);
 const {build}=context.window.VahanAnswerSummary;
 const sample={dataStatus:'complete',filters:{state:'Delhi',from:'2026-10',to:'2026-11',selectedFuelTypes:['PETROL']},summary:{total:100},trend:[{month:'2026-10',count:0},{month:'2026-11',count:100}],freshness:{source:'VAHAN saved fixture',lastFetchedAt:'2026-12-31T18:30:00Z'},warnings:['Example only'],persistenceStatus:'saved',liveRefresh:null};
 const result=build(sample,'Registration count');
@@ -17,6 +17,7 @@ for(const data of [
  {...sample,filters:{...sample.filters,selectedFuelTypes:[{invalid:true}]}},{...sample,filters:{...sample.filters,cappedFutureDateRange:true}},
  {...sample,warnings:['The saved total does not cover the full requested period.']}
 ])assert.equal(build(data,'bad scope'),null);
+assert.equal(build({...sample,comparisonEvidence:{months:['2026-10','2026-11'],trend:[{month:'2026-11',count:99}]}},'conflicting proof'),null);
 if(process.argv.includes('--contract-only')){console.log('Answer summary contract: reconciled exact scope/period, true zero, source and timestamp, invalid/partial/stale/pending withheld.');process.exit(0);}
 const capture=process.env.VAHAN_TEST_REVIEW_MAP?JSON.parse(await fs.readFile(process.env.VAHAN_TEST_REVIEW_MAP,'utf8')):null;
 const server=createFixtureServer({reviewMode:Boolean(capture),reviewMapData:capture});let browser;

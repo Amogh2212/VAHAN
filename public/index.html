@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/atlas.css?v=single-query-repair-v1" />
     <link rel="stylesheet" href="/query-chat.css?v=5" />
     <link rel="stylesheet" href="/dashboard-overview.css?v=trend-compare-v5" />
+    <link rel="stylesheet" href="/answer-coverage.css?v=1" />
     <link rel="stylesheet" href="/overview-landing.css?v=2" />
     <link rel="stylesheet" href="/question-builder.css?v=2" />
     <link rel="stylesheet" href="/question-shelf.css?v=1" />
@@ -118,11 +119,13 @@
                 <strong class="status-pill" id="sourceStatusPill">Waiting</strong>
                 <p id="answerStatusMessage" hidden></p>
                 <small id="answerObserved" class="answer-observed" hidden></small>
+                <small id="answerCoverageText" class="answer-coverage-text" hidden></small>
               </div>
               <details class="scope-detail">
                 <summary>Source &amp; coverage</summary>
                 <div class="answer-data-body" id="filtersPanel">
                   <dl id="freshness" class="freshness"></dl>
+                  <details id="answerMonthlyCoverage" class="answer-monthly-coverage" hidden></details>
                   <details class="answer-exact-filters">
                     <summary>Exact filters</summary>
                     <dl id="filters" class="filters"></dl>
@@ -218,10 +221,11 @@
     </dialog>
     <script src="/system.js?v=fun-run-staged-nav-v1"></script>
     <script src="/map-compare-handoff.js?v=2"></script>
-    <script src="/compare-export.js?v=1"></script>
-    <script src="/dashboard-summary-copy.js?v=1"></script>
+    <script src="/answer-coverage.js?v=2"></script>
+    <script src="/compare-export.js?v=2"></script>
+    <script src="/dashboard-summary-copy.js?v=2"></script>
     <script src="/query-recovery.js?v=1"></script>
-    <script src="/app.js?v=funrun29"></script>
+    <script src="/app.js?v=funrun30"></script>
     <script type="module" src="/question-builder.js?v=2"></script>
     <script type="module" src="/question-shelf.js?v=1"></script>
   </body>

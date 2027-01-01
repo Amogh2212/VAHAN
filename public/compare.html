@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/atlas.css" />
     <link rel="stylesheet" href="/compare-chart.css?v=compare-workspace-v14" />
     <link rel="stylesheet" href="/compare-workspace.css?v=compare-workspace-v17" />
+    <link rel="stylesheet" href="/answer-coverage.css?v=1" />
   </head>
   <body class="atlas-page compare-page" data-atlas-route="compare">
     <a class="skip-link" href="#mainContent">Skip to comparison workspace</a>
@@ -110,12 +111,16 @@
               <h3>A · Baseline</h3>
               <p class="compare-evidence-query" id="leftQueryLabel"></p>
               <p id="leftSource"></p>
+              <p id="leftCoverageText" class="answer-coverage-text" hidden></p>
+              <details id="leftMonthlyCoverage" class="answer-monthly-coverage" hidden></details>
               <div class="compare-warnings" id="leftWarnings" hidden></div>
             </section>
             <section id="rightEvidence" hidden>
               <h3>B · Comparison</h3>
               <p class="compare-evidence-query" id="rightQueryLabel"></p>
               <p id="rightSource"></p>
+              <p id="rightCoverageText" class="answer-coverage-text" hidden></p>
+              <details id="rightMonthlyCoverage" class="answer-monthly-coverage" hidden></details>
               <div class="compare-warnings" id="rightWarnings" hidden></div>
             </section>
           </div>
@@ -204,8 +209,9 @@
     <script src="/compare-month-zoom.js?v=compare-workspace-v14"></script>
     <script src="/compare-makers.js?v=compare-workspace-v14"></script>
     <script src="/map-compare-handoff.js"></script>
-    <script src="/compare-export.js?v=1"></script>
+    <script src="/answer-coverage.js?v=2"></script>
+    <script src="/compare-export.js?v=2"></script>
     <script src="/compare-share.js?v=1"></script>
-    <script src="/compare.js?v=funrun29"></script>
+    <script src="/compare.js?v=funrun30"></script>
   </body>
 </html>

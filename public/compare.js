@@ -172,7 +172,7 @@ function resetCompareExtras() {
 
 function driverScope(data) {
   const filters = data?.filters;
-  if (!filters || !["complete","live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending"
+  if (!filters || window.VahanAnswerCoverage?.hasConflict(data) || !["complete","live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending"
     || filters.unresolvedLocation || filters.ambiguousRtos?.length || (!filters.rto && filters.rtoSearch)
     || filters.cappedFutureDateRange || !Number.isSafeInteger(data.summary?.total)
     || !monthPattern.test(filters.from) || !monthPattern.test(filters.to) || !Array.isArray(data.trend) || data.trend.length > 24
@@ -336,6 +336,8 @@ function resetSide(prefix, query, status = "Waiting") {
     warningsEl.innerHTML = "";
   }
   comparisonEvidence[prefix] = null;
+  const coverage=document.querySelector(`#${prefix}MonthlyCoverage`);if(coverage){coverage.open=false;coverage.hidden=true;coverage.replaceChildren();}
+  document.querySelector(`#${prefix}CoverageText`).hidden=true;
   document.querySelector(`#${prefix}Evidence`).hidden = true;
 }
 
@@ -458,7 +460,7 @@ function renderEvidenceWarnings(element, warnings, tag) {
 }
 
 function verifiedFuelMap(data) {
-  if (!data || !["complete", "live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending") return null;
+  if (!data || window.VahanAnswerCoverage?.hasConflict(data) || !["complete", "live"].includes(data.dataStatus) || data.liveRefresh?.status === "pending") return null;
   const total = data.summary?.total;
   if (!Number.isSafeInteger(total) || total <= 0 || !Array.isArray(data.fuelBreakdown) || !data.fuelBreakdown.length) return null;
   const fuels = new Map();
@@ -506,6 +508,7 @@ function renderEvidence(prefix, data, status) {
   document.querySelector(`#${prefix}Evidence`).hidden = false;
   const time = window.VahanUI?.observationMillis(data.freshness?.lastFetchedAt) ?? null;
   const when = window.VahanUI?.formatObservation(data.freshness?.lastFetchedAt);
+  window.VahanAnswerCoverage?.render(document.querySelector(`#${prefix}CoverageText`),document.querySelector(`#${prefix}MonthlyCoverage`),data,prefix==="left"?"Baseline A":"Comparison B");
   comparisonEvidence[prefix] = { status, source: data.freshness?.source, time, when, warnings: dataWarnings(data) };
   const { left, right } = comparisonEvidence;
   const sharedSource = left?.source && left.source === right?.source ? left.source : "";
@@ -573,10 +576,11 @@ function renderScopeQualifiers() {
 
 function renderSide(prefix, query, data, status = statusLabel(data)) {
   comparisonResults[prefix] = data;
+  if(window.VahanAnswerCoverage?.hasConflict(data))status="Evidence conflict";
   const statusEl = document.querySelector(`#${prefix}Status`);
   if (statusEl) {
     statusEl.textContent = status;
-    statusEl.className = `status-pill ${statusClass(data)}`;
+    statusEl.className = `status-pill ${status==="Evidence conflict"?"warning":statusClass(data)}`;
     statusEl.hidden = status === "Loaded" || status === "Live";
   }
   setText(`${prefix}QueryLabel`, query);
@@ -695,6 +699,13 @@ function renderDelta(leftData, rightData) {
     "Choose a smaller period or fewer fuel labels to request live data." : "";
   const capacityNotice=sides.some(data=>data.liveRefresh?.reason==="queue_capacity") ?
     "Live refresh is busy; compare again later for updated data." : "";
+  if(sides.some(data=>window.VahanAnswerCoverage?.hasConflict(data))){
+    deltaSummary.textContent="Difference withheld because the monthly evidence needs checking.";
+    compareInsight.textContent="Inspect Source & coverage for conflicting or malformed observations. No comparison CSV is available.";
+    compareInsight.hidden=false;
+    dateMatchPanel.hidden=true;window.CompareEV?.render(evPanel,null,null);makerPanel?.reset();
+    chartPanel.hidden=true;driversPanel.hidden=true;return;
+  }
   renderDateMatch(leftData,rightData);
   window.CompareEV?.render(evPanel,leftData,rightData);
   const makerSides = sides.map(makerComparisonSide);
@@ -707,7 +718,8 @@ function renderDelta(leftData, rightData) {
     return;
   }
   const { diff, pct } = computeDelta(leftData, rightData);
-  const provisional = sides.some((data) => ["partial", "stale", "refreshing"].includes(data.dataStatus) || ["pending","deferred"].includes(data.liveRefresh?.status));
+  const openMonth=sides.some(data=>window.VahanAnswerCoverage?.model(data)?.counts.provisional>0);
+  const provisional = openMonth||sides.some((data) => ["partial", "stale", "refreshing"].includes(data.dataStatus) || ["pending","deferred"].includes(data.liveRefresh?.status));
   deltaSummary.innerHTML = `
     <div class="compare-verdict">
       <strong>${provisional ? "Difference in available data" : diff ? `${formatChange(diff)} registrations` : "Same total"}</strong>
@@ -718,6 +730,7 @@ function renderDelta(leftData, rightData) {
   const notes = [
     unequal && `Different period lengths: A ${leftMonths} mo., B ${rightMonths} mo.`,
     provisional && "A result is incomplete, saved only, or updating. See Source & coverage.",
+    openMonth && "At least one period includes the current month. Figures are provisional and percentage change is withheld.",
     budgetNotice,capacityNotice,
   ].filter(Boolean);
   compareInsight.hidden = !notes.length;

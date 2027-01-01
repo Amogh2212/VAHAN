@@ -46,6 +46,8 @@
     "Source: "+source,
     "Oldest fetched observation: "+observed,
     "Answer status: "+(checked.status==="live"?"Fresh scrape":"Complete saved answer"));
+  if(checked.provisional)lines.push("Provisional: this answer includes the current month, which may change before month-end.");
+  if(checked.coverage)lines.push("Closed-month evidence: "+checked.coverage.counts.verified+" verified; "+checked.coverage.counts.reported+" reported without closed-month proof.");
   if(["pending","failed","partial"].includes(data.persistenceStatus))lines.push("Storage status: "+({pending:"Saving",failed:"Not saved",partial:"Saved locally only"})[data.persistenceStatus]);
   if(Array.isArray(data.warnings)){
    const notes=[...new Set(data.warnings.map(w=>line(w,400)).filter(Boolean))].slice(0,6);

@@ -398,6 +398,7 @@ const filterPresentationLabels = {
 };
 
 function setExportButtonsEnabled(enabled) {
+  if(latestResult&&window.VahanAnswerCoverage?.hasConflict(latestResult.data))enabled=false;
   downloadCsvBtn.disabled = !enabled;
   downloadPdfBtn.disabled = !enabled;
   const canCopy=Boolean(latestResult&&window.VahanAnswerSummary?.build(latestResult.data,latestResult.query));
@@ -435,7 +436,7 @@ function renderFilters(filters) {
 
 function hasCompleteDashboardData(data) {
   return ["complete", "live"].includes(data?.dataStatus)
-    && (!data.liveRefresh || data.liveRefresh.status === "complete");
+    && (!data.liveRefresh || data.liveRefresh.status === "complete") && !window.VahanAnswerCoverage?.hasConflict(data);
 }
 
 function alignPriorTrend(data) {
@@ -877,14 +878,16 @@ function renderAnswerComparisons(data) {
 function renderAnswerData(data) {
   const status = data.dataStatus ?? "complete";
   const pill = document.querySelector("#sourceStatusPill");
-  pill.textContent = data.liveRefresh?.status === "deferred" ? (data.rows?.length ? status==="partial"?"Partial":"Saved only" : "Unavailable") : dataStatusLabel(status);
-  pill.classList.toggle("success", ["complete", "live"].includes(status));
-  pill.classList.toggle("warning", ["stale", "partial", "refreshing"].includes(status));
+  const coverage=window.VahanAnswerCoverage?.model(data), conflict=window.VahanAnswerCoverage?.hasConflict(data);
+  const provisional=coverage?.counts.provisional>0;
+  pill.textContent = conflict ? "Evidence conflict" : provisional&&["complete","live"].includes(status) ? "Current month provisional" : data.liveRefresh?.status === "deferred" ? (data.rows?.length ? status==="partial"?"Partial":"Saved only" : "Unavailable") : dataStatusLabel(status);
+  pill.classList.toggle("success", !conflict&&!provisional&&["complete", "live"].includes(status));
+  pill.classList.toggle("warning", conflict||provisional||["stale", "partial", "refreshing"].includes(status));
   pill.classList.toggle("error", ["missing", "fetch_failed"].includes(status));
 
   const message = document.querySelector("#answerStatusMessage");
   const incompleteSavedScope = data.warnings?.includes("The saved total does not cover the full requested period.");
-  const statusText = reliabilityMessage(data) ?? (status === "refreshing"
+  const statusText = conflict ? "The monthly evidence needs checking. Reported data remains visible, but sharing and exports are held." : reliabilityMessage(data) ?? (status === "refreshing"
     ? (data.rows?.length
       ? incompleteSavedScope ? "Showing an incomplete saved total while VAHAN refreshes." : "Showing saved data while VAHAN refreshes."
       : "Waiting for VAHAN data.") : "");
@@ -1054,7 +1057,7 @@ function render(data, query, requestId) {
   }
   const hasTrustedRows = !isUntrustedStatus(status) && (data.rows?.length ?? 0) > 0;
   setExportButtonsEnabled(Boolean(latestData) && hasTrustedRows);
-  document.querySelector("#summaryCards")?.classList.toggle("is-untrusted", isUntrustedStatus(status));
+  document.querySelector("#summaryCards")?.classList.toggle("is-untrusted", isUntrustedStatus(status)||Boolean(window.VahanAnswerCoverage?.hasConflict(data)));
   const waitingForExactSideFilterRows = status === "refreshing" && (data.liveRefresh?.rolling || hasSideFilterContext(data.filters)) && !(data.rows?.length ?? 0);
   const showMetricNumbers = status !== "missing" && status !== "fetch_failed" && !waitingForExactSideFilterRows;
   setMetricDisplay("total", data.summary.total, { trusted: showMetricNumbers });
@@ -1071,6 +1074,7 @@ function render(data, query, requestId) {
   renderAnswerNotes(data.warnings);
   renderAnswerComparisons(data);
   renderAnswerData(data);
+  window.VahanAnswerCoverage?.render(document.querySelector("#answerCoverageText"),document.querySelector("#answerMonthlyCoverage"),data);
   renderFilters(data.filters);
   renderTrend(data.trend);
   const fuelMonth = document.querySelector("#fuelMonth");
@@ -1088,6 +1092,7 @@ function render(data, query, requestId) {
 function buildReportCsv(data, query) {
   const lines = [];
   const generatedAt = new Date().toISOString();
+  const coverage=window.VahanAnswerCoverage?.model(data);
   const metadata = [
     ["Report", "VAHAN Registration Dashboard"],
     ["Query", query],
@@ -1097,6 +1102,8 @@ function buildReportCsv(data, query) {
     ["Last fetched (oldest snapshot)", data.freshness?.lastFetchedAt ?? ""],
     ["Refresh status", data.liveRefresh?.status ?? "not running"],
     ["Months in answer", data.trend?.length ?? ""],
+    ["Closed months with verified evidence",coverage?.counts.verified??""],
+    ["Provisional current month",coverage?.counts.provisional?"Included; figures may change":"Not present"],
     ["Data status", data.dataStatus ?? ""],
     ["Save status", data.persistenceStatus ?? ""],
     ["Total registrations", data.summary?.total ?? ""],
@@ -1153,7 +1160,7 @@ function downloadBlob(filename, content, mimeType) {
 }
 
 function downloadCurrentCsv() {
-  if (!latestResult) return;
+  if (!latestResult || window.VahanAnswerCoverage?.hasConflict(latestResult.data)) return;
   const { data, query } = latestResult;
   const filename = `${slugifyFilename(query)}-${new Date().toISOString().slice(0, 10)}.csv`;
   downloadBlob(filename, buildReportCsv(data, query), "text/csv;charset=utf-8");
@@ -1373,8 +1380,9 @@ function buildTrendLineChart(trend = [], options = {}) {
 }
 
 function openPrintableReport() {
-  if (!latestResult) return;
+  if (!latestResult || window.VahanAnswerCoverage?.hasConflict(latestResult.data)) return;
   const { data, query } = latestResult;
+  const coverage=window.VahanAnswerCoverage?.model(data);
   const reportWindow = window.open("", "_blank");
   if (!reportWindow) {
     renderWarnings(["Allow pop-ups to open the printable report."]);
@@ -1456,6 +1464,7 @@ function openPrintableReport() {
           <p><strong>Latest loaded month:</strong> ${escapeHtml(data.freshness?.latestMonth ? displayMonth(data.freshness.latestMonth) : "not available")}</p>
           <p><strong>Last fetched (oldest snapshot):</strong> ${escapeHtml(window.VahanUI?.formatObservation(data.freshness?.lastFetchedAt) ?? "Not available")}</p>
           <p><strong>Status:</strong> ${escapeHtml(data.dataStatus ?? "unknown")} · Refresh: ${escapeHtml(data.liveRefresh?.status ?? "not running")}</p>
+          ${coverage?`<p><strong>Coverage:</strong> ${coverage.returned}/${coverage.requested} months returned; ${coverage.counts.verified} verified closed. ${coverage.counts.provisional?"Includes the provisional current month; figures may change.":""}</p>`:""}
         </div>
         <div class="summary">
           <div class="metric"><span>Total registrations</span><strong>${fmt.format(data.summary.total)}</strong></div>

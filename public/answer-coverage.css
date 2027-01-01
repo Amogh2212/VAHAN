@@ -1,0 +1,15 @@
+/* Requested-period evidence, nested within Source & coverage. */
+.answer-coverage-text{font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere}
+.answer-monthly-coverage{margin:6px 0 8px;min-width:0}
+.answer-monthly-coverage summary{font-weight:650}
+.coverage-explanation{font-size:12px;line-height:1.45;color:var(--text-secondary);margin:4px 0 8px}
+.coverage-table-wrap{max-height:310px;overflow:auto;border:1px solid var(--border-subtle);border-radius:7px}
+.coverage-table-wrap:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+.coverage-table{border-collapse:collapse;min-width:100%;font-size:12px;line-height:1.35}
+.coverage-table th,.coverage-table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border-subtle)}
+.coverage-table thead th{background:#f5f6fa;position:sticky;top:0;z-index:1}
+.coverage-table td:nth-child(2){text-align:right;white-space:nowrap}
+.coverage-state.verified{color:#176a48;font-weight:650}
+.coverage-state.provisional,.coverage-state.missing{color:#805016}
+.coverage-state.conflict{color:#a3212a;font-weight:650}
+@media(max-width:390px){.coverage-table th,.coverage-table td{padding:6px 5px}}

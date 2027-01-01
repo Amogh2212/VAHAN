@@ -12,9 +12,11 @@
  const safeCount=n=>Number.isSafeInteger(n)&&n>=0;
  function verifiedSide(data, query) {
   const filters=data?.filters;
-  if(!data||!filters||!['complete','live'].includes(data.dataStatus)||data.liveRefresh?.status==='pending'||
+  if(!data||!filters||!['complete','live'].includes(data.dataStatus)||(data.liveRefresh && data.liveRefresh.status!=='complete')||
      filters.unresolvedLocation||filters.ambiguousRtos?.length||(!filters.rto&&filters.rtoSearch)||
      !safeCount(data.summary?.total)||!Array.isArray(data.trend))return null;
+  if(window.VahanAnswerCoverage?.hasConflict(data))return null;
+  const coverage=window.VahanAnswerCoverage?.model(data);
   const months=periodMonths(filters.from,filters.to);
   if(!months||months.length!==data.trend.length)return null;
   const byMonth=new Map();
@@ -29,7 +31,7 @@
   // verbose evidence, or provider metadata.
   const filterKeys=['state','rto','from','to','fuelSegment','fuelType','fuelFilters','selectedFuelTypes','vehicleCategories','vehicleClasses','selectedVehicleGroups','selectedVehicleCategories','selectedVehicleClasses','norms','selectedNorms','excludedFuelTypes','excludedVehicleGroups','excludedVehicleCategories','excludedVehicleClasses','excludedNorms'];
   const exactFilters=Object.fromEntries(filterKeys.filter(k=>filters[k]!==undefined&&filters[k]!==null).map(k=>[k,filters[k]]));
-  return {query:String(query??''),filters:exactFilters,months:months.map(month=>({month,count:byMonth.get(month)})),total:data.summary.total,source,lastFetchedAt:data.freshness?.lastFetchedAt??'',status:data.dataStatus};
+  return {query:String(query??''),filters:exactFilters,months:months.map(month=>({month,count:byMonth.get(month)})),total:data.summary.total,source,lastFetchedAt:data.freshness?.lastFetchedAt??'',status:data.dataStatus,provisional:!!coverage?.counts.provisional,coverage};
  }
  function csvCell(value) {
   if(value===null||value===undefined)return '';
@@ -45,12 +47,13 @@
   const rows=[['Record type','Side','Question','State','RTO','From','To','Month','Registrations','Source','Last fetched','Status','Exact filters','Baseline total (A)','Comparison total (B)','Difference (B − A)','Change %']];
   for(const [side,item] of [['A',a],['B',b]]){
    const prefix=[side,item.query,item.filters.state??'All India',item.filters.rto??'All RTOs',item.filters.from,item.filters.to];
-   const suffix=[item.source,item.lastFetchedAt,item.status,JSON.stringify(item.filters)];
+   const suffix=[item.source,item.lastFetchedAt,item.status+(item.provisional?" (includes provisional current month)":""),JSON.stringify(item.filters)];
    rows.push(['period total',...prefix,'',item.total,...suffix]);
-   for(const month of item.months)rows.push(['monthly total',...prefix,month.month,month.count,...suffix]);
+   for(const month of item.months){const evidence=item.coverage?.months.find(m=>m.month===month.month);const monthSuffix=[item.source,item.lastFetchedAt,evidence?.status==='provisional'?'provisional current month':item.status,JSON.stringify(item.filters)];rows.push(['monthly total',...prefix,month.month,month.count,...monthSuffix]);}
   }
   const diff=b.total-a.total;
-  rows.push(['comparison', '', '', '', '', '', '', '', '', '', '', '', '', a.total,b.total,diff,a.total===0?null:Number((diff/a.total*100).toFixed(4))]);
+  const provisional=a.provisional||b.provisional;
+  rows.push(['comparison', '', '', '', '', '', '', '', '', '', '', '', '', a.total,b.total,diff,a.total===0||provisional?null:Number((diff/a.total*100).toFixed(4))]);
   return '\uFEFF'+rows.map(row=>Array.from({length:17},(_,i)=>csvCell(row[i])).join(',')).join('\r\n')+'\r\n';
  }
  window.VahanCompareExport=Object.freeze({build,verifiedSide});
