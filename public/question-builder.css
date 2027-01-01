@@ -16,4 +16,5 @@
 .question-builder .builder-stage{flex:none;border:1px solid var(--demo-accent,#4338a8);background:var(--bg-surface,#fff);color:var(--demo-accent,#4338a8);border-radius:7px;padding:10px 12px;font:inherit;font-size:13px;font-weight:750;min-height:42px}
 .question-builder .builder-stage:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:1000px){.question-builder-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.question-builder-fields label:first-child{grid-column:1/-1}}
-@media(max-width:480px){.question-builder-bottom{align-items:stretch;flex-direction:column}.question-builder-fields{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.question-builder-bottom{align-items:stretch;flex-direction:column}}
+@media(max-width:340px){.question-builder-fields{grid-template-columns:minmax(0,1fr)}}

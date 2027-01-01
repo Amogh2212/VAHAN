@@ -23,7 +23,7 @@ try{
   const meter=page.locator('#rtoReportCoverageMeter');
   assert.equal(await meter.isVisible(),Boolean(label));
   if(label){assert.equal(await page.locator('#rtoReportFetchCoverage').innerText(),label);assert.equal(await meter.evaluate(e=>e.value),payload.completeRtos);}
-  if(index===0){await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/rto-coverage-partial.png',fullPage:true});}
+  if(index===0){assert.ok(await page.evaluate(()=>Math.abs(document.querySelector('#rtoReportFetchSummary').getBoundingClientRect().right-document.querySelector('.rto-report-title-row').getBoundingClientRect().right)<3),'align meter with title row right edge');await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/rto-coverage-partial.png',fullPage:false});}
   await page.unroute('**/api/rto-reports/readiness');
  }
  console.log('RTO readiness browser: partial, comparison held, unknown coverage.');

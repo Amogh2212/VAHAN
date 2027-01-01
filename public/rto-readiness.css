@@ -1,4 +1,4 @@
-.rto-report-fetch-summary {max-width:min(390px,100%);justify-content:flex-end;align-items:baseline}
+.rto-report-fetch-summary {max-width:min(390px,100%);justify-self:end;justify-content:flex-end;align-items:baseline}
 .rto-report-fetch-summary .rto-coverage-meter{width:100%;height:7px;border:0;border-radius:999px;overflow:hidden;accent-color:#7167bd;background:#e8e7f1}
 .rto-coverage-meter::-webkit-progress-bar{background:#e8e7f1;border-radius:999px}
 .rto-coverage-meter::-webkit-progress-value{background:#7167bd;border-radius:999px}
@@ -8,4 +8,4 @@
 .rto-coverage-meter[data-status=ready]::-moz-progress-bar{background:#2a8462}
 .rto-report-fetch-summary .rto-coverage-note{width:100%;text-align:right;font-size:12px;font-weight:500;line-height:1.45;color:var(--text-secondary,#505a70)}
 .rto-report-fetch-summary .rto-coverage-note[data-status=partial]{color:#8b5a24}
-@media(max-width:760px){.rto-report-fetch-summary{justify-content:flex-start;max-width:100%}.rto-report-fetch-summary .rto-coverage-note{text-align:left}}
+@media(max-width:760px){.rto-report-fetch-summary{justify-content:flex-start;max-width:100%;justify-self:stretch}.rto-report-fetch-summary .rto-coverage-note{text-align:left}}

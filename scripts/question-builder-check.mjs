@@ -52,7 +52,7 @@ try {
  assert.equal(await page.locator('#stageBuilderQuery').isDisabled(),true);
  await page.locator('[name=to]').fill('2026-11');
  assert.equal(await page.locator('#builderPreview').innerText(),'EV two-wheeler registrations in Delhi from October to November 2026');
- await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/question-builder-desktop.png',fullPage:true});
+ await fs.mkdir('outputs',{recursive:true});await page.screenshot({path:'outputs/question-builder-desktop.png',fullPage:false});
  await page.locator('#stageBuilderQuery').click();
  assert.equal(await page.locator('#overviewQueryInput').inputValue(),'EV two-wheeler registrations in Delhi from October to November 2026');
  assert.equal(await page.locator('#overviewQueryInput').evaluate(e=>e===document.activeElement),true);
