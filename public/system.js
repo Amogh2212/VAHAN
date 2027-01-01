@@ -91,5 +91,25 @@
     await loadRtos();
     if (section && dialog.open) dialog.querySelector(`#filter-${section}`)?.scrollIntoView({block:'start'});
   }
-  window.VahanUI = { openFilters, editableScope, describeScope, escapeHtml:esc };
+  function parseDraftNavigation(search) {
+    const params = new URLSearchParams(search);
+    const draftRequested = params.has("draft");
+    const draft = params.get("draft");
+    return {
+      draftRequested,
+      draft: typeof draft === "string" && draft.length <= 1000 ? draft.trim() : "",
+      query: draftRequested ? null : params.get("query"),
+    };
+  }
+
+  function buildEditionDraftLinks(month) {
+    if (typeof month !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return [];
+    const dateLabel = new Intl.DateTimeFormat("en-GB", {month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(month+"-01T00:00:00Z"));
+    return [["All registrations","Vehicle registrations"],["Electric registrations","EV registrations"]].map(([label,subject])=>({
+      label: label+" →",
+      href: "/?"+new URLSearchParams({draft:subject+" across India in "+dateLabel}),
+    }));
+  }
+
+  window.VahanUI = { openFilters, editableScope, describeScope, escapeHtml:esc, parseDraftNavigation, buildEditionDraftLinks };
 })();

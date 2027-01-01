@@ -1861,7 +1861,9 @@ if (appFrame && sidebarTrigger && featureSidebar) {
 }
 
 setExportButtonsEnabled(false);
-const initialQuery = new URLSearchParams(window.location.search).get("query");
+// A report/guide may stage an editable question, never trigger collection.
+// A draft parameter takes precedence over any auto-run query and persisted answer.
+const {draftRequested,draft:initialDraft,query:initialQuery} = VahanUI.parseDraftNavigation(window.location.search);
 const navigationType = performance.getEntriesByType("navigation")[0]?.type;
 if (!initialQuery && navigationType === "reload") {
   try {
@@ -1870,7 +1872,13 @@ if (!initialQuery && navigationType === "reload") {
     // Storage can be unavailable; there is no persisted answer to clear.
   }
 }
-if (initialQuery) {
+if (draftRequested) {
+  if (initialDraft && overviewQueryInput) {
+    overviewQueryInput.value = initialDraft;
+    overviewQueryInput.dispatchEvent(new Event("input", { bubbles: true }));
+    overviewQueryInput.focus();
+  }
+} else if (initialQuery) {
   input.value = initialQuery;
   addQueryChatMessage(initialQuery, { user: true });
   submitAnswer({ query: initialQuery }, initialQuery).then((result) => {

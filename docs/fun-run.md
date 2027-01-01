@@ -7,6 +7,9 @@ The Overview's collapsed **Build a question** helper creates one editable questi
 ## Experiment 2: explicit country scope
 The parser recognizes explicit national location phrases (e.g., “across India”) rather than invoking AI for otherwise clear questions. Reject mixed state/RTO and national selections. Do not silently infer a national scope from an unrecognized city or maker. Explicit national Map queries clear stale geographic filters; implicit queries retain an existing Map scope. Ladakh and Lakshadweep have exact aliases.
 
+## Experiment 3: explore a published edition
+Two small links in the monthly brief open an editable Dashboard question for the exact edition month (all vehicles or battery EV). Both are scoped to India. No request is triggered on navigation; intentionally pressing Search is required. A publication is an earlier verification window, so new results may differ.
+
 ## Checks
 - `npm run check:fun-run:parser` validates all generated scopes, fuel/vehicle combinations and single-, same-year and cross-year date ranges. A mocked repair provider exercises a conflicting location.
 - `npm run check:fun-run:browser` runs isolated fixture-based browser checks (requires the normal Playwright Chromium installation; optionally set `VAHAN_TEST_CHROMIUM` to an installed executable). It verifies no fetch when staging, one explicit Search, validation, keyboard focus and mobile widths.

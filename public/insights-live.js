@@ -146,7 +146,25 @@
     const editions=d.editions;
     if(!editions.every(e=>validMonth(e.month)&&e.path===(e.month===d.latest?'/insights.html':'/insights-'+e.month+'.html')&&(e.status==='published'||d.preview===true&&e.status==='draft'))||new Set(editions.map(e=>e.month)).size!==editions.length||!editions.some(e=>e.month===d.latest&&e.status==='published'))return;
     const current=editions.find(e=>e.path===location.pathname);
-    if(!current||editions.length<2)return;
+    if(!current)return;
+    // Keep the immutable report separate from the current live query. The
+    // target only stages a question and waits for an explicit Search.
+    const heroCopy=document.querySelector('.hero-copy');
+    if(heroCopy && current.status==='published') {
+      const draftLinks=window.VahanUI?.buildEditionDraftLinks(current.month)??[];
+      const actions=document.createElement('div');actions.className='insights-explore';
+      const heading=document.createElement('p');heading.className='insights-explore-heading';heading.textContent='Explore this month in Dashboard';
+      const links=document.createElement('div');links.className='insights-explore-links';
+      for(const item of draftLinks) {
+        const link=document.createElement('a');
+        link.textContent=item.label;
+        link.href=item.href;
+        links.append(link);
+      }
+      const note=document.createElement('small');note.textContent='Opens an editable question. New VAHAN figures may differ from this report.';
+      if(draftLinks.length){actions.append(heading,links,note);heroCopy.append(actions);}
+    }
+    if(editions.length<2)return;
     const make=(tag,cls,label)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(label!==undefined)el.textContent=label;return el;};
     const full=new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
     const monthName=new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'});
