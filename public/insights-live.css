@@ -36,7 +36,7 @@
   *,*::before,*::after{animation:none!important;transition:none!important}
   html,body{background:white!important;color:#182139;zoom:1!important}
   body{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  #systemHeader,.skip-link,.insights-issue-actions,.insights-explore,dialog,.series-hint,.section-index,.toc,.group-more,.group-back,.foot a,
+  #systemHeader,.skip-link,.insights-health-link,.insights-issue-actions,.insights-explore,dialog,.series-hint,.section-index,.toc,.group-more,.group-back,.foot a,
   .chart-view-toggle,.maker-year-toggle,.state-movers-toggle,.ev-mode-toggle,
   [data-series-status],.insights-archive-trigger{display:none!important}
   .insights{max-width:none;width:auto;margin:0;padding:0;display:block}
@@ -87,3 +87,5 @@
   #sources summary span{display:none}
   a{color:#302c74;text-decoration:underline}
 }
+
+.insights-health-link{margin:12px 0 0!important;font-size:13px!important;font-weight:650}

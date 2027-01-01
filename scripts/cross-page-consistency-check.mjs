@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {publishedEditions,registrationEvidence,mapEvidence,insightEvidence,compare,run} from './check-cross-page-consistency.mjs';
+import * as shared from '../public/consistency-evidence.js';
+import * as mapScope from '../lib/map-evidence.mjs';
+assert.deepEqual(shared.MAP_EV_FUELS,mapScope.MAP_EV_FUELS);
+assert.equal(shared.MAP_EV_FUEL_CONTEXT,mapScope.MAP_EV_FUEL_CONTEXT);
+assert.equal(shared.MAP_ALL_RTO,mapScope.MAP_ALL_RTO);
 const month='2026-11';
 const timestamp='2026-12-29T00:00:00.000Z', later='2026-12-29T00:00:01.000Z';
 const filters={state:'INDIA TOTAL',from:month,to:month,rto:null,fuelSegment:null,fuelType:null,fuelFilters:[],vehicleCategories:[],norms:[],vehicleClasses:[]};

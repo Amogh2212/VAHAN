@@ -152,6 +152,14 @@ return http.createServer(async(req,res)=>{
    }else{status=422;data={error:'RTO details and longer trends are outside this captured aggregate review.'};}
  }
  else if(url.pathname.startsWith('/api/map'))data={states:[],summary:{total:0,ev:0,evShare:0},filters:{from:'2024-01',to:'2024-12'},freshness:fixture.freshness,coverage:{availableStates:0,totalStates:36,rowCount:0,latestMonth:null},warnings:[]};
+ else if(reviewMode&&url.pathname==='/__review-snapshots'){
+   if(req.method!=='GET'){status=405;data={error:'Read-only review.'};}
+   else if(!reviewMap){status=503;data={error:'No captured Map snapshot included.'};}
+   else data={kind:'captured-aggregates',editions:[...reviewMap.editions.entries()].map(([month,item])=>({month,
+     total:[...item.rows.values()].reduce((sum,row)=>sum+row.total,0),
+     ev:[...item.rows.values()].reduce((sum,row)=>sum+row.evTotal,0),
+     from:item.observedFrom,to:item.observedAt,states:item.rows.size}))};
+ }
  else if(url.pathname==='/__requests')data=requests;
  else if(url.pathname.startsWith('/api/')){status=503;data={error:'Fixture: no saved data for this view.'};}
  if(data!==undefined){res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data));return;}
@@ -161,6 +169,7 @@ return http.createServer(async(req,res)=>{
  if(reviewMode && filename.endsWith('.html')){
    const banner='<div role="note" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access</div>';
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
+   if(url.pathname==='/data-health.html')content=content.replace('data-health-mode="saved"','data-health-mode="captured"');
    if(reviewMap&&url.pathname==='/map.html'){
      content=content.replace('value="EV share across all states in Dec 2025"','value="EV share across all states"')
        .replaceAll('value="2025-12"','value="'+reviewMap.latest+'"');

@@ -178,6 +178,11 @@
 (async () => {
   const issue = document.querySelector('.issue-head');
   if (!issue) return;
+  const sources=document.querySelector('#sources details');
+  if(sources){
+    const line=document.createElement('p');line.className='insights-health-link';
+    const link=document.createElement('a');link.href='/data-health.html';link.textContent='Check consistency across saved views →';line.append(link);sources.append(line);
+  }
   const validMonth = m => typeof m==='string' && /^20\d{2}-(0[1-9]|1[0-2])$/.test(m);
   try {
     const response=await fetch('/insights-editions.json',{credentials:'same-origin',cache:'no-cache'});

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Data consistency · Vahan Analyst</title>
+<link rel="icon" href="/assets/branding/vahan-favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/atlas.css">
+<link rel="stylesheet" href="/data-health.css">
+</head>
+<body data-atlas-route="data-health" data-health-mode="saved">
+<a class="skip-link" href="#main">Skip to data consistency</a>
+<header class="system-header" id="systemHeader"><a href="/">Vahan Analyst</a></header>
+<main id="main" class="health-main">
+<header class="health-header">
+<div><div class="health-eyebrow">Data confidence · Read only</div><h1>Do the numbers agree?</h1><p>Compare exact national registration and battery-EV figures for the two most recent published reports.</p></div>
+<button class="health-run" id="healthRun" type="button">Check saved data</button>
+</header>
+<section class="health-explainer" aria-label="What is checked">
+<div><strong>Dashboard &amp; Compare</strong><p>Shared saved national registration rows.</p></div>
+<div><strong>Map</strong><p>Sum of all 36 states and union territories.</p></div>
+<div><strong>Insights</strong><p>Figures in the published monthly edition.</p></div>
+</section>
+<p class="health-status" id="healthStatus" role="status">Select Check saved data to compare the existing snapshots. Nothing is fetched from VAHAN or changed.</p>
+<section id="healthResults" class="health-results" aria-label="Consistency results"></section>
+<aside class="health-notes"><h2>Why a difference can happen</h2><p>VAHAN can revise earlier monthly registrations after publication. Two snapshots captured at different times may legitimately differ. A difference does not prove an error, and matching totals do not guarantee every individual vehicle category matches. Missing evidence is not zero.</p></aside>
+</main>
+<script src="/system.js?v=nav-v4"></script>
+<script type="module" src="/data-health.js"></script>
+</body>
+</html>
