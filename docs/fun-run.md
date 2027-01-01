@@ -79,3 +79,6 @@ Recognized unsupported requests now receive a small set of relevant, fixed inter
 
 ### Experiment 21 — more useful private data review
 Re-validated the existing three-month December 31 archive, deriving only 36 public state aggregates per month (no raw receipts). Stage exact multi-month state queries, view September-to-November totals and compare October with September. The 12-month EV trend uses the same period helper as production and explicitly marks uncaptured months missing. The published December 29 national values remain separate. This changes the offline review only; not source collection or production.
+
+## Experiment 22: share a prepared comparison before fetching
+When both comparison scopes are explicit structured filters, the setup link can be copied straight from the query controls, before a result or any collection. Unparsed text is not included and editing it hides the link until resolved. Switching modes preserves a previously applied filter instead of replacing its label with the navigation example. CSV remains tied to reconciled results, not draft text. Link opening and swapping never submit queries.

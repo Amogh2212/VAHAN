@@ -61,8 +61,10 @@
           <div class="compare-actions">
             <button type="submit" id="compareBtn">Compare</button>
             <button type="button" class="button-secondary" id="swapQueries" aria-label="Swap A and B">Swap</button>
+            <button type="button" class="secondary-action" id="copyCompareSetup" hidden>Copy setup link</button>
             <button type="button" class="text-action" id="suggestPriorPeriod" hidden>Use same months last year</button>
           </div>
+          <p class="compare-empty compare-share-note" id="compareShareNote" role="status" hidden></p>
           <p id="compareDraftNote" class="compare-draft-note" role="status" hidden></p>
         </form>
       </section>
@@ -71,11 +73,9 @@
         <div class="panel-head">
           <h2>Difference</h2>
           <div class="compare-result-actions">
-            <button type="button" class="secondary-action" id="copyCompareSetup" hidden>Copy setup link</button>
             <button type="button" class="secondary-action" id="downloadCompareCsv" hidden>Download comparison CSV</button>
           </div>
         </div>
-        <p class="compare-empty compare-share-note" id="compareShareNote" role="status" hidden></p>
         <div class="compare-delta" id="deltaSummary" role="status" aria-atomic="true">
           Run both queries to compare totals.
         </div>
@@ -206,6 +206,6 @@
     <script src="/map-compare-handoff.js"></script>
     <script src="/compare-export.js?v=1"></script>
     <script src="/compare-share.js?v=1"></script>
-    <script src="/compare.js?v=compare-workspace-v19"></script>
+    <script src="/compare.js?v=funrun22"></script>
   </body>
 </html>

@@ -290,6 +290,7 @@ function previousPeriodScope() {
 }
 
 function updateCompareReady() {
+  copyCompareSetup.hidden = !shareSetupLink();
   if (!isStagedHandoff) return;
   const ready = Boolean(leftQuery.value.trim() && rightQuery.value.trim());
   compareBtn.disabled = !ready;
@@ -338,6 +339,7 @@ function setDraftNote(message = "") {
   draftNote.hidden = !message;
   draftNote.textContent = message;
   if (message) makerPanel?.reset();
+  copyCompareSetup.hidden = !shareSetupLink();
 }
 
 function resetCompareState(message = "Run both queries to compare totals.") {
@@ -346,6 +348,7 @@ function resetCompareState(message = "Run both queries to compare totals.") {
   resetCompareExtras();
   setDraftNote();
   comparisonResults.left = comparisonResults.right = null;
+  copyCompareSetup.hidden = !shareSetupLink();
   deltaSummary.textContent = message;
   compareInsight.hidden = true;
   chartPanel.hidden = evidencePanel.hidden = sideDetails.hidden = quickTotals.hidden = sharedFilters.hidden = true;
@@ -633,8 +636,11 @@ downloadCompareCsv.addEventListener("click",()=>{
 });
 
 function shareSetupLink() {
- if(!draftNote.hidden)return null;
- const left=resolvedCompareScope(comparisonResults.left),right=resolvedCompareScope(comparisonResults.right);
+ // Explicitly selected scopes can be shared without collection. If either side
+ // is unparsed text, only an unedited resolved response can supply that scope.
+ if(!leftQuery.value.trim()||!rightQuery.value.trim())return null;
+ const scopeFor=side=>comparisonScopes[side]??(draftNote.hidden?resolvedCompareScope(comparisonResults[side]):null);
+ const left=scopeFor("left"),right=scopeFor("right");
  return window.VahanCompareShare?.build(left,right,currentMode)??null;
 }
 copyCompareSetup.addEventListener("click",async()=>{
@@ -793,6 +799,8 @@ swapQueriesBtn?.addEventListener("click", () => {
 });
 function onCompareInput(prefix) {
   resetDateMatch();
+  compareShareNote.hidden = true;
+  compareShareNote.textContent = "";
   comparisonScopes[prefix] = comparisonSnapshots[prefix] = null;
   if (prefix === "left") leftDirty = true;
   else rightDirty = true;
@@ -911,6 +919,7 @@ for (const prefix of ['left','right']) {
     onApply:async (filters) => {
       comparisonScopes[prefix] = filters;
       comparisonSnapshots[prefix] = null;
+      if(prefix==="left") leftDirty=true; else rightDirty=true;
       input.value = VahanUI.describeScope(filters);
       if (isStagedHandoff) {
         activeCompareRun += 1;
