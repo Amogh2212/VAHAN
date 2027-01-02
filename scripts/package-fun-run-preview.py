@@ -2,13 +2,43 @@
 The input is the branch's working tree; never include .env, DB, logs, raw data,
 previous workspaces or node_modules. Requires Python only to build the ZIP.
 """
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import argparse
+import hashlib
 import json
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
+PUBLIC_EXTENSIONS = {".html", ".css", ".js", ".json", ".svg", ".ttf", ".woff2", ".webp", ".png", ".jpg", ".jpeg", ".txt"}
+PRIVATE_TEXT_PATTERNS = [
+    rb"(?i)postgres(?:ql)?://[^\s/:]+:[^\s@]+@[^\s/]+",
+    rb"gsk_[A-Za-z0-9]{30,}",
+    rb"AIza[A-Za-z0-9_-]{35}",
+    rb"gh[pousr]_[A-Za-z0-9]{30,}",
+    rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+]
+MANIFEST = "PREVIEW-SHA256SUMS.txt"
+def verify_bundle(archive):
+    names = archive.namelist()
+    if len(set(names)) != len(names):
+        raise ValueError("Duplicate preview paths")
+    for name in names:
+        path = PurePosixPath(name)
+        if path.is_absolute() or ".." in path.parts or "\\" in name or any(
+            part in {".git", "node_modules", "db", "data"} or part.startswith(".env") for part in path.parts
+        ):
+            raise ValueError("Non-preview path detected")
+        if name == MANIFEST:
+            continue
+        if path.suffix in {".js", ".mjs", ".html", ".json", ".md", ".cmd", ".css", ".txt"}:
+            contents = archive.read(name)
+            if any(re.search(pattern, contents) for pattern in PRIVATE_TEXT_PATTERNS):
+                raise ValueError("Credential-shaped text in preview file: " + name)
+    if archive.testzip():
+        raise ValueError("ZIP integrity failure")
+    return names
+
 ALLOWED = [
     "scripts/run-fun-run-preview.mjs",
     "scripts/fixtures/e-dashboard.mjs",
@@ -36,6 +66,7 @@ Branch: 7hr-fun-run ({revision})
 Open the extracted folder on Windows and double-click **Open VAHAN Preview.cmd**.
 This starts a local review server and opens the private Review Guide. Choose Open full preview to enter the website. Keep the terminal open.
 If Node.js is unavailable, install Node.js 22 or newer; no npm install or keys needed.
+The launcher verifies the packaged files against a SHA-256 integrity manifest before opening. This detects accidental file changes, not a cryptographic signature.
 On Mac/Linux: cd into the folder, run node scripts/run-fun-run-preview.mjs --open.
 If port 8475 is busy, close the old preview or pass a different port: 
 node scripts/run-fun-run-preview.mjs 8476 --open
@@ -63,6 +94,8 @@ numbers. Map may not have independent fixture data for all filters.
         # Only the deliberate public asset tree from the reviewed source.
         for path in sorted((ROOT/"public").rglob("*")):
             if path.is_file() and not path.is_symlink() and not any(p.startswith(".") for p in path.relative_to(ROOT/"public").parts):
+                if path.suffix.lower() not in PUBLIC_EXTENSIONS:
+                    raise ValueError("Unexpected file type in public preview assets: " + path.name)
                 archive.write(path, path.relative_to(ROOT))
         for relative in ALLOWED:
             path=ROOT/relative
@@ -86,11 +119,16 @@ numbers. Map may not have independent fixture data for all filters.
         archive.writestr("Open VAHAN Preview.cmd","@echo off\r\ncd /d \"%~dp0\"\r\nwhere node >nul 2>&1 || (echo Node.js 22 or newer is required. & pause & exit /b 1)\r\nnode scripts\\run-fun-run-preview.mjs --open\r\npause\r\n")
         archive.writestr("package.json",json.dumps({"name":"vahan-private-preview","private":True,"type":"module","engines":{"node":">=22"}},indent=2)+"\n")
         archive.writestr("PREVIEW-REVISION.txt",revision+"\n")
+    with ZipFile(output, "a", ZIP_DEFLATED) as archive:
+        names = verify_bundle(archive)
+        manifest = "".join(hashlib.sha256(archive.read(name)).hexdigest() + "  " + name + "\n" for name in sorted(names))
+        archive.writestr(MANIFEST, manifest)
     with ZipFile(output) as archive:
-        if archive.testzip(): raise ValueError("ZIP integrity failure")
-        names=archive.namelist()
-        if any(name.startswith((".git/","node_modules/","db/","data/")) or ".env" in name for name in names):
-            raise ValueError("Non-preview files detected")
+        names = verify_bundle(archive)
+        actual = "".join(hashlib.sha256(archive.read(name)).hexdigest() + "  " + name + "\n" for name in sorted(names) if name != MANIFEST)
+        if archive.read(MANIFEST).decode("utf-8") != actual:
+            raise ValueError("Preview integrity manifest does not match")
+
     print(f"Private preview bundle: {output} ({output.stat().st_size} bytes, {len(names)} files)")
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()

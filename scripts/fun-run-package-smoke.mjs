@@ -14,6 +14,18 @@ await assert.rejects(()=>fs.stat(path.join(directory,'node_modules')),error=>err
 const map=JSON.parse(await fs.readFile(path.join(directory,'review-map-data.json'),'utf8'));
 const port=await new Promise((resolve,reject)=>{const probe=net.createServer();probe.on('error',reject);probe.listen(0,'127.0.0.1',()=>{const port=probe.address().port;probe.close(()=>resolve(port));});});
 const base='http://127.0.0.1:'+port;
+const launchEnv={PATH:process.env.PATH,HOME:process.env.HOME,SYSTEMROOT:process.env.SYSTEMROOT??''};
+// An altered extracted asset must be rejected before the preview listens.
+// Restore the exact scratch copy even if the negative control fails.
+const integrityAsset=path.join(directory,'public','data-health.js'),original=await fs.readFile(integrityAsset);
+try{
+ await fs.writeFile(integrityAsset,Buffer.concat([original,Buffer.from('\n// synthetic integrity negative control\n')]));
+ const bad=spawn(process.execPath,['scripts/run-fun-run-preview.mjs',String(port)],{cwd:directory,env:launchEnv,stdio:['ignore','pipe','pipe']});
+ let log='';bad.stdout.on('data',s=>log+=s);bad.stderr.on('data',s=>log+=s);
+ const result=await new Promise(resolve=>{const timer=setTimeout(()=>{bad.kill('SIGTERM');resolve(null);},5000);bad.on('exit',code=>{clearTimeout(timer);resolve(code);});});
+ assert.ok(result!==null&&result!==0,'altered bundle must fail before listening');
+ assert.match(log,/Preview integrity check failed for public\/data-health.js/);assert.doesNotMatch(log,/VAHAN private offline review/);
+}finally{await fs.writeFile(integrityAsset,original);}
 const child=spawn(process.execPath,['scripts/run-fun-run-preview.mjs',String(port)],{cwd:directory,env:{PATH:process.env.PATH,HOME:process.env.HOME,SYSTEMROOT:process.env.SYSTEMROOT??''},stdio:['ignore','pipe','pipe']});
 let output='',browser;
 child.stdout.on('data',s=>{output+=s;});child.stderr.on('data',s=>{output+=s;});
@@ -23,7 +35,7 @@ try{
   if(output.includes(base))break;
   await new Promise(r=>setTimeout(r,100));
  }
- assert.match(output,/VAHAN private offline review/);
+ assert.match(output,/VAHAN private offline review/);assert.match(output,/Preview integrity checked: \d+ files/);
  browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
  const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce',acceptDownloads:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
@@ -108,5 +120,5 @@ try{
  await page.locator('#rtoReportFetchCoverage').filter({hasText:'2 of 100'}).waitFor();
  await page.goto(base+'/how-data-works.html');await page.getByRole('heading',{name:'From a question to a registration count.'}).waitFor();
  assert.deepEqual(errors,[]);
- console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison, captured data health, state CSV, signed chart, guide, exact RTO builder and isolated synthetic calendar.');
+ console.log('Extracted ZIP passed: exact revision, integrity manifest and tamper rejection, no dependency folder, loopback launch, staged national/real state comparison, captured data health, state CSV, signed chart, guide, exact RTO builder and isolated synthetic calendar.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}
