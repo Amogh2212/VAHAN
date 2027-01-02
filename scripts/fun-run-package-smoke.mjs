@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {chromium} from 'playwright';
 const directory=path.resolve(process.argv[2]??'');
@@ -36,6 +37,16 @@ try{
   await new Promise(r=>setTimeout(r,100));
  }
  assert.match(output,/VAHAN private offline review/);assert.match(output,/Preview integrity checked: \d+ files/);
+ const hostGate=await new Promise((resolve,reject)=>{
+  const request=http.get(base+'/__requests',{headers:{Host:'untrusted.invalid:'+port}},r=>{r.resume();r.on('end',()=>resolve(r.statusCode));});request.on('error',reject);
+ });
+ assert.equal(hostGate,403);
+ if(process.platform!=='win32'){
+  const linked=path.join(directory,'public','__test_linked_asset.txt');
+  try{await fs.symlink('../README.md',linked);assert.equal((await fetch(base+'/__test_linked_asset.txt')).status,403);}
+  finally{await fs.rm(linked,{force:true});}
+ }
+
  browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
  const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce',acceptDownloads:true});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());

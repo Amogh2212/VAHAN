@@ -77,6 +77,21 @@ const reviewMap=reviewMode&&reviewMapData?validateReviewMapData(reviewMapData):n
 const reliability=reviewMode?createReliabilityReview():null;
 let requests=[];
 return http.createServer(async(req,res)=>{
+ if(reviewMode){
+   // Loopback binding alone is not a defence against a malicious hostname
+   // resolving to localhost. Never serve review data under another origin.
+   const port=req.socket.localPort;
+   const allowedHosts=new Set(['127.0.0.1:'+port,'localhost:'+port]);
+   res.setHeader('Cache-Control','no-store');
+   res.setHeader('X-Content-Type-Options','nosniff');
+   res.setHeader('X-Frame-Options','DENY');
+   res.setHeader('Referrer-Policy','same-origin');
+   const host=req.headers.host;
+   if(!allowedHosts.has(host)||!req.url?.startsWith('/')||req.url.startsWith('//')||
+      (req.headers.origin&&req.headers.origin!=='http://'+host)){
+     res.writeHead(403).end();return;
+   }
+ }
  const url=new URL(req.url,'http://localhost');let data,status=200;
  // Fictional calendar routes exist exclusively inside an explicitly opened
  // private review page; actual captured readiness remains separate.
@@ -90,19 +105,27 @@ return http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/__review-guide'){
    if(!reviewMode||req.method!=='GET'){res.writeHead(reviewMode?405:404).end();return;}
-   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"});
+   res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"});
    res.end(reviewGuide({revision:reviewRevision,hasMap:Boolean(reviewMap),hasSeptember:reviewMap?.editions.has('2026-09')}));return;
  }
 
  if(url.pathname==='/api/query'){
    if(reviewMode&&req.method!=='POST'){res.writeHead(405).end();return;}
-   let text='';for await(const part of req)text+=part;
+   const maxBody=16*1024;
+   if(reviewMode&&Number(req.headers['content-length'])>maxBody){res.writeHead(413).end();req.resume();return;}
+   let text='',received=0;
+   for await(const part of req.iterator({destroyOnReturn:false})){
+     received+=Buffer.byteLength(part);
+     if(reviewMode&&received>maxBody){res.writeHead(413).end();req.resume();return;}
+     text+=part;
+   }
    let body;
    try{body=JSON.parse(text);}catch{res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'Invalid JSON query.'}));return;}
    if(!body||typeof body!=='object'||Array.isArray(body)||(reviewMode&&(('query' in body)===('filters' in body)))){
      res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({error:'Use exactly one query or structured scope.'}));return;
    }
    requests.push(body);
+   if(reviewMode&&requests.length>256)requests=requests.slice(-256);
    const exactDemoScope = (scope) => body.filters && Object.entries(scope).every(([key, value]) => body.filters[key] === value)
      && Object.entries(body.filters).every(([key, value]) => key in scope || value == null || (Array.isArray(value) && !value.length));
    const demoCurrent = body.query === comparisonQuery || exactDemoScope(comparisonFixture.filters);
@@ -215,7 +238,12 @@ return http.createServer(async(req,res)=>{
  if(data!==undefined){res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data));return;}
  const filename=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
  if(!filename.startsWith(root+path.sep)){res.writeHead(403).end();return;}
- try{let content=await fs.readFile(filename);
+ try{
+ if(reviewMode){
+   const canonicalRoot=await fs.realpath(root);
+   if((await fs.realpath(filename))!==path.join(canonicalRoot,path.relative(root,filename))){res.writeHead(403).end();return;}
+ }
+ let content=await fs.readFile(filename);
  if(reviewMode && filename.endsWith('.html')){
    const banner='<div role="region" aria-label="Private preview status" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access · <a href="/__review-guide" style="color:#332b70;text-decoration:underline;font-weight:700">Review guide →</a></div>';
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
@@ -230,6 +258,6 @@ return http.createServer(async(req,res)=>{
    }
 
  }
- res.writeHead(200,{...(reviewMode?{'content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"}:{}),'content-type':({'.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.webp':'image/webp','.png':'image/png','.ico':'image/x-icon','.json':'application/json','.svg':'image/svg+xml','.html':'text/html'})[path.extname(filename)]||'application/octet-stream','cache-control':'no-store'});res.end(content);}catch{res.writeHead(404).end();}
+ res.writeHead(200,{...(reviewMode?{'content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"}:{}),'content-type':({'.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.webp':'image/webp','.png':'image/png','.ico':'image/x-icon','.json':'application/json','.svg':'image/svg+xml','.html':'text/html'})[path.extname(filename)]||'application/octet-stream','cache-control':'no-store'});res.end(content);}catch{res.writeHead(404).end();}
 });
 }
