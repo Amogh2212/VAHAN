@@ -10,7 +10,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { auditMapStateEvidence, auditMapRegistrationPeriod, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
+import { auditMapStateEvidence, auditMapRegistrationPeriod, requestedMapMonths, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { canonicalAggregateState, matchesRegistrationState, reconcileAggregateStateAliases } from "./lib/state-aggregate-aliases.mjs";
 import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
 import { activeRefreshJob, reserveRefreshSlot, estimateRefreshWork } from "./lib/refresh-admission.mjs";
@@ -6959,26 +6959,72 @@ function describeFilters(filters = {}) {
   ].filter(Boolean).join(", ") || "All saved data";
 }
 
-function formatDashboardTelegramResult(data, query) {
-  const total = data.summary?.total ?? 0;
-  const evTotal = data.rows?.reduce((sum, row) => sum + (row.fuel_segment === "EV" ? row.vehicle_count : 0), 0) ?? 0;
-  const share = evShare(evTotal, total);
-  const topFuels = (data.fuelBreakdown ?? [])
-    .slice(0, 4)
-    .map((fuel) => `${fuel.fuelType}: ${telegramNumber(fuel.count)}`)
-    .join("\n");
-  const warnings = (data.warnings ?? []).slice(0, 3).map((warning) => `- ${warning}`).join("\n");
+function manualDescribeFilters(filters = {}) {
+  const labels = (value) => Array.isArray(value) ? value.join(", ") : value;
+  const fuels = filters.selectedFuelTypes?.length ? filters.selectedFuelTypes
+    : filters.fuelFilters?.length ? filters.fuelFilters : [filters.fuelType || filters.fuelSegment].filter(Boolean);
+  return [
+    filters.state || "India",
+    filters.rto && filters.rto !== ALL_RTO ? filters.rto : null,
+    filters.from && filters.to ? `${filters.from} to ${filters.to}` : filters.from ?? filters.to,
+    labels(fuels) && `Fuel: ${labels(fuels)}`,
+    labels(filters.vehicleCategories) && `Category: ${labels(filters.vehicleCategories)}`,
+    labels(filters.vehicleClasses) && `Class: ${labels(filters.vehicleClasses)}`,
+    labels(filters.norms) && `Norm: ${labels(filters.norms)}`,
+    ...["excludedFuelTypes", "excludedVehicleGroups", "excludedVehicleClasses", "excludedVehicleCategories", "excludedNorms"]
+      .map(key => labels(filters[key]) && `Excluding: ${labels(filters[key])}`),
+  ].filter(Boolean).join(", ");
+}
+
+function manualValidCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+export function formatDashboardTelegramResult(data, query) {
+  const filters = data.filters ?? {};
+  const total = data.summary?.total;
+  const trend = Array.isArray(data.trend) ? data.trend : [];
+  const validTrend = trend.length > 0 && trend.every(item => /^20\d{2}-(?:0[1-9]|1[0-2])$/.test(item.month) && manualValidCount(item.count))
+    && new Set(trend.map(item => item.month)).size === trend.length
+    && trend.reduce((sum,item)=>sum+item.count,0) === total;
+  const available = ["complete","live","partial","stale","refreshing"].includes(data.dataStatus)
+    && manualValidCount(total) && validTrend && !filters.unresolvedLocation && !(Array.isArray(filters.ambiguousRtos) ? filters.ambiguousRtos.length : filters.ambiguousRtos) && !filters.selectedVehicleGroups?.length;
+  const expected = requestedMapMonths(filters.from, filters.to);
+  const complete = available && ["complete","live"].includes(data.dataStatus)
+    && expected.length > 0 && expected.length === trend.length
+    && expected.every(month=>trend.some(item=>item.month===month))
+    && !filters.selectedVehicleGroups?.length;
+  const closed = complete && filters.to < currentMonthKey();
+  const exactFuels = [...new Set(filters.selectedFuelTypes?.length ? filters.selectedFuelTypes : filters.fuelFilters ?? [])];
+  const hasFuelScope = exactFuels.length || filters.fuelType || filters.fuelSegment || filters.excludedFuelTypes?.length;
+  const selectedBattery = exactFuels.length > 0 && exactFuels.every(label=>MAP_EV_FUELS.includes(label));
+  const fuelBreakdown = Array.isArray(data.fuelBreakdown) ? data.fuelBreakdown : [];
+  const fuelLabels = fuelBreakdown.map(item=>String(item.fuelType??"").trim().toUpperCase());
+  const validBreakdown = closed && fuelBreakdown.length > 0
+    && fuelLabels.every(label=>label && label!=="ALL") && new Set(fuelLabels).size===fuelLabels.length
+    && fuelBreakdown.every(item=>manualValidCount(item.count))
+    && fuelBreakdown.reduce((sum,item)=>sum+item.count,0)===total;
+  const fullBatteryEvidence = validBreakdown && !hasFuelScope &&
+    MAP_EV_FUELS.every(label=>fuelLabels.includes(label));
+  const evTotal = fullBatteryEvidence ? fuelBreakdown.reduce((sum,item,index)=>sum+(MAP_EV_FUELS.includes(fuelLabels[index])?item.count:0),0) : null;
+  const peak = closed ? [...trend].sort((a,b)=>b.count-a.count || a.month.localeCompare(b.month))[0] : null;
+  const capture = Date.parse(data.freshness?.lastFetchedAt);
+  const warnings = (Array.isArray(data.warnings) ? data.warnings : []).slice(0,3).map(warning=>`- ${warning}`).join("\n");
   return [
     "Query Result",
     query ? `Query: ${query}` : null,
-    `Scope: ${describeFilters(data.filters)}`,
-    `Total registrations: ${telegramNumber(total)}`,
-    `EV registrations: ${telegramNumber(evTotal)}`,
-    `EV share: ${telegramPercent(share)}`,
-    data.summary?.peakMonth ? `Peak month: ${data.summary.peakMonth} (${telegramNumber(data.summary.peakMonthCount)})` : null,
-    topFuels ? `Top fuels:\n${topFuels}` : null,
+    `Scope: ${manualDescribeFilters(filters)}`,
+    available ? `${complete ? "Total registrations" : "Reported matching registrations (not a verified full-period total)"}: ${telegramNumber(total)}` : "Registration count unavailable; missing evidence is not zero.",
+    complete && !closed ? "Current calendar month is provisional." : null,
+    available && Number.isFinite(capture) ? `Oldest saved observation: ${new Date(capture).toISOString()}` : null,
+    closed && selectedBattery ? `Matching battery-EV registrations: ${telegramNumber(total)} (restricted fuel scope; adoption share unavailable)`
+      : fullBatteryEvidence ? `Battery-EV registrations: ${telegramNumber(evTotal)}` : null,
+    fullBatteryEvidence ? `EV share: ${total>0 ? telegramPercent(evTotal/total) : "Not defined (zero total registrations)"}`
+      : !hasFuelScope ? "EV share unavailable: matching all-fuel and battery-EV evidence is required." : null,
+    peak ? `Peak reported month: ${peak.month} (${telegramNumber(peak.count)})` : null,
+    validBreakdown ? `Top fuels:\n${[...fuelBreakdown].sort((a,b)=>b.count-a.count).slice(0,4).map(item=>`${item.fuelType}: ${telegramNumber(item.count)}`).join("\n")}` : null,
     warnings ? `Warnings:\n${warnings}` : null,
-    data.liveRefresh?.status === "pending" ? `Refresh job running: ${data.liveRefresh.jobId}` : null,
+    data.liveRefresh?.status === "pending" ? "Refresh is running; this message shows saved evidence only." : null,
   ].filter(Boolean).join("\n");
 }
 
@@ -6988,58 +7034,100 @@ function sortStatesByEvShare(states) {
     .sort((a, b) => b.evShare - a.evShare || b.evTotal - a.evTotal || a.state.localeCompare(b.state));
 }
 
-function formatMapTopStates(data, limit = 5) {
-  const top = sortStatesByEvShare(data.states).slice(0, limit);
-  const rows = top.map((item, index) =>
-    `${index + 1}. ${item.state}: ${telegramPercent(item.evShare)} (${telegramNumber(item.evTotal)} EV / ${telegramNumber(item.total)})`,
-  );
+// These are manual bot replies only. Scheduled summary/alert behavior is unchanged.
+function manualMapRows(data) {
+  const registration = data.filters?.metric === "registrations";
+  const target = data.filters?.state ? normalizeMapStateName(data.filters.state) : null;
+  const rows = Array.isArray(data.states) ? data.states : [];
+  const identities = new Map();
+  for (const row of rows) identities.set(normalizeMapStateName(row.state),(identities.get(normalizeMapStateName(row.state))??0)+1);
+  return rows.filter(item=>item.status==="complete" && identities.get(normalizeMapStateName(item.state))===1
+    && VAHAN_FETCH_STATES.includes(normalizeMapStateName(item.state)) && (!target || normalizeMapStateName(item.state)===target)
+    && manualValidCount(item.total)
+    && (registration ? item.registrationEvidence===true : manualValidCount(item.evTotal) && item.evTotal<=item.total))
+    .map(item=>({...item,verifiedValue:registration?item.total:item.total>0?item.evTotal/item.total:null}));
+}
+function manualMapValue(item, registration) {
+  return registration ? `${telegramNumber(item.total)} matching registrations`
+    : item.verifiedValue===null ? "EV share undefined (zero registrations)"
+    : `${telegramPercent(item.verifiedValue)} (${telegramNumber(item.evTotal)} battery EV / ${telegramNumber(item.total)} total)`;
+}
+export function formatMapTopStates(data, limit = 5) {
+  const registration = data.filters?.metric==="registrations";
+  const verified = manualMapRows(data);
+  const ranked = verified.filter(item=>item.verifiedValue!==null)
+    .sort((a,b)=>b.verifiedValue-a.verifiedValue || a.state.localeCompare(b.state)).slice(0,limit);
   return [
-    "Top EV States",
-    `Scope: ${describeFilters(data.filters)}`,
-    data.coverage ? `Coverage: ${data.coverage.availableStates}/${data.coverage.totalStates} states, ${telegramNumber(data.coverage.rowCount)} rows` : null,
-    rows.join("\n") || "No saved state data found for this request.",
+    registration ? "Top states by matching registrations" : "Top states by EV share",
+    `Scope: ${manualDescribeFilters(data.filters)}`,
+    `Verified saved coverage: ${verified.length}/${data.filters?.state?1:VAHAN_FETCH_STATES.length} states. Missing evidence is excluded.`,
+    data.filters?.to===currentMonthKey() ? "Current calendar month is provisional." : null,
+    data.coverage?.observationWindow?.from && data.coverage?.observationWindow?.to ? `Saved observation window: ${data.coverage.observationWindow.from} to ${data.coverage.observationWindow.to}` : "Saved observations can have different collection times.",
+    ranked.map((item,index)=>`${index+1}. ${item.state}: ${manualMapValue(item,registration)}`).join("\n")
+      || "No rankable verified saved state data found for this request.",
   ].filter(Boolean).join("\n");
 }
 
-function formatMapStateDetail(data, state) {
-  const item = data.states.find((entry) => entry.state === state) ??
-    data.states.find((entry) => normalizeLookup(entry.state) === normalizeLookup(state));
-  if (!item || item.rowCount === 0) return `No saved map data found for ${state}.`;
+export function formatMapStateDetail(data, state) {
+  const item=manualMapRows(data).find(row=>normalizeMapStateName(row.state)===normalizeMapStateName(state));
+  if(!item)return `Verified saved map data unavailable for ${state}; missing evidence is not zero.`;
   return [
     "State Map Result",
-    `${item.state}: ${telegramPercent(item.evShare)} EV share`,
-    `EV registrations: ${telegramNumber(item.evTotal)}`,
-    `Total registrations: ${telegramNumber(item.total)}`,
-    `Saved RTOs: ${telegramNumber(item.rtoCount)}`,
-    `Scope: ${describeFilters(data.filters)}`,
-  ].join("\n");
+    `${item.state}: ${manualMapValue(item,data.filters?.metric==="registrations")}`,
+    `Scope: ${manualDescribeFilters(data.filters)}`,
+    data.filters?.to===currentMonthKey() ? "Current calendar month is provisional." : null,
+    item.evidenceFrom && item.evidenceThrough ? `Observation window: ${item.evidenceFrom} to ${item.evidenceThrough}` : null,
+  ].filter(Boolean).join("\n");
 }
 
-function findStatesInText(text) {
-  const normalized = normalizeLookup(text);
-  return INDIA_STATES.filter((state) => normalized.includes(normalizeLookup(state)));
-}
-
-function formatMapComparison(data, states) {
-  const [leftState, rightState] = states;
-  const left = data.states.find((item) => item.state === leftState);
-  const right = data.states.find((item) => item.state === rightState);
-  if (!left?.rowCount || !right?.rowCount) return `Could not compare ${leftState} and ${rightState}; one side has no saved data.`;
-  const delta = left.evShare - right.evShare;
+export function formatMapComparison(data, states) {
+  const registration = data.filters?.metric==="registrations";
+  const rows=manualMapRows(data);
+  const [leftState,rightState]=states;
+  const [left,right]=states.map(state=>rows.find(item=>normalizeMapStateName(item.state)===normalizeMapStateName(state)));
+  if(!left || !right || left.verifiedValue===null || right.verifiedValue===null || left.state===right.state)
+    return `Could not compare ${leftState} and ${rightState}; both need verified matching evidence${registration?"":" and nonzero denominators"}.`;
+  const delta=left.verifiedValue-right.verifiedValue;
   return [
-    "Map Comparison",
-    `Scope: ${describeFilters(data.filters)}`,
-    `${left.state}: ${telegramPercent(left.evShare)}`,
-    `${right.state}: ${telegramPercent(right.evShare)}`,
-    `Difference: ${telegramPoints(delta)}`,
-    `Higher EV share: ${delta >= 0 ? left.state : right.state}`,
-  ].join("\n");
+    "Map Comparison (saved evidence)",
+    `Scope: ${manualDescribeFilters(data.filters)}`,
+    `${left.state}: ${manualMapValue(left,registration)}`,
+    `${right.state}: ${manualMapValue(right,registration)}`,
+    `Difference: ${registration?`${delta>0?"+":""}${telegramNumber(delta)} registrations`:telegramPoints(delta)}`,
+    delta===0 ? "Tie" : `Higher ${registration?"registration count":"EV share"}: ${delta>0?left.state:right.state}`,
+    left.evidenceFrom && left.evidenceThrough && right.evidenceFrom && right.evidenceThrough
+      ? `Saved observations: ${left.state} ${left.evidenceFrom} to ${left.evidenceThrough}; ${right.state} ${right.evidenceFrom} to ${right.evidenceThrough}`
+      : "Saved observations can have different collection times.",
+    data.filters?.to===currentMonthKey() ? "Current calendar month is provisional." : null,
+  ].filter(Boolean).join("\n");
+}
+
+// Only remove a recognized, explicitly adjacent pair of official state names.
+// Preserve every vehicle/fuel/date qualifier for the strict Map parser.
+export function telegramMapRequest(text) {
+  const source=String(text??"");
+  const names=VAHAN_FETCH_STATES.slice().sort((a,b)=>b.length-a.length).map(state=>state.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
+  const pair=new RegExp(`\\b(${names.join("|")})\\s+(?:vs\\.?|versus|and)\\s+(${names.join("|")})\\b`,"i");
+  const wantsCompare=/\bcompare\b|\bvs\b|\bversus\b/i.test(source);
+  let states=[];
+  let cleaned=source;
+  if(wantsCompare){
+    const match=source.match(pair);
+    if(!match || match[1].toLowerCase()===match[2].toLowerCase())
+      throw Object.assign(new Error("Use two distinct full state names, for example: Delhi vs Maharashtra EV share in November 2026."),{statusCode:422});
+    states=match.slice(1,3).map(name=>VAHAN_FETCH_STATES.find(state=>state.toLowerCase()===name.toLowerCase()));
+    cleaned=source.replace(pair,"India").replace(/\bcompare\s+(?:between\s+)?/i,"");
+  }
+  const filters=mapFiltersFromQuery(cleaned,{metric:"ev_share"});
+  if(!filters.from || !filters.to || (states.length && filters.state))
+    throw Object.assign(new Error("Choose explicit calendar months and a valid state comparison."),{statusCode:422});
+  return {filters,states};
 }
 
 async function telegramMapDataForText(text) {
-  const filters = mapFiltersFromQuery(text, { metric: "ev_share" });
+  const {filters,states} = telegramMapRequest(text);
   const rows = await loadMapRows(filters);
-  return mapSummaryPayload(rows, filters);
+  return {data:mapSummaryPayload(rows, filters),states};
 }
 
 async function handleTelegramQuery(text) {
@@ -7048,14 +7136,9 @@ async function handleTelegramQuery(text) {
 }
 
 async function handleTelegramMap(text) {
-  const data = await telegramMapDataForText(text);
-  const states = findStatesInText(text);
-  if (/\bcompare\b|\bvs\b|\bversus\b/i.test(text) && states.length >= 2) {
-    return formatMapComparison(data, states.slice(0, 2));
-  }
-  if (states.length === 1 && !/\btop\b|\bbest\b|\brank/i.test(text)) {
-    return formatMapStateDetail(data, states[0]);
-  }
+  const {data,states}=await telegramMapDataForText(text);
+  if (states.length===2) return formatMapComparison(data, states);
+  if (data.filters.state && !/\btop\b|\bbest\b|\brank/i.test(text)) return formatMapStateDetail(data, data.filters.state);
   return formatMapTopStates(data);
 }
 
