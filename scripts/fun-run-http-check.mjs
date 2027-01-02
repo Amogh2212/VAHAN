@@ -2,6 +2,7 @@
 // Neon, live VAHAN refresh, Groq, Telegram, or background agent credentials.
 import assert from 'node:assert/strict';
 import net from 'node:net';
+import {normalStateScope,buildStateAuditPaths} from '../public/state-consistency-evidence.js';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 const reserve=net.createServer();
@@ -70,6 +71,15 @@ try{
  assert.deepEqual(exact.data.filters.fuelFilters,['DIESEL','PETROL']);
  assert.equal(exact.data.coverage.totalStates,1);
  assert.ok(exact.data.states.filter(s=>s.state!=='Delhi').every(s=>s.total===null&&s.status==='incomplete'));
+ const auditSelection=normalStateScope({state:'Delhi',month:'2026-11',group:'2w',fuel:'battery'});
+ const auditPaths=buildStateAuditPaths(auditSelection);
+ for(const [view,path] of Object.entries(auditPaths)){
+   const result=await json(path);assert.equal(result.response.status,200,result.data.error);
+   const f=result.data.filters;assert.equal(f.state,'Delhi');assert.equal(f.from,'2026-11');assert.equal(f.to,'2026-11');
+   assert.deepEqual([...f.fuelFilters].sort(),[...auditSelection.fuelLabels].sort());
+   assert.deepEqual([...f.vehicleCategories].sort(),[...auditSelection.categories].sort());
+   if(view==='map')assert.equal(result.data.coverage.totalStates,1);
+ }
  const savedFuel=await json('/api/map/query',{query:fuels});
  assert.equal(savedFuel.response.status,200,savedFuel.data.error);assert.equal(savedFuel.data.liveRefresh.source,'saved');
  assert.equal(savedFuel.data.liveRefresh.progress.totalStates,1);assert.equal(savedFuel.data.liveRefresh.savedStateCount,savedFuel.data.coverage.availableStates);

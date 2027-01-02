@@ -1,5 +1,6 @@
 import {checkNationalConsistency,publishedEditions,insightEvidence,validEvidenceRecord} from './consistency-evidence.js';
 import {buildConsistencyCsv,sourceLinks} from './consistency-report.js';
+import {states as auditStates,groups as auditGroups,fuels as auditFuels,lastClosedIndiaMonth,normalStateScope,buildScopeDraft,checkStateScope,buildStateAuditCsv} from './state-consistency-evidence.js';
 
 const run=document.querySelector('#healthRun'),status=document.querySelector('#healthStatus'),results=document.querySelector('#healthResults');
 const captured=document.body.dataset.healthMode==='captured';
@@ -103,3 +104,64 @@ exportButton.addEventListener('click',()=>{
 
 // Enable only after the handler is attached, so an early click cannot be lost.
 run.disabled=false;
+
+// Exact state/category/fuel audit: the national edition check remains independent.
+const scopeForm=document.querySelector("#scopeAuditForm"),scopeState=document.querySelector("#scopeAuditState"),
+ scopeMonth=document.querySelector("#scopeAuditMonth"),scopeGroup=document.querySelector("#scopeAuditGroup"),
+ scopeFuel=document.querySelector("#scopeAuditFuel"),scopeButton=document.querySelector("#scopeAuditRun"),
+ scopeExport=document.querySelector("#scopeAuditExport"),scopeStatus=document.querySelector("#scopeAuditStatus"),scopeResults=document.querySelector("#scopeAuditResults");
+let scopeCsv=null;
+const scopeLabels={
+ match:["Matched saved counts","match","Both saved views agree for this exact selection. This is not an independent check against today's VAHAN source."],
+ mismatch_overlapping_windows:["Mismatch in overlapping windows","error","The saved counts differ for the exact same filters with overlapping observation windows. Review the evidence before relying on either figure."],
+ mismatch_different_windows:["Different observation windows","difference","Matching filters have different saved counts from different observation windows. No cause is inferred."],
+ not_comparable:["Not comparable","error","At least one view does not have complete matching saved evidence. Missing counts are not zero."],
+ captured_only:["Captured Map only","difference","This private review reproduces the recorded state snapshot. There is no independent captured Dashboard/Compare observation for this scope."]
+};
+function addOption(field,value,label){const option=el("option",label);option.value=value;field.append(option);}
+for(const state of auditStates)addOption(scopeState,state,state);
+for(const [key,value] of Object.entries(auditGroups))addOption(scopeGroup,key,value.label);
+for(const [key,value] of Object.entries(auditFuels))addOption(scopeFuel,key,value.label);
+scopeState.value="Delhi";scopeMonth.max=lastClosedIndiaMonth();scopeMonth.value=captured?"2026-11":scopeMonth.max;
+scopeStatus.textContent=captured?"Private capture: all-vehicle state totals and combined battery-EV registrations only. Individual fuels and vehicle categories are not bundled.":scopeStatus.textContent;
+scopeButton.disabled=false;
+function scopeResultCard(result){
+ const card=el("article",undefined,"health-scope-card"),header=el("header",undefined,"health-card-head");
+ const [badge,style,explanation]=scopeLabels[result.status]??scopeLabels.not_comparable;
+ const selection=result.scope;
+ header.append(el("h3",selection.state+" · "+monthFmt.format(new Date(selection.month+"-01T00:00:00Z"))),el("span",badge,"health-badge "+style));
+ card.append(header,el("p",auditGroups[selection.group].label+" · "+auditFuels[selection.fuel].label,"health-scope-label"),el("p",explanation));
+ const wrap=el("div",undefined,"health-scope-table");
+ const table=el("table"),head=el("thead"),labels=el("tr");
+ for(const heading of ["Saved view","Matching registrations","Observed in India time"]){const th=el("th",heading);th.scope="col";labels.append(th);}
+ head.append(labels);table.append(head);const body=el("tbody");
+ for(const [key,label] of [["dashboard","Dashboard / Compare"],["map","Map"]]){
+   const value=result.sources[key],row=el("tr"),name=el("th",label);name.scope="row";row.append(name,el("td",value?fmt.format(value.total):"—"),
+    el("td",value?sourceWindow(value):result.captured&&key==="dashboard"?"No independent capture":"Not verified"));body.append(row);
+ }
+ table.append(body);wrap.append(table);card.append(wrap);
+ if(result.difference!==null)card.append(el("p","Map minus Dashboard / Compare: "+signed(result.difference)+" registrations.","health-scope-difference"));
+ if(result.issues.length){const list=el("ul");for(const issue of result.issues)list.append(el("li",issue));card.append(list);}
+ const link=window.VahanCompareShare?.buildDashboard(buildScopeDraft(selection));
+ if(link){const a=el("a","Stage these exact Dashboard filters →","health-source-link");a.href=link;card.append(a,el("p","The stage link does not submit a query. A new search may read a later observation.","health-link-note"));}
+ return card;
+}
+scopeForm.addEventListener("change",()=>{scopeCsv=null;scopeExport.disabled=true;scopeResults.replaceChildren();scopeStatus.textContent="Selection changed. Select Check to read the exact saved scope.";});
+scopeForm.addEventListener("submit",async event=>{
+ event.preventDefault();const input={state:scopeState.value,month:scopeMonth.value,group:scopeGroup.value,fuel:scopeFuel.value},now=new Date();
+ if(!normalStateScope(input,now)){scopeStatus.textContent="Choose a valid state and a closed calendar month.";return;}
+ scopeCsv=null;scopeExport.disabled=true;scopeResults.replaceChildren();scopeStatus.textContent="Reading selected saved evidence…";
+ for(const control of [scopeState,scopeMonth,scopeGroup,scopeFuel,scopeButton])control.disabled=true;
+ try{
+  const result=await checkStateScope(input,read,{captured,now});
+  scopeResults.append(scopeResultCard(result));
+  scopeCsv=buildStateAuditCsv(result);scopeExport.disabled=!scopeCsv;
+  scopeStatus.textContent=captured?"Captured selection displayed. No independent live check or collection.":"Saved selection checked. No new VAHAN fetch or database write.";
+ }catch{scopeStatus.textContent="The selected evidence check could not finish. No agreement is claimed.";}
+ finally{for(const control of [scopeState,scopeMonth,scopeGroup,scopeFuel,scopeButton])control.disabled=false;}
+});
+scopeExport.addEventListener("click",()=>{
+ if(!scopeCsv)return;
+ const url=URL.createObjectURL(new Blob([scopeCsv],{type:"text/csv;charset=utf-8"})),link=el("a");
+ link.href=url;link.download="vahan-state-evidence-"+scopeMonth.value+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});

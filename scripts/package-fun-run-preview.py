@@ -44,7 +44,7 @@ Try:
 - Overview → Build a question, choose a place/date/fuel, then Use question. To try an exact office, select Uttar Pradesh, Choose RTO and Noida; the 2024 example uses labelled fixture counts.
 - Overview → Latest India displays the published national story without a registration request; How the data works explains evidence and limitations.
 - Overview → Saved questions: explicitly save and reuse editable drafts, kept only on this browser.
-- Insights → Sources & methodology → Check consistency across saved views. Compare captured Map and report observation windows (not a live check).
+- Insights → Sources & methodology → Check consistency across saved views. Compare captured Map and report observation windows (not a live check). The state-scope audit displays captured all-vehicle or combined battery EV counts without implying independent saved evidence.
 - Insights → State performance → select a state name, then stage a question or (in Biggest Movers) a comparison. Captured state examples work after explicit Search/Compare; other months are held.
 - Insights → Explore this month → All registrations or Electric registrations.
   Search returns the December 29 published aggregate for the exact October or November edition.

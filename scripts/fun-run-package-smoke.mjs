@@ -46,6 +46,8 @@ try{
  const evidenceText=await fs.readFile(await evidenceCsv.path(),'utf8');
  assert.match(evidenceText,/Captured offline comparison only/);
  assert.match(evidenceText,/1444,209/);assert.match(evidenceText,/no independent Dashboard\/Compare observation/);
+ await page.locator('#scopeAuditFuel').selectOption('battery');await page.locator('#scopeAuditRun').click();await page.getByText('Captured Map only',{exact:true}).waitFor();
+ assert.match(await page.locator('#scopeAuditResults').textContent(),/11,379/);assert.match(await page.locator('#scopeAuditResults').textContent(),/No independent capture/);
  await page.getByRole('link',{name:'Open Map month'}).last().click();
  await page.locator('.map-rankings button').first().waitFor();
  assert.equal(await page.locator('#mapFrom').inputValue(),'2026-11');
