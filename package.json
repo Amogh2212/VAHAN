@@ -163,7 +163,8 @@
     "check:insights-monthly-runner": "node scripts/insights-monthly-runner-check.mjs",
     "check:insights-archive-browser": "node scripts/insights-archive-browser-check.mjs",
     "check:insights-blog-writer": "node scripts/insights-blog-writer-check.mjs",
-    "check:insights-private-delivery": "node scripts/insights-private-delivery-check.mjs"
+    "check:insights-private-delivery": "node scripts/insights-private-delivery-check.mjs",
+    "check:state-consistency:db": "node scripts/state-consistency-local-db-check.mjs"
   },
   "dependencies": {
     "embedded-postgres": "17.10.0-beta.17",
