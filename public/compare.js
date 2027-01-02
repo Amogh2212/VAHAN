@@ -26,6 +26,7 @@ const locationModeBtn = document.querySelector("#locationMode");
 const deltaSummary = document.querySelector("#deltaSummary");
 const compareInsight = document.querySelector("#compareInsight");
 const downloadCompareCsv = document.querySelector("#downloadCompareCsv");
+const printCompare = document.querySelector("#printCompare");
 const copyCompareSetup = document.querySelector("#copyCompareSetup");
 const compareShareNote = document.querySelector("#compareShareNote");
 const compareShareDialog = document.querySelector("#compareShareDialog");
@@ -343,6 +344,7 @@ function resetSide(prefix, query, status = "Waiting") {
 
 function setDraftNote(message = "") {
   downloadCompareCsv.hidden = true;
+  if(printCompare)printCompare.hidden=true;
   copyCompareSetup.hidden = true;
   compareShareNote.hidden = true;
   compareShareNote.textContent = "";
@@ -652,6 +654,10 @@ function comparisonCsv() {
   return window.VahanCompareExport?.build(comparisonResults.left,comparisonResults.right,leftQuery.value.trim(),rightQuery.value.trim())??null;
 }
 
+printCompare?.addEventListener("click",()=>{
+  if(!draftNote.hidden||!comparisonCsv())return;
+  window.VahanComparePrint?.print(comparisonResults.left,comparisonResults.right,leftQuery.value.trim(),rightQuery.value.trim());
+});
 downloadCompareCsv.addEventListener("click",()=>{
   const csv=comparisonCsv();
   if(!csv)return;
@@ -690,6 +696,7 @@ document.querySelector("#closeCompareShare").addEventListener("click",()=>compar
 compareShareDialog.addEventListener("close",()=>copyCompareSetup.focus());
 function renderDelta(leftData, rightData) {
   downloadCompareCsv.hidden = !comparisonCsv();
+  if(printCompare)printCompare.hidden=downloadCompareCsv.hidden;
   copyCompareSetup.hidden = !shareSetupLink();
   const sides = [leftData, rightData];
   const unavailable = (data) => ["missing", "fetch_failed"].includes(data.dataStatus)
