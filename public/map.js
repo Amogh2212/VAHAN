@@ -97,6 +97,9 @@ let stateData = new Map();
 let selectedState = null;
 let activeMapJobId = null;
 let latestMapFilters = null;
+let latestMapStates = [];
+let latestMapRefreshStatus = null;
+let latestMapEvidenceSource = "Saved Map observation";
 let selectedLegendLevels = new Set();
 let currentLegendMetric = null;
 let currentLegendMode = null;
@@ -108,6 +111,8 @@ const mapTableTrigger = document.querySelector("#openMapStateTable");
 const mapTableSearch = document.querySelector("#mapStateTableSearch");
 const mapTableSort = document.querySelector("#mapStateTableSort");
 const mapTableRows = document.querySelector("#mapStateTableRows");
+const mapTableExport = document.querySelector("#mapTableExport");
+const mapTableExportNote = document.querySelector("#mapTableExportNote");
 let mapTableSelectedOnClose = false;
 
 function tableMetric(item) {
@@ -127,20 +132,37 @@ function tableMetricText(value) {
   if (mapColorMode === "compare") return formatComparisonDelta(value);
   return formatMapValue(value);
 }
+function stateEvidenceCsv() {
+  if (pendingMapSummary || !window.VahanMapStateTable || !window.VahanMapPeriod) return null;
+  return window.VahanMapStateTable.buildCsv(CLIENT_FETCH_STATES,latestMapStates,latestMapFilters,mapCoverage,{
+    currentMonth:window.VahanMapPeriod.currentIndiaMonth(),refreshStatus:latestMapRefreshStatus,source:latestMapEvidenceSource
+  });
+}
+mapTableExport?.addEventListener("click",()=>{
+  const csv=stateEvidenceCsv();
+  if(!csv)return;
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download=`vahan-map-evidence-${latestMapFilters.from}-${latestMapFilters.to}.csv`;
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
 function renderStateTable() {
   if (!mapTableDialog?.open || !window.VahanMapStateTable) return;
   const focused = document.activeElement?.dataset?.tableState;
-  const { rows, completeCount, totalCount, shownCount } = window.VahanMapStateTable.buildRows(
-    CLIENT_FETCH_STATES, [...stateData.values()], {
-      metricValue: tableMetric, selectedState, sort: mapTableSort.value, query: mapTableSearch.value
+  const { rows, completeCount, reportedCount, totalCount, shownCount } = window.VahanMapStateTable.buildRows(
+    CLIENT_FETCH_STATES, latestMapStates, {
+      metricValue: tableMetric, metricKind: mapMetric(), selectedState, sort: mapTableSort.value, query: mapTableSearch.value
     }
   );
   const dates = latestMapFilters?.from ? dateRange(latestMapFilters) : "No period loaded";
   const mode = mapColorMode === "change" && previousMap ? " · vs " + dateRange(previousMap.filters) : "";
   document.querySelector("#mapStateTablePeriod").textContent = dates + mode;
   document.querySelector("#mapStateTableMetric").textContent = tableMetricLabel();
-  document.querySelector("#mapStateTableCoverage").textContent =
-    `${fmt.format(completeCount)} of ${fmt.format(totalCount)} states have complete saved counts · ${fmt.format(shownCount)} shown`;
+  const canExport=Boolean(stateEvidenceCsv());
+  if(mapTableExport)mapTableExport.disabled=!canExport;
+  if(mapTableExportNote)mapTableExportNote.textContent=canExport?"CSV includes all 36 states for the current saved EV-share period, not the search or prior-year view.":"CSV requires exact all-state EV-share evidence with a valid observation window and no active refresh.";
+  document.querySelector("#mapStateTableCoverage").textContent = mapMetric()==="registrations"
+    ? `${fmt.format(reportedCount)} of ${fmt.format(totalCount)} states have reported counts · ${fmt.format(shownCount)} shown. Completeness and EV counts are not verified for this scope.`
+    : `${fmt.format(completeCount)} of ${fmt.format(totalCount)} states have complete saved counts · ${fmt.format(shownCount)} shown`;
   mapTableRows.innerHTML = rows.length ? rows.map(row => `<tr data-complete="${row.complete}" data-selected="${row.selected}">
     <th scope="row"><button type="button" data-table-state="${escapeHtml(row.state)}">${escapeHtml(row.state)}</button></th>
     <td>${escapeHtml(tableMetricText(row.metric))}</td>
@@ -883,6 +905,9 @@ function renderMapData(data) {
   hideTooltip();
   syncMapVehicles();
   latestMapFilters = data.filters ?? null;
+  latestMapStates = Array.isArray(data.states)?data.states:[];
+  latestMapRefreshStatus = data.liveRefresh?.status ?? null;
+  latestMapEvidenceSource = typeof data.freshness?.source==="string"?data.freshness.source:"Saved Map observation";
   mapCoverage = data.coverage;
   previousMap = data.prior ?? null;
   previousStates = new Map((previousMap?.states ?? []).map(item => [item.state, item]));

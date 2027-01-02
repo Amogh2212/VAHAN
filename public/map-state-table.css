@@ -34,3 +34,8 @@
   .map-table-scroll thead th:nth-child(2){white-space:normal;min-width:100px;max-width:125px}
   .map-table-scroll tbody th button{overflow-wrap:anywhere}
 }
+
+.map-table-export{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.map-table-export button{min-height:36px;font-size:12px;padding:6px 11px}
+.map-table-export small{flex:1;min-width:180px;font-size:12px;color:var(--text-secondary,#596277);line-height:1.4}
+@media(max-width:600px){.map-table-export{gap:5px}.map-table-export button{min-height:40px}.map-table-export small{flex-basis:100%;min-width:0}}

@@ -46,6 +46,7 @@ Try:
 - Insights → State performance → select a state name, then stage a question or (in Biggest Movers) a comparison. Captured state examples work after explicit Search/Compare; other months are held.
 - Insights → Explore this month → All registrations or Electric registrations.
   Search returns the December 29 published aggregate for the exact October or November edition.
+- Map → View all 36 states → Download current state CSV; observation times and missing values are retained.
 - Compare → exact offline examples: Vehicle registrations in Noida in 2024 and 2023. Switch the chart to Difference to see B minus A month by month.
 - Review Guide → Data confidence → Simulate busy source/delayed update/expired refresh/unavailable data. These intentionally invented Noida examples exercise real UI behavior, not real registrations. During a simulated delayed update, visit another page and return to Dashboard to see the same original job resume.
 - RTO Reports → latest January 1 source evidence (2/100); the complete Daily report is withheld.

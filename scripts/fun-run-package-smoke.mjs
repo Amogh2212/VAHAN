@@ -50,6 +50,10 @@ try{
  await page.locator('.map-rankings button').first().waitFor();
  assert.equal(await page.locator('#mapFrom').inputValue(),'2026-11');
  assert.match(await page.locator('#coverageText').textContent(),/36 \/ 36/);
+ await page.locator('#openMapStateTable').click();
+ const [mapCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#mapTableExport').click()]);
+ const mapCsvText=await fs.readFile(await mapCsv.path(),'utf8');assert.equal(mapCsvText.trim().split('\r\n').length,37);assert.match(mapCsvText,/per-state time unavailable/);
+ await page.keyboard.press('Escape');
 
  if(map.editions.some(e=>e.month==='2026-09')){
   await page.getByRole('link',{name:'Review guide →'}).click();
@@ -94,5 +98,5 @@ try{
  assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeRto+1);
  await page.goto(base+'/how-data-works.html');await page.getByRole('heading',{name:'From a question to a registration count.'}).waitFor();
  assert.deepEqual(errors,[]);
- console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison captured data health, exact Map link and signed chart.');
+ console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison, captured data health, state CSV, signed chart, guide and exact RTO builder.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}
