@@ -3,6 +3,30 @@
 (() => {
  const safeCount=n=>Number.isSafeInteger(n)&&n>=0;
  const validRow=item=>item?.status==='complete'&&Number.isSafeInteger(item.rowCount)&&item.rowCount>0&&safeCount(item.total)&&safeCount(item.evTotal)&&item.evTotal<=item.total&&(item.missingMonths==null||Array.isArray(item.missingMonths)&&!item.missingMonths.length);
+ // Map colour, rankings, detail and tooltip all use the same numeric proof.
+ // Retain the raw response separately for the strict CSV/duplicate check.
+ function normalizeRow(item,kind,{duplicate=false}={}){
+   if(!item||typeof item!=='object')return null;
+   const positiveRows=Number.isSafeInteger(item.rowCount)&&item.rowCount>0;
+   const registration=kind==='registrations';
+   const complete=registration
+     ? item.registrationEvidence===true&&item.status==='complete'&&positiveRows&&safeCount(item.total)&&Array.isArray(item.missingMonths)&&!item.missingMonths.length
+     : validRow(item);
+   const reported=registration&&item.registrationEvidence!==true&&item.status!=='incomplete'&&positiveRows&&safeCount(item.total);
+   if(duplicate||!complete&&!reported)return {...item,status:'incomplete',total:null,evTotal:null,evShare:null};
+   return {...item,status:complete?'complete':'reported',
+     evTotal:registration?(complete&&safeCount(item.evTotal)&&item.evTotal<=item.total?item.evTotal:null):item.evTotal,
+     evShare:registration?null:item.total>0?item.evTotal/item.total:null};
+ }
+ function normalizeRows(names,states,kind,target=null){
+   const rows=new Map(),duplicates=new Set();
+   for(const item of Array.isArray(states)?states:[]){
+     if(!item||!names.includes(item.state)||target&&item.state!==target)continue;
+     if(rows.has(item.state))duplicates.add(item.state);
+     rows.set(item.state,item);
+   }
+   return [...rows].map(([name,item])=>normalizeRow(item,kind,{duplicate:duplicates.has(name)}));
+ }
  function buildRows(names,states,{metricValue,selectedState,sort='metric',query='',metricKind='ev_share'}={}) {
   const byName=new Map();
   const duplicates=new Set();
@@ -106,5 +130,5 @@
    }
    return '\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
  }
- window.VahanMapStateTable=Object.freeze({buildRows,buildCsv});
+ window.VahanMapStateTable=Object.freeze({buildRows,buildCsv,normalizeRow,normalizeRows});
 })();

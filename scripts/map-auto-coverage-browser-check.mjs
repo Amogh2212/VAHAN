@@ -63,7 +63,7 @@ try {
         const complete = result => ({
           ...result,
           states: result.states.map(state => state.status === "complete" ? state : {
-            ...state, status: "complete", missingMonths: [], total: 100, evTotal: 10, evShare: .1,
+            ...state, status: "complete", missingMonths: [], rowCount: 3, total: 100, evTotal: 10, evShare: .1,
           }),
           coverage: { ...result.coverage, availableStates: result.coverage.totalStates },
         });

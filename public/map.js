@@ -149,7 +149,7 @@ function renderStateTable() {
   if (!mapTableDialog?.open || !window.VahanMapStateTable) return;
   const focused = document.activeElement?.dataset?.tableState;
   const { rows, completeCount, reportedCount, totalCount, shownCount } = window.VahanMapStateTable.buildRows(
-    CLIENT_FETCH_STATES, latestMapStates, {
+    CLIENT_FETCH_STATES, latestMapFilters?.state?latestMapStates.filter(row=>row?.state===latestMapFilters.state):latestMapStates, {
       metricValue: tableMetric, metricKind: mapMetric(), selectedState, sort: mapTableSort.value, query: mapTableSearch.value
     }
   );
@@ -253,7 +253,9 @@ function signedCount(value) {
 
 function mapValue(item, filters = latestMapFilters) {
   if (!item || item.status === "incomplete" || item.rowCount === 0) return null;
-  return mapMetric(filters) === "registrations" ? item.total : item.evShare;
+  const normalized=window.VahanMapStateTable.normalizeRow(item,mapMetric(filters));
+  if(!normalized||normalized.status==="incomplete")return null;
+  return mapMetric(filters) === "registrations" ? normalized.total : normalized.evShare;
 }
 
 function comparisonBaseline(filters = latestMapFilters) {
@@ -287,9 +289,11 @@ function formatComparisonDelta(delta, filters = latestMapFilters) {
 
 function mapChange(item) {
   const prior = previousStates.get(item?.state);
-  if (item?.status !== "complete" || prior?.status !== "complete" ||
-      ![item.evShare, prior.evShare, item.evTotal, prior.evTotal].every(Number.isFinite)) return null;
-  return { share: (item.evShare - prior.evShare) * 100, evs: item.evTotal - prior.evTotal, prior };
+  const current=window.VahanMapStateTable.normalizeRow(item,"ev_share");
+  const previous=window.VahanMapStateTable.normalizeRow(prior,"ev_share");
+  if (current?.status !== "complete" || previous?.status !== "complete" ||
+      ![current.evShare, previous.evShare, current.evTotal, previous.evTotal].every(Number.isFinite)) return null;
+  return { share: (current.evShare - previous.evShare) * 100, evs: current.evTotal - previous.evTotal, prior:previous };
 }
 
 function changeValue(value) {
@@ -531,7 +535,8 @@ function renderMapSkeleton() {
 }
 
 function applyMapData(states) {
-  stateData = new Map(states.map((item) => [item.state, item]));
+  const normalized=window.VahanMapStateTable.normalizeRows(CLIENT_FETCH_STATES,states,mapMetric(),latestMapFilters?.state);
+  stateData = new Map(normalized.map(item=>[item.state,item]));
   for (const group of mapSvg.querySelectorAll(".map-state-group")) {
     const item = stateData.get(group.dataset.state);
     const path = group.querySelector("path");
@@ -690,6 +695,7 @@ async function selectState(state) {
   }
   const request = ++stateSelectionRequest;
   selectedState = state;
+  latestStateDetailData = null;
   renderMapHandoff();
   renderTrendControl(state, request);
   hideTooltip();
@@ -714,8 +720,14 @@ async function selectState(state) {
 }
 
 function renderStateDetail(data) {
+  const item=window.VahanMapStateTable.normalizeRow(data.state,mapMetric(data.filters));
+  const sameFilters=latestMapFilters&&data.filters&&["from","to","metric"].every(key=>data.filters[key]===latestMapFilters[key])
+    && ["fuelFilters","selectedFuelTypes","vehicleCategories","vehicleClasses","norms"].every(key=>JSON.stringify([...(data.filters[key]??[])].sort())===JSON.stringify([...(latestMapFilters[key]??[])].sort()));
+  if(!item||item.state!==selectedState||!sameFilters){
+    stateSummary.textContent="Saved state detail does not match the selected state and filters.";
+    return;
+  }
   latestStateDetailData = data;
-  const item = data.state;
   selectedStateTitle.textContent = item.state;
   const dashboardDraft = dashboardHref(item.state);
   const primaryLabel = metricLabel(data.filters);
@@ -743,8 +755,8 @@ function renderStateDetail(data) {
     </div>
     ${dashboardDraft ? `<a class="secondary-action map-query-link" href="${escapeHtml(dashboardDraft)}">Open Dashboard filters</a><small class="map-rank-note">Explore the underlying registrations; review the filters before applying.</small>` : ""}
   `;
-  if (item.missingMonths?.length) {
-    const missing = item.missingMonths.map((entry) => `${entry.month}: ${entry.issues.map(mapIssueLabel).join(", ")}`).join("; ");
+  if (Array.isArray(item.missingMonths)&&item.missingMonths.length) {
+    const missing = item.missingMonths.map((entry) => `${entry.month}: ${(Array.isArray(entry.issues)?entry.issues:[]).map(mapIssueLabel).join(", ")}`).join("; ");
     stateSummary.insertAdjacentHTML("beforeend", `<p class="compare-empty">State figure unavailable. ${escapeHtml(missing)}. Refresh the missing months before comparing with VAHAN.</p>`);
   }
 
@@ -753,11 +765,13 @@ function renderStateDetail(data) {
     return;
   }
   if (mapMetric(data.filters) === "registrations") {
-    rtoList.innerHTML = data.rtos.length ? data.rtos.map(row => {
+    const rows=Array.isArray(data.rtos)?data.rtos.filter(row=>typeof row?.rto==="string"&&row.rto.trim()):[];
+    const names=new Map();for(const row of rows)names.set(row.rto,(names.get(row.rto)??0)+1);
+    rtoList.innerHTML = rows.length ? rows.map(row => {
       const link = dashboardHref(item.state, row.rto);
       return `<article class="rto-card">
         <strong>${escapeHtml(row.rto)}</strong>
-        <span>${row.total==null||row.status==="incomplete" ? "Unavailable · incomplete saved scope" : `${fmt.format(row.total)} matching registrations`}</span>
+        <span>${row.registrationEvidence!==true||row.status!=="complete"||!Number.isSafeInteger(row.total)||row.total<0||names.get(row.rto)!==1||row.missingMonths?.length ? "Unavailable · incomplete saved scope" : `${fmt.format(row.total)} matching registrations`}</span>
         ${link ? `<a class="secondary-action map-query-link" href="${escapeHtml(link)}">Open Dashboard filters</a>` : ""}
       </article>`;
     }).join("") : '<p class="map-rank-note">No saved RTO rows match these filters.</p>';
@@ -923,22 +937,29 @@ function renderMapData(data) {
   latestMapEvidenceSource = typeof data.freshness?.source==="string"?data.freshness.source:"Saved Map observation";
   mapCoverage = data.coverage;
   previousMap = data.prior ?? null;
-  previousStates = new Map((previousMap?.states ?? []).map(item => [item.state, item]));
+  previousStates = new Map(window.VahanMapStateTable.normalizeRows(CLIENT_FETCH_STATES,previousMap?.states,"ev_share",previousMap?.filters?.state).map(item=>[item.state,item]));
   changeStatus = data.changeStatus ?? "";
   renderMapHandoff();
-  window.VahanMapCoverage.render(data, previousMap, appliedMapParams?.toString() ?? "", repairMapCoverage);
-  const { availableStates, totalStates } = data.coverage;
+  const normalized=window.VahanMapStateTable.normalizeRows(CLIENT_FETCH_STATES,latestMapStates,mapMetric(),latestMapFilters?.state);
+  const verifiedCount=normalized.filter(row=>row.status==="complete").length;
+  const reportedCount=normalized.filter(row=>row.status==="reported").length;
+  const totalStates=latestMapFilters?.state?1:CLIENT_FETCH_STATES.length;
+  const availableStates=verifiedCount;
+  mapCoverage={...data.coverage,availableStates,totalStates};
+  window.VahanMapCoverage.render({...data,states:normalized,coverage:mapCoverage},previousMap?{...previousMap,states:[...previousStates.values()]}:null,appliedMapParams?.toString()??"",repairMapCoverage);
   const range = latestMapFilters?.from === latestMapFilters?.to
     ? latestMapFilters?.from : [latestMapFilters?.from, latestMapFilters?.to].filter(Boolean).join(" to ");
   coverageText.textContent = `${fmt.format(availableStates)} / ${fmt.format(totalStates)} states & UTs covered${range ? ` · ${range}` : ""}${latestMapFilters?.state?` · Scope: ${latestMapFilters.state}`:""}`;
+  if(reportedCount)coverageText.textContent += ` · ${reportedCount} reported-only counts`;
+  if(availableStates!==data.coverage.availableStates)coverageText.textContent += " · Source coverage could not be fully verified";
   const observed = data.coverage.observationWindow;
   if (observed) {
     const times=observed.completeStates>0?window.VahanUI?.formatObservationWindow(observed.from,observed.to):null;
     coverageText.textContent += ` · Saved observations: ${times??"unavailable"}`;
-    if (observed.completeStates < observed.totalStates) coverageText.textContent += " · Partial coverage, not a national total";
+    if (availableStates < totalStates) coverageText.textContent += " · Partial coverage, not a national total";
     else if(latestMapFilters?.state) coverageText.textContent += " · Not a national total";
   }
-  stateData = new Map(data.states.map((item) => [item.state, item]));
+  stateData=new Map(normalized.map(row=>[row.state,row]));
   renderMapHeading(data.filters);
   applyMapData(data.states);
   renderParsedFilters(data.filters);
@@ -951,17 +972,17 @@ function renderMapData(data) {
       : `Showing saved map while VAHAN fetches ${(data.liveRefresh.requiredMonths??[]).join(", ")} in the background.`, "pending");
   } else if (data.liveRefresh?.status === "complete") {
     const rows = data.liveRefresh.scraper?.runs?.reduce((sum, run) => sum + (run.rowsScraped ?? 0), 0) ?? 0;
-    const complete = data.coverage.availableStates === data.coverage.totalStates;
+    const complete = availableStates === totalStates && data.coverage.availableStates===availableStates;
     const evidenceLabel=mapMetric()==="registrations"?"registration evidence":"EV evidence";
     setMapStatus(complete
       ? (data.liveRefresh.source === "saved" ? "Saved data covers every requested state and month." : `Fetch complete. Received ${fmt.format(rows)} source rows for the map.`)
-      : `${data.liveRefresh.source==="saved"?"Saved coverage is incomplete":"Fetch finished"}, but only ${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} requested states have complete ${evidenceLabel}. Unavailable states need another source refresh.`,
+      : `${data.liveRefresh.source==="saved"?"Saved coverage is incomplete":"Fetch finished"}, but only ${fmt.format(availableStates)} of ${fmt.format(totalStates)} requested states have complete ${evidenceLabel}. Unavailable states need another source refresh.`,
     complete ? "success" : "warning");
   } else if (data.liveRefresh?.status === "failed") {
     setMapStatus(data.liveRefresh.error
       ? `Fetch failed: ${data.liveRefresh.error}`
       : "Fetch finished with errors. Saved rows are still shown.", "error");
-  } else if (data.coverage.availableStates === 0) {
+  } else if (availableStates === 0) {
     setMapStatus("No complete saved data matches. Check Source & coverage to refresh.", "warning");
   } else {
     setMapStatus("");
@@ -987,7 +1008,7 @@ function renderMapHeading(filters = {}) {
   const note = mapColorMode === "change" ? changeNote() : mapColorMode === "compare"
     ? `${benchmarkLabel()}: ${formatMapValue(baseline, filters)}`
     : nextMetric === "registrations"
-      ? "Color shows states with complete matching registration counts"
+      ? ([...stateData.values()].some(row=>row.status==="reported")?"Color shows matching counts; reported-only rows lack full proof":"Color shows states with complete matching registration counts")
       : "Color shows EV share bucket";
   mapLegend.innerHTML = `
     <div class="map-legend-head">
@@ -1204,9 +1225,9 @@ function showStartingProgress() {
 }
 
 function matchedMapStates(data) {
-  const prior = new Map((data.prior?.states ?? []).map(row => [row.state, row]));
-  const valid = row => row?.status === "complete" && Number.isFinite(row.evShare) && Number.isFinite(row.evTotal);
-  return data.states.filter(row => valid(row) && valid(prior.get(row.state))).length;
+  const prior=new Map(window.VahanMapStateTable.normalizeRows(CLIENT_FETCH_STATES,data.prior?.states,"ev_share").map(row=>[row.state,row]));
+  const valid=row=>row?.status==="complete"&&Number.isFinite(row.evShare);
+  return window.VahanMapStateTable.normalizeRows(CLIENT_FETCH_STATES,data.states,"ev_share").filter(row=>valid(row)&&valid(prior.get(row.state))).length;
 }
 
 // An opaque job can only update the exact map scope that started it.
