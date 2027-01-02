@@ -37,7 +37,7 @@ export function normalStateScope(input,now=new Date()){
   categories:[...groups[input.group].categories],fuelLabels:[...fuels[input.fuel].labels]};
 }
 export function buildStateAuditPaths(scope){
- const query=new URLSearchParams({state:scope.state,from:scope.month,to:scope.month});
+ const query=new URLSearchParams({state:scope.state,from:scope.month,to:scope.month,savedStorage:"postgres"});
  for(const value of scope.categories)query.append("vehicleCategories",value);
  for(const value of scope.fuelLabels)query.append("fuelFilters",value);
  const map=new URLSearchParams(query);
@@ -66,6 +66,7 @@ function assertFilters(f,scope,{map=false}={}){
 }
 const context=labels=>labels.length?[...labels].sort((a,b)=>a.localeCompare(b)).join("|"):"ALL";
 export function stateRegistrationEvidence(scope,p,now=new Date()){
+ require(p?.storage==="postgres","Authoritative PostgreSQL evidence is unavailable.");
  assertFilters(p?.filters,scope);
  const expected=scope.fuelLabels.length?scope.fuelLabels:["ALL"];
  const month=scope.month;
@@ -82,6 +83,7 @@ export function stateRegistrationEvidence(scope,p,now=new Date()){
  return {total,from,to};
 }
 export function stateMapEvidence(scope,p,now=new Date()){
+ require(p?.storage==="postgres","Authoritative PostgreSQL evidence is unavailable; cached fallback cannot pass the comparison.");
  assertFilters(p?.filters,scope,{map:true});
  const expected=scope.fuelLabels.length||1,c=p?.coverage,w=c?.observationWindow;
  require(Array.isArray(p.states)&&exactList(p.states.map(r=>r.state),states)&&
@@ -93,7 +95,7 @@ export function stateMapEvidence(scope,p,now=new Date()){
   (scope.fuel==="battery"?row.evTotal===row.total:row.evTotal==null)&&
   c?.availableStates===1&&c.totalStates===1&&c.latestMonth===scope.month&&c.rowCount===expected&&
   w?.completeStates===1&&w.totalStates===1&&w.from===row.evidenceFrom&&w.to===row.evidenceThrough&&
-  validWindow(scope.month,w.from,w.to,now),
+  validWindow(scope.month,w.from,w.to,now)&&Date.parse(w.to)-Date.parse(w.from)<=30*60000,
   "Map has no complete matching saved state evidence.");
  return {total:row.total,from:w.from,to:w.to};
 }

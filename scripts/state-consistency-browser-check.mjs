@@ -43,13 +43,13 @@ try{
   await button.click();await page.getByText('The selected evidence check could not finish.',{exact:false}).waitFor();assert.deepEqual(requests,[['GET','/health']]);
   const month='2026-11',time='2026-12-31T09:50:22.000Z',later='2026-12-31T10:00:00.000Z';
   const filters={state:'Delhi',rto:null,from:month,to:month,vehicleCategories:[],vehicleClasses:[],norms:[],fuelFilters:[]};
-  const raw={filters,rows:[{state:'Delhi',rto:'All Vahan4 Running Office',year:2026,month:11,fuel_type:'ALL',fuel_filter:'ALL',vehicle_category_filter:'ALL',vehicle_class_filter:'ALL',norms_filter:'ALL',vehicle_count:100,source_url:'https://example.invalid/fixture',scraped_at:time}],summary:{total:100},freshness:{latestMonth:month,lastFetchedAt:time}};
-  const map={filters:{...filters,metric:'registrations'},states:states.map(state=>({state,status:state==='Delhi'?'complete':'incomplete',total:state==='Delhi'?100:null,evTotal:null,evShare:null,registrationEvidence:state==='Delhi',rowCount:state==='Delhi'?1:0,missingMonths:[],evidenceFrom:state==='Delhi'?time:null,evidenceThrough:state==='Delhi'?time:null})),coverage:{availableStates:1,totalStates:1,rowCount:1,latestMonth:month,observationWindow:{completeStates:1,totalStates:1,from:time,to:time}}};
+  const raw={storage:"postgres",filters,rows:[{state:'Delhi',rto:'All Vahan4 Running Office',year:2026,month:11,fuel_type:'ALL',fuel_filter:'ALL',vehicle_category_filter:'ALL',vehicle_class_filter:'ALL',norms_filter:'ALL',vehicle_count:100,source_url:'https://example.invalid/fixture',scraped_at:time}],summary:{total:100},freshness:{latestMonth:month,lastFetchedAt:time}};
+  const map={storage:"postgres",filters:{...filters,metric:'registrations'},states:states.map(state=>({state,status:state==='Delhi'?'complete':'incomplete',total:state==='Delhi'?100:null,evTotal:null,evShare:null,registrationEvidence:state==='Delhi',rowCount:state==='Delhi'?1:0,missingMonths:[],evidenceFrom:state==='Delhi'?time:null,evidenceThrough:state==='Delhi'?time:null})),coverage:{availableStates:1,totalStates:1,rowCount:1,latestMonth:month,observationWindow:{completeStates:1,totalStates:1,from:time,to:time}}};
   let mode='match',reads=[],healthReads=0;
   await page.route(url=>url.origin===base&&['/health','/api/registrations','/api/map/summary'].includes(url.pathname),async route=>{
    const u=new URL(route.request().url());reads.push(u.pathname);assert.equal(route.request().method(),'GET');
    if(u.pathname==='/health')return route.fulfill({json:{status:'ok',storage:'postgres',database:{status:'ok'},buildCommit:mode==='race'?String(++healthReads):'test'}});
-   assert.equal(u.searchParams.get('state'),'Delhi');assert.equal(u.searchParams.get('from'),month);assert.equal(u.searchParams.get('to'),month);
+   assert.equal(u.searchParams.get('savedStorage'),'postgres');assert.equal(u.searchParams.get('state'),'Delhi');assert.equal(u.searchParams.get('from'),month);assert.equal(u.searchParams.get('to'),month);
    if(u.pathname==='/api/registrations')return route.fulfill({json:raw});
    assert.equal(u.searchParams.get('query'),'Matching registrations in Delhi');
    const p=structuredClone(map);const r=p.states.find(r=>r.state==='Delhi');

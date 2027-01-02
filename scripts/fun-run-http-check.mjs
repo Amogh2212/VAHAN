@@ -74,7 +74,9 @@ try{
  const auditSelection=normalStateScope({state:'Delhi',month:'2026-11',group:'2w',fuel:'battery'});
  const auditPaths=buildStateAuditPaths(auditSelection);
  for(const [view,path] of Object.entries(auditPaths)){
-   const result=await json(path);assert.equal(result.response.status,200,result.data.error);
+   const strict=await json(path);assert.equal(strict.response.status,503,"No PostgreSQL must not pass strict evidence");
+   const url=new URL(path,base);url.searchParams.delete("savedStorage");
+   const result=await json(url.pathname+url.search);assert.equal(result.response.status,200,result.data.error);
    const f=result.data.filters;assert.equal(f.state,'Delhi');assert.equal(f.from,'2026-11');assert.equal(f.to,'2026-11');
    assert.deepEqual([...f.fuelFilters].sort(),[...auditSelection.fuelLabels].sort());
    assert.deepEqual([...f.vehicleCategories].sort(),[...auditSelection.categories].sort());

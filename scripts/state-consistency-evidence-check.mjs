@@ -12,9 +12,9 @@ function fixture(s){
    fuel_type,fuel_filter:ctx(s.fuelLabels),vehicle_category_filter:ctx(s.categories),vehicle_class_filter:'ALL',norms_filter:'ALL',
    vehicle_count:i?9:0,source_url:'https://example.invalid/fixture',scraped_at:i?later:time}));
  const total=rows.reduce((s,r)=>s+r.vehicle_count,0);
- const raw={filters:{state:s.state,rto:null,from:s.month,to:s.month,vehicleCategories:s.categories,fuelFilters:s.fuelLabels,vehicleClasses:[],norms:[]},
+ const raw={storage:"postgres",filters:{state:s.state,rto:null,from:s.month,to:s.month,vehicleCategories:s.categories,fuelFilters:s.fuelLabels,vehicleClasses:[],norms:[]},
    rows,summary:{total},freshness:{latestMonth:s.month,lastFetchedAt:time}};
- const map=mapSummaryPayload(rows,filters);
+ const map={...mapSummaryPayload(rows,filters),storage:"postgres"};
  return {raw,map,paths,total};
 }
 for(const state of states)for(const group of Object.keys(groups))for(const fuel of Object.keys(fuels)){
@@ -25,10 +25,10 @@ for(const state of states)for(const group of Object.keys(groups))for(const fuel 
 }
 const {raw,map,paths}=fixture(scope);
 const copy=structuredClone;
-for(const mutate of [p=>p.rows.pop(),p=>p.rows[0].state='Goa',p=>p.rows[0].fuel_type='DIESEL',p=>p.rows[0].explicit_zero=true,p=>p.rows[0].derived_from_exclusion=true,p=>p.rows[0].source_url='',p=>p.summary.total=99,p=>p.filters.vehicleCategories=[],p=>p.rows[0].vehicle_count=null,p=>p.rows[0].scraped_at='2026-11-29T00:00:00Z']){
+for(const mutate of [p=>p.storage="csv",p=>delete p.storage,p=>p.rows.pop(),p=>p.rows[0].state='Goa',p=>p.rows[0].fuel_type='DIESEL',p=>p.rows[0].explicit_zero=true,p=>p.rows[0].derived_from_exclusion=true,p=>p.rows[0].source_url='',p=>p.summary.total=99,p=>p.filters.vehicleCategories=[],p=>p.rows[0].vehicle_count=null,p=>p.rows[0].scraped_at='2026-11-29T00:00:00Z']){
  const bad=copy(raw);mutate(bad);assert.throws(()=>stateRegistrationEvidence(scope,bad,now));
 }
-for(const mutate of [p=>p.states.pop(),p=>p.coverage.totalStates=36,p=>p.filters.state='Goa',p=>p.states.find(r=>r.state==='Delhi').total=null,p=>p.states.find(r=>r.state==='Goa').total=0]){
+for(const mutate of [p=>p.storage="csv",p=>delete p.storage,p=>p.states.pop(),p=>p.coverage.totalStates=36,p=>{p.coverage.observationWindow.to='2026-12-31T11:00:00.000Z';p.states.find(r=>r.state==='Delhi').evidenceThrough=p.coverage.observationWindow.to;},p=>p.filters.state='Goa',p=>p.states.find(r=>r.state==='Delhi').total=null,p=>p.states.find(r=>r.state==='Goa').total=0]){
  const bad=copy(map);mutate(bad);assert.throws(()=>stateMapEvidence(scope,bad,now));
 }
 const health={status:'ok',storage:'postgres',database:{status:'ok'},buildCommit:'fixture'};

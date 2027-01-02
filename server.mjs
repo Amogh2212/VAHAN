@@ -5295,7 +5295,8 @@ function mapAggregateFilters(filters) {
   return { ...filters, rto: ALL_RTO };
 }
 
-async function loadMapRows(filters, { rtoScope = "aggregate" } = {}) {
+async function loadMapRows(filters, { rtoScope = "aggregate", requirePostgres = false } = {}) {
+  if(requirePostgres&&!hasDatabaseUrl())throw Object.assign(new Error("Saved PostgreSQL evidence unavailable."),{statusCode:503});
   const scoped = rtoScope === "aggregate" ? mapAggregateFilters(filters) : filters;
   const queryFilters = filters.metric === "registrations" && mapExactFuelTypes(filters).length
     ? {...scoped,fuelSegment:null,fuelType:null,selectedFuelTypes:mapExactFuelTypes(filters),fuelFilters:mapExactFuelTypes(filters)} : scoped;
@@ -5310,6 +5311,7 @@ async function loadMapRows(filters, { rtoScope = "aggregate" } = {}) {
       });
       return [...baseRows, ...evRows];
     } catch (error) {
+      if(requirePostgres)throw Object.assign(new Error("Saved PostgreSQL evidence unavailable."),{statusCode:503});
       console.warn(`[map] Neon read failed, falling back to CSV: ${safeErrorMessage(error)}`);
     }
   }
@@ -8613,10 +8615,13 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/registrations") {
       const useDatabase = hasDatabaseUrl();
+      const requirePostgres=url.searchParams.get("savedStorage")==="postgres";
+      if(requirePostgres&&!useDatabase)throw Object.assign(new Error("Saved PostgreSQL evidence unavailable."),{statusCode:503});
       const rows = useDatabase ? [] : await loadRows();
       const catalog = await loadCatalog(rows);
       const filters = resolveRto(queryFiltersFromSearchParams(url.searchParams), rows, catalog);
       if(requiresDerivedExclusion(filters))throw Object.assign(new Error("Use Dashboard to verify a derived fuel exclusion."),{statusCode:400});
+      if(requirePostgres&&filters.ambiguousRtos)throw Object.assign(new Error("Resolve the exact registration scope first."),{statusCode:422});
       const resultRows = selectRegistrationAnswerRows(useDatabase && !filters.ambiguousRtos
         ? await queryRegistrationRows({ ...filters, state: filters.state ?? INDIA_TOTAL })
         : filterRows(rows, filters));
@@ -8627,24 +8632,26 @@ const server = http.createServer(async (request, response) => {
         trend: summary.trend,
         fuelBreakdown: summary.fuelBreakdown,
         rows: resultRows,
+        ...(requirePostgres?{storage:"postgres"}:{}),
         freshness: { ...freshness(resultRows), lastFetchedAt: evidenceWindow(resultRows.map(row => row.scraped_at)).from },
       });
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/map/summary") {
       const filters = mapFiltersFromUrl(url);
+      const requirePostgres=url.searchParams.get("savedStorage")==="postgres";
       if (url.searchParams.get("compare") === "prior-year") {
         const priorFilters = priorMapFilters(filters, indiaMonthKey(new Date()));
         if (!priorFilters) {
           sendJson(response, 400, { error: "Year-over-year change needs an all-states EV-share query for up to 12 closed months." });
           return;
         }
-        const [current, prior] = await Promise.all([loadMapRows(filters), loadMapRows(priorFilters)]);
-        sendJson(response, 200, { ...mapSummaryPayload(current, filters), prior: mapSummaryPayload(prior, priorFilters) });
+        const [current, prior] = await Promise.all([loadMapRows(filters,{requirePostgres}), loadMapRows(priorFilters,{requirePostgres})]);
+        sendJson(response, 200, { ...mapSummaryPayload(current, filters), prior: mapSummaryPayload(prior, priorFilters), ...(requirePostgres?{storage:"postgres"}:{}) });
         return;
       }
-      const rows = await loadMapRows(filters);
-      sendJson(response, 200, mapSummaryPayload(rows, filters));
+      const rows = await loadMapRows(filters,{requirePostgres});
+      sendJson(response, 200, {...mapSummaryPayload(rows, filters),...(requirePostgres?{storage:"postgres"}:{})});
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/map/coverage-repair") {

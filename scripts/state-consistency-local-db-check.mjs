@@ -61,7 +61,19 @@ try{
  await client.query("delete from registrations where state='Delhi' and month=11 and vehicle_category_filter=$1 and fuel_type='PURE EV'",[context(groups['2w'].categories)]);
  const held=await checkStateScope({state:'Delhi',month,group:'2w',fuel:'battery'},read,{now:new Date()});
  assert.equal(held.status,'not_comparable');assert.equal(held.sources.dashboard,undefined);assert.equal(held.sources.map,undefined);
- console.log('Disposable real HTTP/Postgres audit: all 16 category/fuel scopes match exactly, unrelated RTO/state/month excluded, explicit zero accepted, missing component withheld and no read-only writes.');
+ // Emulate a mid-check database read failure. Strict Map evidence must
+ // not silently serve a fallback cache even if the preceding health was OK.
+ const queryPaths=buildStateAuditPaths(normalStateScope({state:'Delhi',month,group:'all',fuel:'all'}));
+ assert.equal((await read('/health')).storage,'postgres');
+ await client.query('alter table registrations rename to registrations_disposable_unavailable');
+ try{
+   const strict=await fetch(base+queryPaths.map);
+   assert.equal(strict.status,503);assert.match((await strict.json()).error,/Saved PostgreSQL evidence unavailable/);
+   const all=await fetch(base+queryPaths.dashboard);
+   assert.ok(all.status>=500);assert.notEqual((await all.json()).storage,'postgres');
+ }finally{await client.query('alter table registrations_disposable_unavailable rename to registrations');}
+ assert.equal((await read('/health')).storage,'postgres');
+ console.log('Disposable real HTTP/Postgres audit: all 16 category/fuel scopes match exactly, unrelated RTO/state/month excluded, explicit zero accepted, missing component withheld, no read-only writes, and mid-check DB failure cannot masquerade as authoritative evidence.');
 }finally{
  if(child&&child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}
  await client?.end().catch(()=>{});await pg.stop().catch(()=>{});await fs.rm(dir,{recursive:true,force:true});
