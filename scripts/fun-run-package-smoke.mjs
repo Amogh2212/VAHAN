@@ -96,7 +96,15 @@ try{
  await page.locator('#stageBuilderQuery').click();assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeRto);
  await page.locator('#overviewAsk').click();await page.waitForFunction(()=>document.querySelector('#total')?.textContent.replace(/\D/g,'')==='120000');
  assert.equal((await page.request.get(base+'/__requests').then(r=>r.json())).length,beforeRto+1);
+ await page.goto(base+'/__review-guide');
+ await page.getByRole('link',{name:'Try simulated monthly calendar'}).click();
+ await page.getByRole('heading',{name:'Fictional RTO · simulation',exact:true}).waitFor();
+ assert.equal(await page.locator('.rto-evidence-day.unavailable').count(),23);
+ assert.equal(await page.locator('.rto-evidence-day.correction').count(),1);
+ assert.match(await page.locator('#rtoReportDetail').innerText(),/260 registrations across 8 of 31/);
+ await page.goto(base+'/rto-reports.html');
+ await page.locator('#rtoReportFetchCoverage').filter({hasText:'2 of 100'}).waitFor();
  await page.goto(base+'/how-data-works.html');await page.getByRole('heading',{name:'From a question to a registration count.'}).waitFor();
  assert.deepEqual(errors,[]);
- console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison, captured data health, state CSV, signed chart, guide and exact RTO builder.');
+ console.log('Extracted ZIP passed: exact revision, no dependency folder, loopback launch, staged national/real state comparison, captured data health, state CSV, signed chart, guide, exact RTO builder and isolated synthetic calendar.');
 }finally{await browser?.close();if(child.exitCode===null)child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}

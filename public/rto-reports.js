@@ -1,6 +1,8 @@
 import { prepareRtoTrend, rtoTrendSegments, prepareRtoFuelScopes, prepareRtoPeriodEvidence, validMonthlyEvChange } from "./rto-trend-evidence.js";
+const requestedCadences=new URLSearchParams(location.search).getAll("cadence");
+const openingCadence=requestedCadences.length===1&&["daily","weekly","monthly"].includes(requestedCadences[0])?requestedCadences[0]:"daily";
 const state = {
-  cadence: "daily",
+  cadence: openingCadence,
   batches: [],
   batch: null,
   reports: [],

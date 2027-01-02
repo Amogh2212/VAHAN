@@ -1,3 +1,4 @@
+import { isRtoCalendarDemoPage, rtoCalendarDemoResponse } from "./review-rto-period.mjs";
 // Isolated UI review: static assets and labelled fixtures only. No app server or database.
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -77,6 +78,16 @@ const reliability=reviewMode?createReliabilityReview():null;
 let requests=[];
 return http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');let data,status=200;
+ // Fictional calendar routes exist exclusively inside an explicitly opened
+ // private review page; actual captured readiness remains separate.
+ let demoReferrer=false;
+ if(reviewMode&&req.headers.referer){
+   try{const ref=new URL(req.headers.referer);demoReferrer=ref.origin==="http://"+req.headers.host&&isRtoCalendarDemoPage(ref);}catch{}
+ }
+ if(demoReferrer){
+   const demo=rtoCalendarDemoResponse(url,req.method);
+   if(demo){res.writeHead(demo.status,{"content-type":"application/json","cache-control":"no-store"});res.end(JSON.stringify(demo.data));return;}
+ }
  if(url.pathname==='/__review-guide'){
    if(!reviewMode||req.method!=='GET'){res.writeHead(reviewMode?405:404).end();return;}
    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; connect-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'"});
@@ -208,6 +219,10 @@ return http.createServer(async(req,res)=>{
  if(reviewMode && filename.endsWith('.html')){
    const banner='<div role="region" aria-label="Private preview status" style="font:12px/1.5 system-ui,sans-serif;background:#eee9fa;color:#332b70;text-align:center;padding:6px 12px;border-bottom:1px solid #d8d1ee">PRIVATE REVIEW · Offline examples and saved report editions · no live collection or database access · <a href="/__review-guide" style="color:#332b70;text-decoration:underline;font-weight:700">Review guide →</a></div>';
    content=content.toString('utf8').replace(/(<body[^>]*>)/i,'$1'+banner);
+   if(isRtoCalendarDemoPage(url)){
+     const demoBanner='<div role="region" aria-label="Synthetic RTO calendar demonstration" style="font:14px/1.4 system-ui,sans-serif;background:#fff3d7;color:#653d08;text-align:center;padding:10px;font-weight:700">SYNTHETIC RTO CALENDAR · Fictional office and invented counts, not VAHAN data · Neither a production report nor a new fetch · Downloads disabled</div><style>#rtoReportBatchCsv,.rto-report-detail-actions a{display:none!important}</style>';
+     content=content.replace(/(<body[^>]*>)/i,'$1'+demoBanner);
+   }
    if(url.pathname==='/data-health.html')content=content.replace('data-health-mode="saved"','data-health-mode="captured"');
    if(reviewMap&&url.pathname==='/map.html'){
      content=content.replace('VAHAN · India','VAHAN · Captured state aggregates (separate verification window)')

@@ -16,6 +16,7 @@ ALLOWED = [
     "scripts/fixtures/review-map.mjs",
     "scripts/fixtures/review-guide.mjs",
     "scripts/fixtures/review-reliability.mjs",
+    "scripts/fixtures/review-rto-period.mjs",
     "lib/dashboard-comparisons.mjs",
     "lib/registration-side-exclusion.mjs",
     "lib/map-evidence.mjs",
@@ -50,7 +51,7 @@ Try:
 - Map → View all 36 states → Download current state EV-share CSV; observation times and missing values are retained. Try the query EV registrations across all states to view captured battery-EV counts, then open a state’s exact setup in Dashboard. The registration-only view is not an EV-share export.
 - Compare → exact offline examples: Vehicle registrations in Noida in 2024 and 2023. Switch the chart to Difference to see B minus A month by month, or use Print comparison for the saved evidence brief.
 - Review Guide → Data confidence → Simulate busy source/delayed update/expired refresh/unavailable data. These intentionally invented Noida examples exercise real UI behavior, not real registrations. During a simulated delayed update, visit another page and return to Dashboard to see the same original job resume.
-- RTO Reports → latest January 1 source evidence (2/100); the complete Daily report is withheld.
+- RTO Reports → latest January 1 source evidence (2/100); the complete Daily report is withheld. Review Guide → Try simulated monthly calendar: fictional RTO, 8 of 31 days, missing days and a signed correction; not actual registrations.
   
 This is an offline review, not the running production system. Stored Insights and 
 national counts reproduce the published historical release; other supported examples
