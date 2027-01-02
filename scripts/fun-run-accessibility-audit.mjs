@@ -40,6 +40,8 @@ try{
  await page.locator('#ev-group-more').click();await scan('Insights EV modal');await page.keyboard.press('Escape');await page.locator('.insights-archive-trigger').click();await scan('Insights archive dialog');await page.keyboard.press('Escape');
  await page.goto(base+'/how-data-works.html');await scan('Data methodology guide');
  await page.goto(base+'/data-health.html');await page.locator('#healthRun').click();await page.waitForTimeout(200);await scan('Data confidence');
+ if(capture){await page.locator('#scopeAuditFuel').selectOption('battery');await page.locator('#scopeAuditRun').click();await page.getByText('Captured Map only',{exact:true}).waitFor();await scan('Exact state evidence and CSV');await page.locator('#scopeAuditGroup').selectOption('2w');await page.locator('#scopeAuditRun').click();await page.locator('#scopeAuditResults').getByText('Not comparable',{exact:true}).waitFor();await scan('Unavailable exact state evidence');
+ await page.goto(base+'/rto-reports.html?cadence=monthly&review=period-calendar');await page.getByRole('heading',{name:'Fictional RTO · simulation',exact:true}).waitFor();await page.getByText('View Daily registration trend',{exact:true}).click();await scan('Fictional monthly RTO evidence calendar and trend');}
  await page.close();
  if(capture){
   // The guide intentionally denies scripts. A local-only browser test context

@@ -31,6 +31,7 @@ try{
   const state=data.editions.find(r=>r.month==='2026-11').states.find(r=>r.state==='Delhi');
   assert.match(await page.locator('#scopeAuditResults').textContent(),new RegExp(new Intl.NumberFormat('en-IN').format(state.evTotal).replace(/,/g,',')));
   assert.match(await page.locator('#scopeAuditResults').textContent(),/No independent capture/);
+  await page.getByRole('region',{name:'Selected scope evidence table'}).focus();assert.equal(await page.getByRole('region',{name:'Selected scope evidence table'}).evaluate(e=>document.activeElement===e),true);
   assert.deepEqual(requests,[['GET','/api/map/summary']]);
   const [file]=await Promise.all([page.waitForEvent('download'),download.click()]);
   const csv=await fs.readFile(await file.path(),'utf8');assert.match(csv,/captured_only/);assert.match(csv,/No independent captured/);
@@ -39,6 +40,16 @@ try{
   await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.locator('#scopeAuditGroup').selectOption('2w');assert.equal(await download.isDisabled(),true);
   await button.click();await page.getByText('Not comparable',{exact:true}).waitFor();assert.equal(requests.length,1);
+  const stage=page.getByRole('link',{name:'Stage these exact Dashboard filters →'}),href=await stage.getAttribute('href');
+  const draft=await page.evaluate(h=>window.VahanCompareShare.readDashboard(new URL(h,location.href).search),href);
+  assert.equal(draft.state,'Delhi');assert.equal(draft.from,'2026-11');assert.equal(draft.to,'2026-11');
+  assert.deepEqual(draft.selectedVehicleCategories,['TWO WHEELER(NT)','TWO WHEELER(T)']);
+  assert.deepEqual(draft.selectedFuelTypes,['ELECTRIC(BOV)','PURE EV']);
+  await stage.click();const sheet=page.locator('dialog.filter-sheet');await sheet.waitFor();
+  assert.equal(await sheet.locator('input[name=from]').inputValue(),'2026-11');
+  assert.equal(await sheet.locator('input[name=selectedFuelTypes][value="PURE EV"]').isChecked(),true);
+  assert.equal(requests.filter(([method])=>method==='POST').length,0);await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
+
  }else{
   await button.click();await page.getByText('The selected evidence check could not finish.',{exact:false}).waitFor();assert.deepEqual(requests,[['GET','/health']]);
   const month='2026-11',time='2026-12-31T09:50:22.000Z',later='2026-12-31T10:00:00.000Z';

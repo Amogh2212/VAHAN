@@ -131,7 +131,7 @@ function scopeResultCard(result){
  const selection=result.scope;
  header.append(el("h3",selection.state+" · "+monthFmt.format(new Date(selection.month+"-01T00:00:00Z"))),el("span",badge,"health-badge "+style));
  card.append(header,el("p",auditGroups[selection.group].label+" · "+auditFuels[selection.fuel].label,"health-scope-label"),el("p",explanation));
- const wrap=el("div",undefined,"health-scope-table");
+ const wrap=el("div",undefined,"health-scope-table");wrap.tabIndex=0;wrap.setAttribute("role","region");wrap.setAttribute("aria-label","Selected scope evidence table");
  const table=el("table"),head=el("thead"),labels=el("tr");
  for(const heading of ["Saved view","Matching registrations","Observed in India time"]){const th=el("th",heading);th.scope="col";labels.append(th);}
  head.append(labels);table.append(head);const body=el("tbody");

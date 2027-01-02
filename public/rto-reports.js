@@ -703,7 +703,7 @@ function renderReportDetail(report) {
           ${OEM_CATEGORIES.map((category) => `<button type="button" class="${state.oemCategory === category ? "active" : ""}" data-oem-category="${category}" aria-pressed="${state.oemCategory === category}">${category} OEMs</button>`).join("")}
         </div>
       </div>
-      <div class="rto-report-table-wrap">
+      <div class="rto-report-table-wrap" role="region" aria-label="Manufacturer stock evidence table" tabindex="0">
         <table class="rto-report-table">
           <thead><tr><th>OEM</th><th>EV stock</th><th>ICE stock</th><th>Reported stock</th><th>Previous stock</th><th>Net change</th></tr></thead>
           <tbody>${selectedOemRows.length ? selectedOemRows.map((row) => `
@@ -794,7 +794,7 @@ function renderPeriodRegistrationDetail(report) {
         <div class="rto-evidence-calendar-legend"><span>Verified</span><span>Source correction</span><span>Unavailable</span></div>
       </div>
       ${verifiedDays?`<details class="rto-period-trend"><summary>View Daily registration trend</summary><div class="rto-report-trend">${trendSvg(rows,true)}</div></details>`:""}
-      <div class="rto-report-table-wrap"><table class="rto-report-table">
+      <div class="rto-report-table-wrap" role="region" aria-label="Daily registration evidence table" tabindex="0"><table class="rto-report-table">
         <thead><tr><th>Date</th><th>EV</th><th>ICE</th><th>Total</th><th>Evidence</th></tr></thead>
         <tbody>${rows.map(point=>`<tr tabindex="-1" data-period-row="${point.date}"><th scope="row">${escapeHtml(longDate(point.date))}</th>
           <td>${fmt(point.ev)}</td><td>${fmt(point.ice)}</td><td>${fmt(point.total)}</td>
@@ -808,12 +808,23 @@ function renderPeriodRegistrationDetail(report) {
     for(const old of reportDetail.querySelectorAll(".rto-period-day-selected"))old.classList.remove("rto-period-day-selected");
     row.classList.add("rto-period-day-selected");row.focus();row.scrollIntoView({block:"nearest"});
   });
-  for(const button of reportDetail.querySelectorAll("[data-trend-focus]"))button.addEventListener("click",()=>{
+  for(const button of reportDetail.querySelectorAll("[data-trend-focus]")){
+    bindTrendKeyboard(button);
+    button.addEventListener("click",()=>{
     const focus=button.dataset.trendFocus||null;
     state.trendFocus=state.trendFocus===focus?null:focus;
     renderPeriodRegistrationDetail(report);
     const details=reportDetail.querySelector(".rto-period-trend");if(details)details.open=true;
     reportDetail.querySelector(`button[data-trend-focus="${focus??""}"]`)?.focus();
+    });
+  }
+}
+
+function bindTrendKeyboard(control){
+  if(control.tagName.toLowerCase()==="button")return;
+  control.addEventListener("keydown",event=>{
+    if(event.key!=="Enter"&&event.key!==" ")return;
+    event.preventDefault();control.dispatchEvent(new MouseEvent("click",{bubbles:true}));
   });
 }
 
@@ -821,7 +832,7 @@ function renderMonthlyEvChange(change) {
   return `<section class="rto-report-evidence">
     <div class="rto-report-section-head"><h3>What drove the EV change?</h3></div>
     ${change ? `<p>EV registrations by vehicle category versus ${escapeHtml(change.priorMonth)}.</p>
-      <div class="rto-report-table-wrap"><table class="rto-report-table">
+      <div class="rto-report-table-wrap" role="region" aria-label="Monthly EV contribution evidence table" tabindex="0"><table class="rto-report-table">
         <thead><tr><th>Vehicle type</th><th>Previous month</th><th>This month</th><th>Change</th></tr></thead>
         <tbody>${change.categories.map((row) => `<tr><th scope="row">${escapeHtml(row.category)}</th>
           <td>${fmt(row.prior)}</td><td>${fmt(row.current)}</td><td>${signed(row.delta)}</td></tr>`).join("")}</tbody>
@@ -1040,10 +1051,12 @@ function renderCurrentEvidenceDetail(entry) {
   }
   mountDailyOemPanel(entry, date, entry.dailyOem);
   for (const button of reportDetail.querySelectorAll("[data-trend-focus]")) {
+    bindTrendKeyboard(button);
     button.addEventListener("click", () => {
       const focus = button.dataset.trendFocus || null;
       state.trendFocus = state.trendFocus === focus ? null : focus;
       renderCurrentEvidenceDetail(entry);
+      reportDetail.querySelector(`button[data-trend-focus="${focus??""}"]`)?.focus();
     });
   }
   for (const button of reportDetail.querySelectorAll("[data-trend-mode]")) {
@@ -1347,12 +1360,12 @@ function trendSvg(rows, isDaily = false,{categoryMode=false}={}) {
     return `<g class="trend-date-group" tabindex="-1"><rect class="trend-date-hit" x="${Math.max(pad.left, pointX - 14)}" y="${pad.top}" width="${Math.min(28, width - pad.right - Math.max(pad.left, pointX - 14))}" height="${chartHeight}"></rect><line class="trend-hover-guide" x1="${pointX}" x2="${pointX}" y1="${guideTop}" y2="${guideBottom}"></line>${pointMarkup}${tooltipMarkup}</g>`;
   }).join("");
   return `
-    <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(`${focus ? `${focus === "ev" ? "EV" : focus === "ice" ? "ICE" : "Total"} registrations focused` : "EV, ICE, and total registrations"} trend`)}">
+    <svg viewBox="0 0 ${width} ${height}" role="group" aria-label="${escapeHtml(`${focus ? `${focus === "ev" ? "EV" : focus === "ice" ? "ICE" : "Total"} registrations focused` : "EV, ICE, and total registrations"} trend`)}">
       <rect class="trend-chart-bg" x="${pad.left}" y="${pad.top}" width="${chartWidth}" height="${chartHeight}" rx="8"></rect>
       ${yTicks.join("")}
       <line class="trend-axis" x1="${pad.left}" x2="${pad.left}" y1="${pad.top}" y2="${pad.top + chartHeight}"></line>
       <line class="trend-axis" x1="${pad.left}" x2="${width - pad.right}" y1="${pad.top + chartHeight}" y2="${pad.top + chartHeight}"></line>
-      ${fields.map((field) => `<path class="trend-${field}${focus && focus !== field ? " is-dimmed" : ""}" d="${points(field)}" data-trend-focus="${field}" tabindex="0" role="button" aria-label="Focus ${field === "ev" ? "EV registrations" : field === "ice" ? "ICE registrations" : "Total registrations"}"></path>`).join("")}
+      ${fields.map((field) => `<path class="trend-${field}${focus && focus !== field ? " is-dimmed" : ""}" d="${points(field)}" data-trend-focus="${field}" tabindex="0" role="button" aria-pressed="${focus===field}" aria-label="Focus ${field === "ev" ? "EV registrations" : field === "ice" ? "ICE registrations" : "Total registrations"}"></path>`).join("")}
       ${dateHoverGroups}
       ${xLabels}
     </svg>
@@ -1385,7 +1398,7 @@ function renderDailyOemEvidence(evidence = {}) {
           ${OEM_CATEGORIES.map((category) => `<button type="button" class="${state.oemCategory === category ? "active" : ""}" data-oem-category="${category}" aria-pressed="${state.oemCategory === category}">${category} OEMs</button>`).join("")}
         </div>
       </div>
-      <div class="rto-report-table-wrap">
+      <div class="rto-report-table-wrap" role="region" aria-label="Top-five manufacturer evidence table" tabindex="0">
         <table class="rto-report-table">
           <thead><tr><th>Fuel</th><th>Rank</th><th>OEM</th><th>Month-to-date registrations</th><th>Evidence</th></tr></thead>
           <tbody>${segments.flatMap((segment) => segment.topFive.map((row) => `<tr><td>${escapeHtml(segment.fuelGroup)}</td><td>#${fmt(row.rank)}</td><td>${escapeHtml(row.name)}</td><td>${fmt(row.count)}</td><td>Source top five</td></tr>`)).join("")}</tbody>

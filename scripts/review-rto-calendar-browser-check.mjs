@@ -25,11 +25,17 @@ try{
  assert.equal(await page.locator(".rto-evidence-day.available").count(),7);
  assert.equal(await page.locator(".rto-evidence-day.correction").count(),1);
  assert.equal(await page.locator(".rto-evidence-day.unavailable").count(),23);
+ const wrap=page.getByRole('region',{name:'Daily registration evidence table'});await wrap.focus();assert.equal(await wrap.evaluate(e=>document.activeElement===e),true);
  await page.locator('button[data-period-day="2024-01-18"]').click();
  assert.match(await page.locator('tr[data-period-row="2024-01-18"]').innerText(),/0.*0.*0.*Verified/s);
  await page.getByText("View Daily registration trend",{exact:true}).click();
  const path=await page.locator(".rto-report-trend path.trend-ev").getAttribute("d");
  assert.ok((path.match(/M/g)??[]).length>=4);
+ const series=page.locator('.rto-report-trend path.trend-ev');await series.focus();await page.keyboard.press('Enter');
+ assert.equal(await page.locator('button[data-trend-focus=ev]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('button[data-trend-focus=ev]').evaluate(e=>document.activeElement===e),true);
+ await page.getByRole('button',{name:'Show all',exact:true}).click();
+ assert.equal(await page.locator('button[data-trend-focus=ev]').getAttribute('aria-pressed'),'false');
  assert.equal(await page.getByRole("link",{name:"CSV",exact:true}).isVisible(),false);
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
