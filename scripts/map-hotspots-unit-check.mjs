@@ -19,6 +19,9 @@ try {
     { ...complete("Partial RTO", 400, 0), months: ["2026-01"], status: "incomplete" },
     { ...complete("Duplicate month RTO", 400, 0), months: ["2026-01", "2026-01"] },
     { ...complete("Unaudited RTO", 500, 0), status: undefined },
+    { ...complete("Extra month RTO", 9999, 9999), months: ["2026-01","2026-02","2026-03"] },
+    complete("Duplicate office - MH203", 9999, 9999),
+    complete("Duplicate office - MH203( 13-NOV-2017 )", 10, 10),
     complete("<img src=x onerror=alert(1)>", 600, 10),
   ];
   await page.evaluate(({ rows, range }) => {
@@ -34,6 +37,9 @@ try {
   assert.match(await card(/Partial RTO/).textContent(), /Saved rows in 1 of 2 months.*EV registrations unavailable/);
   assert.match(await card(/Duplicate month RTO/).textContent(), /Saved rows in 1 of 2 months/);
   assert.match(await card(/Unaudited RTO/).textContent(), /EV evidence not verified.*EV registrations unavailable/);
+  assert.match(await card(/Extra month RTO/).textContent(), /EV registrations unavailable/);
+  assert.match(await card(/Duplicate office/).textContent(), /Conflicting duplicate office rows.*EV registrations unavailable/);
+  assert.equal(await card(/Duplicate office/).count(),1);
   assert.match(await card(/Zero EV RTO/).textContent(), /0% EV share.*0 EV registrations \/ 100 total/);
   assert.match(await card(/Zero total RTO/).textContent(), /EV share unavailable.*0 EV registrations \/ 0 total/);
   assert.equal(await page.locator("img").count(), 0);

@@ -10,7 +10,7 @@
     return Number(value.slice(0, 4)) * 12 + Number(value.slice(5)) - 1;
   }
 
-  function evidenceFor(rto, range) {
+  function evidenceFor(rto, range, duplicate=false) {
     const first = monthIndex(range?.from);
     const last = monthIndex(range?.to);
     const expected = first !== null && last !== null && first <= last ? last - first + 1 : null;
@@ -20,14 +20,15 @@
     }));
     const total = rto.total;
     const ev = rto.evTotal;
-    const complete = expected !== null && months.size === expected && rto.status === "complete"
-      && !(rto.missingMonths?.length > 0)
+    const complete = !duplicate && expected !== null && months.size === expected && rto.months.length === expected && rto.status === "complete"
+      && (rto.missingMonths==null||Array.isArray(rto.missingMonths)&&!rto.missingMonths.length)
       && Number.isSafeInteger(total) && total >= 0
       && Number.isSafeInteger(ev) && ev >= 0 && ev <= total;
     return {
       name: rto.rto,
       expected,
       covered: months.size,
+      duplicate,
       hasAuditedStatus: rto.status === "complete" || rto.status === "incomplete",
       complete,
       total: complete ? total : null,
@@ -38,7 +39,18 @@
   }
 
   function buildRanking(rtos, range, sort) {
-    const prepared = rtos.map(rto => evidenceFor(rto, range));
+    const identity = name => {
+      const label=String(name).trim().replace(/\(\s*\d{1,2}-[a-z]{3}-\d{4}\s*\)\s*$/i,"").trim();
+      const code=label.match(/(?:^|[-\s])([a-z]{2})\s*(\d{1,3})$/i);
+      return code?code[1].toUpperCase()+Number(code[2]):label.toLowerCase().replace(/\s+/g," ");
+    };
+    const groups=new Map();
+    for(const row of rtos){
+      const key=identity(row.rto);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(row);
+    }
+    const prepared=[...groups.values()].map(group=>evidenceFor(group[0],range,group.length>1));
     const eligible = item => sort === "share"
       ? item.share !== null && !item.small
       : item.complete;
@@ -100,7 +112,8 @@
         title.append(el("span", "map-hotspot-badge", `Small sample: fewer than ${smallSample} total registrations`));
       } else if (!item.complete) {
         let message = "EV evidence not verified for this query";
-        if (item.hasAuditedStatus) {
+        if (item.duplicate) message="Conflicting duplicate office rows; figures unavailable";
+        else if (item.hasAuditedStatus) {
           message = item.expected !== null && item.covered < item.expected
             ? `Saved rows in ${item.covered} of ${item.expected} months; full coverage required`
             : "EV evidence incomplete";

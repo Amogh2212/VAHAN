@@ -76,6 +76,12 @@ try{
  assert.equal(savedFuel.data.liveRefresh.jobId,null);
  const otherState=await json('/api/map/state/Goa/rtos?'+new URLSearchParams({query:fuels}));
  assert.equal(otherState.response.status,400);
+ const aliasState=await json('/api/map/state/Jammu%20and%20Kashmir/rtos?'+new URLSearchParams({query:'EV share in Jammu and Kashmir in November 2026'}));
+ assert.equal(aliasState.response.status,200,aliasState.data.error);
+ assert.equal(aliasState.data.state.state,'Jammu & Kashmir');
+ const wrongAliasState=await json('/api/map/state/Jammu%20and%20Kashmir/rtos?'+new URLSearchParams({query:fuels}));
+ assert.equal(wrongAliasState.response.status,400);
+
  const wrongFuel=await json('/api/map/summary?'+new URLSearchParams({query:'Pure EV share in November 2026'}));
  assert.equal(wrongFuel.response.status,422);
  const broad=await json('/api/map/summary?'+new URLSearchParams({query:'EV share across India January 2026 to January 2027'}));

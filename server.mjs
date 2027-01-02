@@ -85,6 +85,7 @@ import {
 import {
   buildRtoCatalogFromRows,
   canonicalizeRtoCatalog,
+  canonicalRtoLabel,
   loadRtoCatalog,
   resolveRtoWithCatalog,
 } from "./lib/rto-resolver.mjs";
@@ -5829,7 +5830,10 @@ function summarizeMapStateRows(rows, filters = {}) {
   }).sort((a,b)=>a.state.localeCompare(b.state));
 }
 
-function summarizeMapRtoRows(rows, filters = {}) {
+export function summarizeMapRtoRows(rows, filters = {}) {
+  // Aliases of the same office are one evidence scope, not additional offices.
+  // Duplicate source rows remain visible to the evidence auditor.
+  rows=rows.map(row=>({...row,rto:canonicalRtoLabel(row.state,row.rto)}));
   if (filters.metric === "ev_share" && (!filters.from || !filters.to)) return [];
   if (filters.metric === "ev_share" && filters.from && filters.to) {
     const rtoNames = [...new Set(rows.filter((row) => row.rto && row.rto !== ALL_RTO).map((row) => row.rto))];
@@ -8759,7 +8763,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/trend")) {
-      const state = decodeURIComponent(url.pathname.slice("/api/map/state/".length, -"/trend".length));
+      const state = normalizeMapStateName(decodeURIComponent(url.pathname.slice("/api/map/state/".length, -"/trend".length)));
       if (!VAHAN_FETCH_STATES.includes(state)) {
         sendJson(response, 404, { error: "Unknown state or UT." });
         return;
@@ -8775,7 +8779,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/rtos")) {
-      const state = decodeURIComponent(url.pathname.slice("/api/map/state/".length, -"/rtos".length));
+      const state = normalizeMapStateName(decodeURIComponent(url.pathname.slice("/api/map/state/".length, -"/rtos".length)));
       const filters = mapFiltersFromUrl(url);
       if (!VAHAN_FETCH_STATES.includes(state) || (filters.state && normalizeMapStateName(filters.state)!==state)) {
         sendJson(response, 400, { error: "Choose a state within the currently applied Map scope." }); return;

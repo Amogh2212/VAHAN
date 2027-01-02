@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {summarizeMapRtoRows,mapFiltersFromQuery} from "../server.mjs";
+import {MAP_EV_FUELS,MAP_EV_FUEL_CONTEXT} from "../lib/map-evidence.mjs";
+const base={state:"Uttar Pradesh",rto:"Noida - UP16",year:2026,month:11,fuel_type:"ALL",vehicle_count:100,vehicle_category_filter:"ALL",vehicle_class_filter:"ALL",norms_filter:"ALL",fuel_filter:"ALL",scraped_at:"2026-12-30T10:00:00Z",source_url:"https://example.invalid"};
+const alias="Noida - UP16( 13-NOV-2017 )";
+const row=(fuel,n,rto=base.rto)=>({...base,rto,fuel_type:fuel,vehicle_count:n,fuel_filter:fuel==="ALL"?"ALL":MAP_EV_FUEL_CONTEXT});
+const filters=mapFiltersFromQuery("EV share in Uttar Pradesh in November 2026");
+const pair=[row("ALL",100),row(MAP_EV_FUELS[0],2,alias),row(MAP_EV_FUELS[1],8)];
+const valid=summarizeMapRtoRows(pair,filters);
+assert.equal(valid.length,1);assert.equal(valid[0].rto,base.rto);assert.equal(valid[0].evTotal,10);assert.equal(valid[0].total,100);assert.equal(valid[0].status,"complete");
+const conflict=summarizeMapRtoRows([...pair,row("ALL",123,alias)],filters);
+assert.equal(conflict.length,1);assert.equal(conflict[0].status,"incomplete");assert.equal(conflict[0].total,null);
+const registration=mapFiltersFromQuery("Vehicle registrations in Uttar Pradesh in November 2026");
+const zero=summarizeMapRtoRows([row("ALL",0,alias)],registration);
+assert.equal(zero.length,1);assert.equal(zero[0].status,"complete");assert.equal(zero[0].total,0);assert.equal(zero[0].registrationEvidence,true);
+const duplicate=summarizeMapRtoRows([row("ALL",100),row("ALL",100,alias)],registration);
+assert.equal(duplicate.length,1);assert.equal(duplicate[0].status,"incomplete");assert.equal(duplicate[0].total,null);
+console.log("Known RTO aliases merge into one evidence scope; exact matching components reconcile, duplicate totals held, genuine zero retained.");
