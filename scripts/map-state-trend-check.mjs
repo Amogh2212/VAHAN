@@ -28,7 +28,7 @@ const result = buildMapStateTrend([
   ...snapshot(5, [0, 1, 0]), // Invalid numerator.
   ...snapshot(6, [30, 4, 0], { vehicle_class_filter: "OTHER CLASS" }),
   ...snapshot(7, [30, 4, 0], { rto: "OTHER OFFICE" }),
-  ...snapshot(12, [100, 15, 5]),
+  ...snapshot(12, [100, 15, 5], {scraped_at:"2026-12-31T18:30:00Z"}),
 ], filter);
 assert.equal(result.months.length, 12);
 assert.deepEqual(result.months.slice(0, 5), [
@@ -39,6 +39,7 @@ assert.deepEqual(result.months.slice(0, 5), [
   { month: "2026-05", status: "missing", evShare: null, evTotal: null, total: null },
 ]);
 assert.ok(result.months.slice(5, 11).every(entry => entry.status === "missing"));
+assert.equal(buildMapStateTrend(snapshot(12,[100,15,5]),filter).months.at(-1).status,"missing","December capture before India midnight is provisional");
 assert.deepEqual(result.months.at(-1), { month: "2026-12", status: "complete", evShare: .2, evTotal: 20, total: 100 });
 assert.deepEqual(buildMapStateTrend([], { ...filter, from: "2026-02", to: "2027-01" }).months, []);
 assert.equal(buildMapStateTrend([], filter).months.length, 12);

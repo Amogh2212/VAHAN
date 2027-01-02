@@ -229,6 +229,8 @@ function mapIssueLabel(issue) {
     duplicate_ev_scope: "conflicting EV rows",
     invalid_count: "invalid saved count",
     missing_capture_time: "source date missing",
+    future_capture_time: "source date is in the future",
+    unclosed_month_capture: "saved before the requested month ended",
     scope_timestamp_mismatch: "total and EV counts were saved at different times",
     stale_current_month: "current month needs a refresh",
   })[issue] ?? "source evidence incomplete";

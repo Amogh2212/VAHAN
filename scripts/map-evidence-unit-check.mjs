@@ -59,4 +59,21 @@ const [filtered] = auditMapStateEvidence(filteredRows, {
 });
 assert.equal(filtered.evTotal, 5);
 assert.equal(filtered.total, 30);
+// A component must independently be a valid count; arithmetic that happens
+// to be nonnegative does not prove a complete battery-EV observation.
+const auditOne=rows=>auditMapStateEvidence(rows,{...options,from:"2026-01",to:"2026-01"})[0];
+for(const bad of [null,undefined,"",false,"0",-1,0.5]){
+ const invalid=auditOne([row(1,"ALL",100),row(1,"ELECTRIC(BOV)",bad),row(1,"PURE EV",50)]);
+ assert.equal(invalid.status,"incomplete");assert.equal(invalid.total,null);assert.ok(invalid.missingMonths[0].issues.includes("invalid_count"),String(bad));
+}
+for(const extra of [{explicit_zero:true},{derived_from_exclusion:true}]){
+ const invalid=auditOne([row(1,"ALL",100),row(1,"ELECTRIC(BOV)",0,extra),row(1,"PURE EV",50)]);
+ assert.equal(invalid.status,"incomplete");
+}
+const realZero=auditOne([row(1,"ALL",0),row(1,"ELECTRIC(BOV)",0),row(1,"PURE EV",0)]);
+assert.equal(realZero.status,"complete");assert.equal(realZero.total,0);
+for(const [capture,issue] of [["2026-01-31T18:29:59Z","unclosed_month_capture"],["2026-02-03T00:00:00Z","future_capture_time"]]){
+ const invalid=auditOne([row(1,"ALL",100,{scraped_at:capture}),row(1,"ELECTRIC(BOV)",10,{scraped_at:capture}),row(1,"PURE EV",5,{scraped_at:capture})]);
+ assert.equal(invalid.status,"incomplete");assert.ok(invalid.missingMonths[0].issues.includes(issue));
+}
 console.log("Map evidence checks passed.");
