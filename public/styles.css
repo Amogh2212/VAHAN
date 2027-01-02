@@ -6207,3 +6207,20 @@ button:disabled,
 .monthly-report-insight p { margin: 0 0 10px; line-height: 1.55; }
 .rto-report-insight small,
 .monthly-report-insight small { color: var(--text-secondary); }
+
+/* RTO period evidence: days are explicit source observations, not a heatmap of guessed counts. */
+.rto-evidence-calendar { padding: 14px 0; }
+.rto-evidence-calendar h4 { margin: 0 0 6px; font-size: 15px; }
+.rto-evidence-calendar p { margin: 0 0 12px; color: var(--text-secondary); font-size: 12px; }
+.rto-evidence-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; max-width:620px; }
+.rto-evidence-weekday { text-align:center; font-size:11px; color:var(--text-secondary); }
+.rto-evidence-day { min-width:0; padding:7px 2px; border-radius:7px; border:1px solid var(--border-subtle); background:transparent; color:var(--text-primary); display:grid; gap:3px; text-align:center; cursor:pointer; }
+.rto-evidence-day span { font-size:11px; }.rto-evidence-day strong { font-size:clamp(9px,1vw,12px); overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.rto-evidence-day.available { border-color:#409987; background:rgba(42,164,141,.12); }
+.rto-evidence-day.correction { border-color:#c99750; background:rgba(201,151,80,.14); }
+.rto-evidence-day.unavailable { border-style:dashed; color:var(--text-secondary); }
+.rto-evidence-calendar-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; color:var(--text-secondary); margin:9px 0; }
+.rto-evidence-calendar-legend span::before { content:""; display:inline-block; width:8px;height:8px;border-radius:2px;border:1px solid #409987;margin-right:5px; }
+.rto-evidence-calendar-legend span:nth-child(2)::before { border-color:#c99750; }.rto-evidence-calendar-legend span:nth-child(3)::before { border-color:var(--text-secondary);border-style:dashed; }
+.rto-period-trend { margin:10px 0; }.rto-period-trend summary { cursor:pointer;font-size:13px; }
+.rto-period-day-selected { outline:2px solid #409987; outline-offset:-2px; }

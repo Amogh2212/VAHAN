@@ -366,8 +366,8 @@ async function main() {
     await monitoredPage.getByRole("radio", { name: "Vehicle category", exact: true }).click();
     assert.equal(await monitoredPage.getByRole("radio", { name: "Vehicle category", exact: true }).getAttribute("aria-checked"), "true");
     await monitoredPage.getByRole("button", { name: "Remove Pune Central RTO from My selected RTOs" }).click();
-    assert.equal(removedPin, true);
     await monitoredPage.getByText("No RTOs selected yet", { exact: false }).waitFor();
+    assert.equal(removedPin, true);
     await monitoredPage.getByRole("button", { name: "Fixed 100", exact: true }).click();
     assert.equal(await addPanel.isHidden(), true, "Switching back to Fixed 100 hides the add controls");
     await monitoredPage.goto(`${BASE_URL}/rto-reports.html#my-rtos`, { waitUntil: "networkidle" });
@@ -464,8 +464,8 @@ async function checkRegistrationPeriodsAndArchive(browser) {
       const primary = { ...REPORTS[0], id: 100_000 + selected.id };
       const reports = selected === monthly ? [
         { ...REPORTS[1], periodEv: null, periodIce: null },
-        { ...primary, periodEv: 40, periodIce: 60, source: { coverage: { verifiedDays: 1, expectedDays: 31 } } },
-        { ...REPORTS[2], periodEv: 100, periodIce: 900 },
+        { ...primary, periodEv: 40, periodIce: 60, source: { coverage: { verifiedDays: 1, expectedDays: 31 },fullMonthSource:"official_vahan",fullMonthReceiptKind:"saved_scope_summaries",fullMonthObservedAt:"2026-08-01T08:00:00Z" } },
+        { ...REPORTS[2], periodEv: 100, periodIce: 900,source:{coverage:{verifiedDays:31,expectedDays:31},fullMonthSource:"daily_rollup"} },
       ] : selected === weekly ? [
         { ...REPORTS[1], periodEv: 900, periodIce: 10, source: { coverage: { verifiedDays: 6, expectedDays: 7 } } },
         { ...primary, periodEv: 60, periodIce: 40, source: { coverage: { verifiedDays: 7, expectedDays: 7 } } },
@@ -478,17 +478,18 @@ async function checkRegistrationPeriodsAndArchive(browser) {
     const report = fullReport(REPORTS[0]);
     if (!detail.isRegistrationPeriod) return json(route, { report: { ...report, cadence: detail.cadence,
       payload: { ...report.payload, cadence: detail.cadence } } });
-    const expectedDays = detail.cadence === "weekly" ? 7 : 31;
-    const coverage = detail === weekly
-      ? { verifiedDays: 7, expectedDays, missingDates: [] }
-      : { verifiedDays: 1, expectedDays, missingDates: [detail.periodEnd] };
-    const official = detail === monthly;
-    const payload = { cadence: detail.cadence, period: { label: detail.periodEnd }, coverage,
-      metrics: { period: official ? { ev: 40, ice: 60, total: 100 } : { ev: 60, ice: 40, total: 100 }, subtotal: { ev: 0, ice: 9, total: 9 } },
-      source: { fullMonthSource: official ? "official_vahan" : null },
-      summary: `Verified subtotal of 9 registrations across 1 of ${expectedDays} days verified.`,
-      quality: { warnings: ["The full period total is unavailable."] },
-      trend: [{ date: detail.periodEnd, ev: null, ice: null, total: null, reason: "Missing Daily evidence" }] };
+    const expectedDays=detail.cadence==="weekly"?7:31;
+    const dates=Array.from({length:expectedDays},(_,index)=>new Date(Date.parse(detail.periodStart+"T00:00:00Z")+index*86400000).toISOString().slice(0,10));
+    const official=detail===monthly;
+    const coverage=detail===weekly?{verifiedDays:7,expectedDays,missingDates:[]}:{verifiedDays:1,expectedDays,missingDates:dates.slice(1)};
+    const trend=dates.map((date,index)=>detail===weekly
+      ? {date,ev:index===6?12:8,ice:index===6?10:5,total:index===6?22:13,status:"available"}
+      : index===0?{date,ev:0,ice:9,total:9,status:"available"}:{date,ev:null,ice:null,total:null,status:"unavailable",reason:"Missing Daily evidence"});
+    const payload={cadence:detail.cadence,period:{label:detail.periodEnd,start:detail.periodStart,end:detail.periodEnd},coverage,
+      metrics:{period:official?{ev:40,ice:60,total:100}:{ev:60,ice:40,total:100},subtotal:official?{ev:0,ice:9,total:9}:{ev:60,ice:40,total:100}},
+      source:official?{fullMonthSource:"official_vahan",fullMonthReceiptKind:"saved_scope_summaries",fullMonthObservedAt:"2026-08-01T08:00:00Z"}:{},
+      summary:`Verified subtotal of 9 registrations across 1 of ${expectedDays} days verified.`,
+      quality:{warnings:official?["The daily breakdown is incomplete."]:[]},trend};
     if (official) payload.evCategoryChange = { priorMonth: "2026-06",
       categories: [{ category: "2W", prior: 25, current: 30, delta: 5 },
         { category: "3W", prior: 3, current: 6, delta: 3 }, { category: "4W", prior: 7, current: 4, delta: -3 }] };
@@ -515,6 +516,14 @@ async function checkRegistrationPeriodsAndArchive(browser) {
   await page.getByRole("tab", { name: "Monthly" }).click();
   await page.getByRole("heading", { name: "Monthly registrations" }).waitFor();
   assert.match(await page.locator("#rtoReportDetail").innerText(), /1 of 31 days verified/);
+  assert.equal(await page.locator(".rto-evidence-day.available").count(),1);
+  assert.equal(await page.locator(".rto-evidence-day.unavailable").count(),30);
+  await page.locator('button[data-period-day="2026-07-02"]').click();
+  assert.equal(await page.locator('tr[data-period-row="2026-07-02"]').evaluate(el=>document.activeElement===el),true);
+  assert.match(await page.locator('tr[data-period-row="2026-07-02"]').innerText(),/Missing Daily evidence/);
+  await page.getByText("View Daily registration trend",{exact:true}).click();
+  assert.match(await page.locator(".rto-report-trend-note").innerText(),/1 of 31 calendar days/);
+  await page.getByText("View Daily registration trend",{exact:true}).click();
   const total = page.locator(".rto-report-metrics article").first();
   assert.match(await total.innerText(), /Total registrations\s+100\s+Source: VAHAN monthly total/i);
   await total.getByText("View source details").click();

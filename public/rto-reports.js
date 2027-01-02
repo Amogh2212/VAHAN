@@ -1,4 +1,4 @@
-import { prepareRtoTrend, rtoTrendSegments, prepareRtoFuelScopes } from "./rto-trend-evidence.js";
+import { prepareRtoTrend, rtoTrendSegments, prepareRtoFuelScopes, prepareRtoPeriodEvidence, validMonthlyEvChange } from "./rto-trend-evidence.js";
 const state = {
   cadence: "daily",
   batches: [],
@@ -432,6 +432,16 @@ function registrationSortMetrics(report) {
     const coverage = report.source?.coverage;
     if (!coverage || coverage.expectedDays !== 7 || coverage.verifiedDays !== 7) return registrationShareMetrics();
   }
+  if(state.cadence==="monthly"){
+    const source=report.source??{},coverage=source.coverage;
+    const from=state.batch?.periodStart,to=state.batch?.periodEnd;
+    const days=(Date.parse(to)-Date.parse(from))/86400000+1;
+    const checked=Date.parse(source.fullMonthObservedAt);
+    const sourceMonth=Number.isFinite(checked)?new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit"}).format(new Date(checked)):null;
+    const official=source.fullMonthSource==="official_vahan"&&["full_receipts","saved_scope_summaries"].includes(source.fullMonthReceiptKind)&&sourceMonth!==null&&sourceMonth>String(to??"").slice(0,7);
+    const dailyRollup=source.fullMonthSource!=="official_vahan"&&coverage&&[28,29,30,31].includes(days)&&coverage.expectedDays===days&&coverage.verifiedDays===days;
+    if(!official&&!dailyRollup)return registrationShareMetrics();
+  }
   return registrationShareMetrics(report.periodEv, report.periodIce);
 }
 
@@ -731,53 +741,78 @@ function renderReportDetail(report) {
 }
 
 function renderPeriodRegistrationDetail(report) {
-  const { period, coverage, metrics, trend, quality, cadence } = report.payload;
-  const complete = coverage.verifiedDays === coverage.expectedDays;
-  const official = cadence === "monthly" && report.payload.source?.fullMonthSource === "official_vahan";
-  const values = official || complete ? metrics.period : metrics.subtotal;
-  const label = official || complete ? "" : "Verified days only";
-  const totalSource = official ? "Source: VAHAN monthly total" : "Source: Verified VAHAN daily records";
-  const observedAt = report.payload.source?.fullMonthObservedAt;
-  const checked = Number.isFinite(Date.parse(observedAt))
-    ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(observedAt))
-    : null;
-  const sourceDetails = official
-    ? `Full-month VAHAN Public Dashboard total for active two-, three- and four-wheelers. ${checked ? `Checked ${checked} (IST). ` : ""}Daily coverage is shown separately below.`
-    : complete
-      ? "Sum of the verified daily records for the full period."
-      : "Subtotal from verified days only. Missing days are not counted as zero.";
-  const periodShare = official || complete ? registrationShareMetrics(metrics.period?.ev, metrics.period?.ice).share : null;
-  const apiBase = report.monitored ? "/api/rto-reports/monitored" : "/api/rto-reports";
-  reportDetail.innerHTML = `
+  const { period, quality, cadence } = report.payload;
+  const evidence=prepareRtoPeriodEvidence(report.payload);
+  if(!evidence){renderEmptyDetail("Registration evidence unavailable","The saved report does not provide a valid complete calendar period.");return;}
+  const {complete,official,values,rows,verifiedDays,expectedDays,declaredMatches}=evidence;
+  const label=official||complete?"":"Verified days only";
+  const totalSource=official?"Source: VAHAN monthly total":verifiedDays?"Source: Verified VAHAN daily records":"Source: Daily evidence unavailable";
+  const observedAt=report.payload.source?.fullMonthObservedAt,kind=report.payload.source?.fullMonthReceiptKind;
+  const checked=official&&Number.isFinite(Date.parse(observedAt))?new Intl.DateTimeFormat("en-IN",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"}).format(new Date(observedAt)):null;
+  const sourceDetails=official?`Full-month VAHAN Public Dashboard total for active two-, three- and four-wheelers. Six ${kind==="full_receipts"?"source receipts":"saved source-scope summaries"} reconcile. ${checked?`Checked ${checked} (IST). `:""}Daily coverage is shown separately below.`
+    :complete?"Sum of the verified daily records for the full period.":"Subtotal from verified days only. Missing days are not counted as zero.";
+  const periodShare=official||complete?registrationShareMetrics(values.ev,values.ice).share:null;
+  const apiBase=report.monitored?"/api/rto-reports/monitored":"/api/rto-reports";
+  const warnings=Array.isArray(quality?.warnings)?quality.warnings.filter(value=>typeof value==="string"):[];
+  if(!declaredMatches)warnings.push("Saved daily coverage or subtotal does not reconcile. Only verified matching daily rows are shown.");
+  if(report.payload.source?.fullMonthSource==="official_vahan"&&!official)warnings.push("The previous official monthly total lacks reconciled source-receipt evidence and is withheld.");
+  const summary=official?`${fmt(values.total)} full-month registrations reconciled from six saved VAHAN source scopes. ${verifiedDays} of ${expectedDays} Daily days verified.`:complete?`${fmt(values.total)} registrations across all ${expectedDays} verified days.`:
+    values.total!==null?`${fmt(values.total)} registrations across ${verifiedDays} of ${expectedDays} verified days.`:`No verified registration subtotal for this saved period.`;
+  const offset=(new Date(rows[0].date+"T00:00:00Z").getUTCDay()+6)%7;
+  const displayStatus=!official&&!complete&&(!declaredMatches||verifiedDays===0)?"needs_review":report.status;
+  reportDetail.innerHTML=`
     <header class="rto-report-detail-head">
       <div><span class="panel-kicker">${escapeHtml(report.state)} | ${escapeHtml(period.label)}</span>
-        <h2>${escapeHtml(report.rto)}</h2><p>${escapeHtml(report.payload.summary)}</p></div>
+        <h2>${escapeHtml(report.rto)}</h2><p>${escapeHtml(summary)}</p></div>
       <div class="rto-report-detail-actions">
-        <span class="status-pill ${statusClass(report.status)}">${escapeHtml(statusLabel(report.status))}</span>
+        <span class="status-pill ${statusClass(displayStatus)}">${escapeHtml(statusLabel(displayStatus))}</span>
         <a class="secondary-action" href="${apiBase}/${report.id}/csv">CSV</a>
         <a class="secondary-action" href="${apiBase}/${report.id}/pdf">PDF</a>
       </div>
     </header>
     <section class="rto-report-metrics" aria-label="Headline metrics">
-      ${metricBlock(official || complete ? "Total registrations" : "Registration subtotal", values.total, totalSource, sourceDetails)}
-      ${metricBlock("EV registrations", values.ev, label)}
-      ${metricBlock("ICE registrations", values.ice, label)}
-      ${metricBlock(cadence === "monthly" ? "Full-month EV share" : "Full-week EV share",
-        periodShare === null ? "Unavailable" : `${periodShare.toFixed(2)}%`, "Active 2W, 3W and 4W")}
+      ${metricBlock(official||complete?"Total registrations":"Registration subtotal",values.total,totalSource,sourceDetails)}
+      ${metricBlock("EV registrations",values.ev,label)}
+      ${metricBlock("ICE registrations",values.ice,label)}
+      ${metricBlock(cadence==="monthly"?"Full-month EV share":"Full-week EV share",periodShare===null?"Unavailable":`${periodShare.toFixed(2)}%`,"Active 2W, 3W and 4W")}
     </section>
-    ${quality.warnings.map((warning) => `<p class="rto-report-quality">${escapeHtml(warning)}</p>`).join("")}
-    ${cadence === "monthly" ? renderMonthlyEvChange(report.payload.evCategoryChange) : ""}
+    ${warnings.map(warning=>`<p class="rto-report-quality">${escapeHtml(warning)}</p>`).join("")}
+    ${cadence==="monthly"?renderMonthlyEvChange(official&&validMonthlyEvChange(report.payload.evCategoryChange,values.ev,period.end.slice(0,7))?report.payload.evCategoryChange:null):""}
     <section class="rto-report-evidence">
-      <div class="rto-report-section-head"><div><h3>${escapeHtml(cadence === "weekly" ? "Weekly registrations" : "Monthly registrations")}</h3>
-      <span>${fmt(coverage.verifiedDays)} of ${fmt(coverage.expectedDays)} days verified · Calendar dates in IST</span></div></div>
+      <div class="rto-report-section-head"><div><h3>${escapeHtml(cadence==="weekly"?"Weekly registrations":"Monthly registrations")}</h3>
+      <span>${fmt(verifiedDays)} of ${fmt(expectedDays)} days verified · Calendar dates in IST</span></div></div>
+      <div class="rto-evidence-calendar">
+        <h4>Daily evidence calendar</h4>
+        <p>Select a day to inspect its exact saved row. Grey days have no verified Daily evidence.</p>
+        <div class="rto-evidence-calendar-grid" role="group" aria-label="Daily evidence by date">
+          ${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day=>`<span class="rto-evidence-weekday" aria-hidden="true">${day}</span>`).join("")}
+          ${Array.from({length:offset},()=>`<span aria-hidden="true"></span>`).join("")}
+          ${rows.map(row=>`<button type="button" class="rto-evidence-day ${row.status}" data-period-day="${row.date}" aria-label="${escapeHtml(longDate(row.date)+": "+(row.status==="unavailable"?"Unavailable":row.status==="correction"?"Source correction "+signed(row.total):fmt(row.total)+" verified registrations"))}"><span>${Number(row.date.slice(-2))}</span><strong>${row.total===null?"—":escapeHtml(fmt(row.total))}</strong></button>`).join("")}
+        </div>
+        <div class="rto-evidence-calendar-legend"><span>Verified</span><span>Source correction</span><span>Unavailable</span></div>
+      </div>
+      ${verifiedDays?`<details class="rto-period-trend"><summary>View Daily registration trend</summary><div class="rto-report-trend">${trendSvg(rows,true)}</div></details>`:""}
       <div class="rto-report-table-wrap"><table class="rto-report-table">
         <thead><tr><th>Date</th><th>EV</th><th>ICE</th><th>Total</th><th>Evidence</th></tr></thead>
-        <tbody>${trend.map((point) => `<tr><th scope="row">${escapeHtml(longDate(point.date))}</th>
+        <tbody>${rows.map(point=>`<tr tabindex="-1" data-period-row="${point.date}"><th scope="row">${escapeHtml(longDate(point.date))}</th>
           <td>${fmt(point.ev)}</td><td>${fmt(point.ice)}</td><td>${fmt(point.total)}</td>
-          <td>${escapeHtml(point.reason ?? (point.status === "correction" ? "Source correction" : "Verified"))}</td>
+          <td>${escapeHtml(point.reason)}</td>
         </tr>`).join("")}</tbody>
       </table></div>
     </section>`;
+  for(const button of reportDetail.querySelectorAll("[data-period-day]"))button.addEventListener("click",()=>{
+    const row=reportDetail.querySelector(`[data-period-row="${button.dataset.periodDay}"]`);
+    if(!row)return;
+    for(const old of reportDetail.querySelectorAll(".rto-period-day-selected"))old.classList.remove("rto-period-day-selected");
+    row.classList.add("rto-period-day-selected");row.focus();row.scrollIntoView({block:"nearest"});
+  });
+  for(const button of reportDetail.querySelectorAll("[data-trend-focus]"))button.addEventListener("click",()=>{
+    const focus=button.dataset.trendFocus||null;
+    state.trendFocus=state.trendFocus===focus?null:focus;
+    renderPeriodRegistrationDetail(report);
+    const details=reportDetail.querySelector(".rto-period-trend");if(details)details.open=true;
+    reportDetail.querySelector(`button[data-trend-focus="${focus??""}"]`)?.focus();
+  });
 }
 
 function renderMonthlyEvChange(change) {
