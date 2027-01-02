@@ -5326,7 +5326,7 @@ export function mapSummaryPayload(rows, filters, liveRefresh = null) {
       availableStates: states.filter(item => targets.has(item.state) && item.status === "complete").length,
       totalStates: targets.size,
       rowCount: resultRows.length,
-      latestMonth: freshness(rows).latestMonth,
+      latestMonth: freshness(resultRows).latestMonth,
       observationWindow: mapObservationWindow(states.filter(state=>targets.has(state.state))),
     },
     liveRefresh,
@@ -5346,6 +5346,7 @@ function mapRefreshInfo(job) {
     status: job.status,
     requiredMonths: job.requiredMonths,
     error: job.error ?? null,
+    heldFreshMonthCount: job.heldFreshMonths?.length??0,
     savedStateCount: job.savedStateCount ?? null,
     fetchStateCount: job.progress?.totalStates ?? null,
     progress: job.progress,
@@ -5495,10 +5496,72 @@ export function freshMapGroupsForFilters(filters) {
   );
 }
 
-export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null, runScraper=runScraperForMapFiltersWithProgress, saveRows=queueScrapedRowsPersistence }) {
+// A Map group is an exact state/year/month/vehicle/fuel source scope. It
+// has the same identity and count contract as the ordinary registration
+// scraper, including every requested fuel and no inferred zeros.
+export function validatedMapRefreshRows(filters, group, run) {
+  if (!group || group.dimension === "maker" || group.states?.length!==1 || filters.rto || filters.rtoSearch) throw new Error("Invalid Map registration source scope.");
+  const state=normalizeMapStateName(group.states[0]);
+  const sameMonths=(a,b)=>Array.isArray(a)&&a.length===b.length&&[...a].sort((x,y)=>x-y).every((value,index)=>value===[...b].sort((x,y)=>x-y)[index]);
+  if(!VAHAN_FETCH_STATES.includes(state)||!run||run.dimension&&run.dimension!=="fuel"||normalizeMapStateName(run.state)!==state||run.year!==group.year||!sameMonths(run.months,group.months))throw new Error("Map scraper response did not match the requested state, year or months.");
+  const fuelTypes=group.filters?.fuelFilters??mapExactFuelTypes(filters);
+  const scope={...filters,...group.filters,state,rto:null,rtoSearch:null,fuelSegment:null,fuelType:null,fuelFilters:fuelTypes,selectedFuelTypes:fuelTypes};
+  const rows=validatedRollingRefreshRows(scope,[{year:group.year,months:group.months}],[run]);
+  if(rows.some(row=>!row.source_url||typeof row.source_url!=="string"||FILTER_CONTEXT_FIELDS.some(field=>typeof row[field]!=="string"||!row[field].trim()))||
+      new Set(rows.map(row=>row.source_url)).size!==1) throw new Error("Map scraper returned missing or inconsistent source/filter evidence.");
+  for(const month of group.months){
+    const period=monthKey(group.year,month);
+    const audited=auditMapRegistrationPeriod(rows,{from:period,to:period,context:filterContext(scope),fuelTypes});
+    if(audited.status!=="complete")throw new Error("Map scraper did not return a complete, coherent registration observation.");
+  }
+  return rows;
+}
+
+// Keep the last coherent state-month visible while its independently fetched
+// all-fuel and battery-EV scopes are being saved. A fresh total alone must
+// not erase a previously complete EV-share observation or mix windows.
+export function coherentMapDisplayRows(baseRows, candidateRows, filters, groups) {
+  const scope={...filters,from:null,to:null,rto:ALL_RTO,rtoSearch:null};
+  const context=filterContext(filters);
+  const key=row=>JSON.stringify([normalizeMapStateName(row.state),row.year,row.month]);
+  const planned=new Set(groups.flatMap(group=>(group.states??[]).flatMap(state=>group.months.map(month=>JSON.stringify([normalizeMapStateName(state),group.year,month])))));
+  const bucket=rows=>{
+    const result=new Map();
+    for(const row of filterMapRows(rows,scope)){
+      if(!planned.has(key(row)))continue;
+      if(!result.has(key(row)))result.set(key(row),[]);
+      result.get(key(row)).push(row);
+    }
+    return result;
+  };
+  const base=bucket(baseRows),current=bucket(candidateRows),chosen=[],held=[],replaced=new Set();
+  const audit=(rows,state,period)=>filters.metric==="ev_share"
+    ? auditMapStateEvidence(rows,{states:[state],from:period,to:period,context})[0]
+    : auditMapRegistrationPeriod(rows,{from:period,to:period,context,fuelTypes:mapExactFuelTypes(filters)});
+  for(const [id,rows] of current){
+    const [state,year,month]=JSON.parse(id);
+    const period=monthKey(year,month);
+    const next=audit(rows,state,period);
+    if(next?.status!=="complete"){held.push({state,month:period});continue;}
+    const old=base.get(id)??[];
+    const previous=audit(old,state,period);
+    const oldTime=evidenceWindow(old.map(row=>row.scraped_at)).from;
+    const nextTime=evidenceWindow(rows.map(row=>row.scraped_at)).from;
+    if(previous?.status==="complete"&&oldTime&&nextTime&&Date.parse(nextTime)<Date.parse(oldTime))continue;
+    replaced.add(id);chosen.push(...rows);
+  }
+  const sideMatches=row=>["vehicle_category_filter","norms_filter","vehicle_class_filter"].every(field=>(row[field]??ALL_FILTER)===context[field]);
+  const matchesContext=row=>(row.fuel_filter??ALL_FILTER)===context.fuel_filter ||
+    filters.metric==="ev_share"&&(row.fuel_filter??ALL_FILTER)===MAP_EV_FUEL_CONTEXT;
+  const retained=baseRows.filter(row=>!(row.rto===ALL_RTO&&replaced.has(key(row))&&sideMatches(row)&&matchesContext(row)));
+  // Preserve untouched conflicting/duplicate base rows for the evidence auditor.
+  return {rows:[...retained,...chosen],held};
+}
+
+export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null, runScraper=runScraperForMapFiltersWithProgress, saveRows=queueScrapedRowsPersistence, validateMapScopes=true }) {
   cleanupRefreshJobs();
   const effectiveGroups = availableMonthGroups(groups);
-  const admissionKey = JSON.stringify({ filters, groups:effectiveGroups, repair:repair?.key??null, repairBatches });
+  const admissionKey = JSON.stringify({ filters, groups:effectiveGroups, repair:repair?.key??null, repairBatches, validateMapScopes });
   const existing = [...mapRefreshJobs.values()].find(job=>activeRefreshJob(job)&&job.admissionKey===admissionKey);
   if(existing)return existing;
   const admission = reserveRefreshSlot(mapRefreshJobs,{
@@ -5518,6 +5581,7 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
     admissionKey,
     status: "pending",
     filters,
+    validateMapScopes,
     groups: effectiveGroups,
     baseRows,
     liveRows: [],
@@ -5536,8 +5600,77 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
 
   job.promise = (async () => {
     try {
-      const saveRun = (run) => {
-        // Long automatic sweeps do not need to keep the scraper's raw output in memory.
+      const planned=repairBatches?repairBatches.flatMap(batch=>availableMonthGroups(batch)):effectiveGroups;
+      let groupIndex=0;
+      const statesCompleted = new Map();
+      for(const group of planned) for(const state of group.states??[]) statesCompleted.set(normalizeMapStateName(state),(statesCompleted.get(normalizeMapStateName(state))??0)+1);
+      const syncVerifiedMapProgress = () => {
+        if(!validateMapScopes)return;
+        for(const item of job.progress.states){
+          const plannedCount=statesCompleted.get(item.state)??0;
+          const saves=job.saveStatuses.filter(save=>save.state===item.state);
+          const terminal=saves.filter(save=>["saved","failed"].includes(save.status));
+          const failures=terminal.filter(save=>save.status==="failed");
+          item.rowsScraped=terminal.filter(save=>save.status==="saved").reduce((sum,save)=>sum+save.rowsSaved,0);
+          item.error=failures.at(-1)?.error??null;
+          if(plannedCount&&terminal.length===plannedCount)item.status=failures.length?"failed":"complete";
+          else if(saves.length||item.status==="running")item.status="running";
+          else item.status="pending";
+        }
+        if(job.progress.currentState&&!job.progress.states.some(item=>item.state===job.progress.currentState&&item.status==="running"))job.progress.currentState=null;
+        job.progress.currentState??=job.progress.states.find(item=>item.status==="running")?.state??null;
+        updateMapProgressCounts(job.progress);
+      };
+      const pendingPairs=new Map();
+      const markFailed=(entries,error)=>{
+        for(const {save} of entries){save.status="failed";save.error=save.error??safeErrorMessage(error);}
+        syncVerifiedMapProgress();
+      };
+      const checkMapPair=(entries,rows)=>{
+        if(entries.length!==2||entries.some(({run})=>!run.success))throw new Error("One of the required Map total/EV source scopes was unavailable. Neither scope was saved.");
+        const contexts=new Set(entries.map(({run})=>run.rows[0]?.fuel_filter));
+        if(contexts.size!==2||!contexts.has(ALL_FILTER)||!contexts.has(MAP_EV_FUEL_CONTEXT))throw new Error("Map EV share needs one all-fuel and one exact battery-EV source scope.");
+        const {group,run}=entries[0];
+        for(const month of group.months){
+          const period=monthKey(group.year,month);
+          const audit=auditMapStateEvidence(rows,{states:[run.state],from:period,to:period,context:filterContext(filters)})[0];
+          if(audit?.status!=="complete")throw new Error("Map total and battery-EV scopes did not reconcile in the same observation window. Last complete saved evidence retained.");
+        }
+      };
+      const persistMapEntries=(entries,{pair=false}={})=>{
+        const combined=entries.flatMap(({run})=>run.rows);
+        if(pair){try{checkMapPair(entries,combined);}catch(error){markFailed(entries,error);return;}}
+        for(const {save} of entries)save.status="pending";
+        syncVerifiedMapProgress();
+        // One paired write uses the existing guarded DB/cache transaction.
+        // Neither total nor battery-EV replaces the saved context alone.
+        const saveTask=Promise.resolve().then(()=>saveRows(combined)).then(result=>{
+          if(result.skipped||result.databaseSaved===false)throw new Error("Map source rows were not saved.");
+          const identity=row=>JSON.stringify([normalizeMapStateName(row.state),row.rto,row.year,row.month,row.fuel_type,...FILTER_CONTEXT_FIELDS.map(field=>row[field]??ALL_FILTER)]);
+          const authoritative=result.savedRows??combined;
+          const persisted=entries.map(({group,run})=>{
+            const allowed=new Set(run.rows.map(identity));
+            return validatedMapRefreshRows(filters,group,{...run,rows:authoritative.filter(row=>allowed.has(identity(row)))});
+          });
+          if(pair)checkMapPair(entries,persisted.flat());
+          entries.forEach(({save},index)=>{save.status="saved";save.rowsSaved=persisted[index].length;});
+          job.liveRows=mergeRegistrationRows(job.liveRows,persisted.flat());
+        }).catch(error=>markFailed(entries,error)).finally(syncVerifiedMapProgress);
+        job.saveTasks.push(saveTask);
+      };
+      const saveRun = (raw) => {
+        const group=planned[groupIndex++];
+        let run = raw;
+        if(validateMapScopes){
+          try {
+            const accepted=validatedMapRefreshRows(filters,group,raw);
+            run={...raw,state:normalizeMapStateName(group.states[0]),rows:accepted};
+          } catch(error) {
+            run={state:group?.states?.[0]??null,dimension:"fuel",year:group?.year??raw?.year,months:group?.months??raw?.months??[],
+              success:false,rows:[],error:error.message};
+          }
+        }
+        // Long automatic sweeps do not need to keep the scraper's raw output.
         if (repairBatches) {
           const { stdout, stderr, ...result } = run;
           job.runs.push(result);
@@ -5546,26 +5679,41 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
         }
         const isMakerRun = run.dimension === "maker";
         const save = {
-          state: run.state ?? null,
+          state: run.state ? normalizeMapStateName(run.state) : null,
           dimension: run.dimension ?? "fuel",
           year: run.year,
           months: run.months,
-          status: run.rows?.length ? "pending" : "skipped",
+          status: validateMapScopes&&!run.success ? "failed" : run.rows?.length ? "pending" : "skipped",
           rowsSaved: 0,
-          error: null,
+          error: validateMapScopes&&!run.success ? run.error??"Source evidence unavailable." : null,
         };
         job.saveStatuses.push(save);
+        const entry={group,run,save};
+        if(validateMapScopes){
+          if(filters.metric==="ev_share"&&group){
+            const key=JSON.stringify([save.state,group.year,[...group.months].sort((a,b)=>a-b)]);
+            const entries=pendingPairs.get(key)??[];
+            entries.push(entry);pendingPairs.set(key,entries);
+            if(run.success)save.status="waiting";
+            if(entries.length===2){
+              pendingPairs.delete(key);
+              persistMapEntries(entries,{pair:true});
+            }
+          }else if(run.success){
+            persistMapEntries([entry]);
+          }
+          syncVerifiedMapProgress();
+          return;
+        }
+        // Separate retired monthly-report pipeline: keep existing maker/RTO
+        // behavior outside the Map's state registration evidence contract.
         if (run.rows?.length) {
-          const saveTask = (isMakerRun ? queueScrapedMakerRowsPersistence(run.rows) : saveRows(run.rows))
-            .then((result) => {
+          const saveTask = Promise.resolve().then(()=>isMakerRun ? queueScrapedMakerRowsPersistence(run.rows) : saveRows(run.rows))
+            .then(result => {
               save.status = result.skipped ? "skipped" : "saved";
               save.rowsSaved = result.count ?? 0;
               if (!isMakerRun && !result.skipped) job.liveRows = mergeRegistrationRows(job.liveRows,result.savedRows??run.rows);
-            })
-            .catch((error) => {
-              save.status = "failed";
-              save.error = error.message;
-            });
+            }).catch(error=>{save.status="failed";save.error=safeErrorMessage(error);});
           job.saveTasks.push(saveTask);
         }
       };
@@ -5576,6 +5724,10 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
         }
       } else {
         await runScraper(filters, effectiveGroups, job.progress, saveRun);
+      }
+      if(validateMapScopes){
+        while(groupIndex<planned.length)saveRun({success:false,rows:[],error:"Map source response missing."});
+        for(const entries of pendingPairs.values())markFailed(entries,new Error("Map total or battery-EV companion response missing. Neither scope was saved."));
       }
       const runs = job.runs;
       const freshRows = runs.filter((run) => run.dimension !== "maker").flatMap((run) => run.rows ?? []);
@@ -5590,11 +5742,13 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
       await Promise.allSettled(job.saveTasks);
       if (freshRows.length && hasDatabaseUrl()) dataCache = null;
       const failedSaves = job.saveStatuses.filter(save=>save.status==="failed");
-      const combinedRows = hasDatabaseUrl() && failedSaves.length
-        ? await loadRegistrationRowsFromDb()
-        : mergeRegistrationRows(baseRows,job.liveRows);
-      job.status = runs.some((run) => !run.success) || failedSaves.length ? "failed" : "complete";
-      job.error = job.status === "failed" ? failedSaves[0]?.error ?? runs.find((run) => !run.success)?.error ?? "One or more VAHAN scrape runs failed." : null;
+      const authoritativeRows = hasDatabaseUrl() && failedSaves.length ? await loadRegistrationRowsFromDb() : job.liveRows;
+      const display = validateMapScopes ? coherentMapDisplayRows(baseRows,authoritativeRows,filters,effectiveGroups) : {rows:hasDatabaseUrl()&&failedSaves.length?authoritativeRows:mergeRegistrationRows(baseRows,job.liveRows),held:[]};
+      const combinedRows=display.rows;
+      job.heldFreshMonths=display.held;
+      job.status = runs.some((run) => !run.success) || failedSaves.length || display.held.length ? "failed" : "complete";
+      job.error = job.status === "failed" ? failedSaves[0]?.error ?? runs.find((run) => !run.success)?.error ??
+        (display.held.length?"Freshly saved scopes did not form a coherent state-month observation. Last complete saved evidence retained.":"One or more VAHAN scrape runs failed.") : null;
       if (job.status === "failed" && !job.repair) {
         const failedRuns = runs.filter((run) => !run.success);
         notifyTelegramAlert([
@@ -5612,6 +5766,11 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
       await Promise.allSettled(job.saveTasks);
       job.status = "failed";
       job.error = error.message;
+      if(job.validateMapScopes){
+        for(const save of job.saveStatuses)if(save.status==="waiting"||save.status==="pending"){save.status="failed";save.error=error.message;}
+        for(const state of job.progress.states)if(state.status==="waiting"||state.status==="running"||state.status==="pending"){state.status="failed";state.error=error.message;}
+        updateMapProgressCounts(job.progress);
+      }
       if (!job.repair) notifyTelegramAlert([
         "Map refresh failed.",
         `Scope: ${describeFilters(filters)}`,
@@ -5626,8 +5785,8 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
   return job;
 }
 
-function mapRefreshDisplayRows(job) {
-  return mergeRegistrationRows(job.baseRows, job.liveRows);
+export function mapRefreshDisplayRows(job) {
+  return job.validateMapScopes ? coherentMapDisplayRows(job.baseRows,job.liveRows,job.filters,job.groups).rows : mergeRegistrationRows(job.baseRows,job.liveRows);
 }
 
 function summarizeMapStateRows(rows, filters = {}) {
@@ -7463,6 +7622,9 @@ async function monthlySalesRecentRefresh(input = {}) {
     baseRows: rows,
     groups,
     savedStateCount,
+    // The retired monthly-sales pipeline also uses makers and RTO contexts;
+    // this new state-only gate is for the user-facing Map endpoints.
+    validateMapScopes:false,
   });
 
   const refreshParts = [

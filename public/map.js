@@ -233,7 +233,8 @@ function mapIssueLabel(issue) {
     missing_capture_time: "source date missing",
     future_capture_time: "source date is in the future",
     unclosed_month_capture: "saved before the requested month ended",
-    scope_timestamp_mismatch: "total and EV counts were saved at different times",
+    scope_timestamp_mismatch: "matching counts were saved at different times",
+    scope_source_mismatch: "matching counts came from different saved sources",
     stale_current_month: "current month needs a refresh",
   })[issue] ?? "source evidence incomplete";
 }

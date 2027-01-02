@@ -11,10 +11,10 @@ let calls=0;
 const runScraper=async(filters,groups,progress,saveRun)=>{
   calls++;
   await hold;
-  for(const group of groups)saveRun({year:group.year,months:group.months,success:true,rows:[]});
+  for(const group of groups)saveRun({state:group.states[0],year:group.year,months:group.months,success:true,rows:group.months.map(month=>({state:group.states[0],year:group.year,month,rto:'All Vahan4 Running Office',fuel_type:'ALL',fuel_filter:'ALL',vehicle_category_filter:'ALL',vehicle_class_filter:'ALL',norms_filter:'ALL',vehicle_count:0,scraped_at:'2026-12-01T01:00:00Z',source_url:'https://example.invalid/fixture'}))});
 };
 const filters=mapFiltersFromQuery('Vehicle registrations across India',{from:'2026-10',to:'2026-10'});
-const options={filters,baseRows:[],groups:[{year:2026,months:[10],states:['Delhi'],label:'Delhi total'}],runScraper};
+const options={filters,baseRows:[],groups:[{year:2026,months:[10],states:['Delhi'],label:'Delhi total'}],runScraper,saveRows:async rows=>({skipped:false,count:rows.length,savedRows:rows})};
 const first=startMapRefreshJob(options);
 const same=startMapRefreshJob({...options,filters:{...filters}});
 assert.equal(first.id,same.id);
@@ -27,4 +27,4 @@ assert.equal(first.status,'complete');assert.ok(first.payload);
 const next=startMapRefreshJob(another);await next.promise;
 assert.equal(calls,2);assert.notEqual(next.id,first.id);
 assert.match(next.id,/^[0-9a-f-]{36}$/);
-console.log('Actual Map admission fixture: same active scope reused, other scope held with 409, next job admitted after finish. No source requests or saved rows.');
+console.log('Actual Map admission fixture: same active scope reused, other scope held with 409, next job admitted after finish. No source requests or database/CSV writes.');

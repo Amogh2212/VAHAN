@@ -45,7 +45,7 @@
     "check:registration-freshness:db": "node scripts/registration-freshness-db-check.mjs",
     "check:cross-page-consistency": "node scripts/cross-page-consistency-check.mjs",
     "check:national-consistency": "node scripts/national-consistency-check.mjs",
-    "check:map-evidence": "node scripts/map-evidence-unit-check.mjs && node scripts/map-positive-scope-check.mjs",
+    "check:map-evidence": "node scripts/map-evidence-unit-check.mjs && node scripts/map-positive-scope-check.mjs && node scripts/map-source-scope-check.mjs",
     "audit:map-evidence": "node scripts/audit-map-evidence.mjs",
     "verify:map-source": "node scripts/verify-map-source.mjs",
     "check:query-agent-shadow": "node scripts/query-agent-shadow-unit-check.mjs",

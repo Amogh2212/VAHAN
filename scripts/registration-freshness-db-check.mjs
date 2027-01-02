@@ -17,7 +17,7 @@ process.env.TEST_CURRENT_MONTH="2026-11";
 process.env.VAHAN_ROLLING_QUERY_REFRESH="1";
 process.env.VAHAN_DISABLE_LIVE_REFRESH="0";
 process.env.QUERY_AGENT_MODE="off";
-const { dashboardPayload, queryData, waitForQueryRefresh, persistScrapedRows }=await import("../server.mjs");
+const { dashboardPayload, queryData, waitForQueryRefresh, persistScrapedRows,startMapRefreshJob,mapFiltersFromQuery }=await import("../server.mjs");
 
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),"vahan-freshness-"));
@@ -131,6 +131,37 @@ try {
     await rejected(persistScrapedRows(old,{replaceContexts:true,cacheFile}));
     assert.deepEqual(await fs.readFile(cacheFile),before);
     await exact(newer);
+  });
+  await check("Map EV-share total and battery components share one guarded transaction",async()=>{
+    const priorComponents=[row(10,evs[0],10,oldTime,"Delhi"),row(10,evs[1],5,oldTime,"Delhi")];
+    await reset([...old,...priorComponents]);
+    const cacheFile=path.join(directory,"map-pair-cache.csv");
+    const scope=mapFiltersFromQuery("EV share in Delhi in October 2026");
+    const totalGroup={year:2026,months:[10],states:["Delhi"]};
+    const evGroup={...totalGroup,filters:{fuelFilters:evs}};
+    const fresh=[row(10,"ALL",120,newTime,"Delhi"),row(10,evs[0],12,newTime,"Delhi"),row(10,evs[1],8,newTime,"Delhi")];
+    const source=rows=>({state:"Delhi",year:2026,months:[10],dimension:"fuel",success:true,rows});
+    let release,saveCalls=0;
+    const gate=new Promise(resolve=>release=resolve);
+    const job=startMapRefreshJob({filters:scope,baseRows:[delhi,...priorComponents],groups:[totalGroup,evGroup],
+      runScraper:async(_f,_g,_p,emit)=>{emit(source(fresh.slice(0,1)));await gate;emit(source(fresh.slice(1)));},
+      saveRows:async rows=>{saveCalls++;return persistScrapedRows(rows,{cacheFile});}
+    });
+    try{
+      await sleep(20);
+      assert.equal(saveCalls,0);await exact([...old,...priorComponents]);
+    } finally {release();}
+    await job.promise;assert.equal(job.status,"complete");assert.equal(saveCalls,1);
+    assert.deepEqual(fields(await select()),fields([...old,...fresh]));
+    const savedCache=await fs.readFile(cacheFile);
+    const invalid=fresh.map((r,i)=>({...r,vehicle_count:i===1?500:r.vehicle_count,scraped_at:"2026-12-30T06:00:00.000Z"}));
+    const failed=startMapRefreshJob({filters:scope,baseRows:fresh,groups:[totalGroup,evGroup],
+      runScraper:async(_f,_g,_p,emit)=>{emit(source(invalid.slice(0,1)));emit(source(invalid.slice(1)));},
+      saveRows:async rows=>{saveCalls++;return persistScrapedRows(rows,{cacheFile});}
+    });
+    await failed.promise;assert.equal(failed.status,"failed");assert.equal(saveCalls,1);
+    assert.deepEqual(fields(await select()),fields([...old,...fresh]));
+    assert.deepEqual(await fs.readFile(cacheFile),savedCache);
   });
   console.log(`${count} guarded registration DB checks passed`);
 } catch(error){failure=error;console.error(error);}
