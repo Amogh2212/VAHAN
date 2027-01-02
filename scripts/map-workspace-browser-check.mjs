@@ -111,7 +111,7 @@ try {
   await page.locator("summary").filter({ hasText: "Source & coverage" }).click();
   await page.getByText("Interpreted query").waitFor();
   await page.getByRole("button", { name: "Fetch all states" }).click();
-  await page.getByRole("status").filter({ hasText: "Fetch finished" }).waitFor();
+  await page.getByRole("status").filter({ hasText: "Saved coverage is incomplete" }).waitFor();
 
   // The map, picker, and switch must not jump when the legend changes.
   for (const width of [1360, 1050, 768, 390, 320]) {

@@ -14,13 +14,17 @@
   const rows=names.map(state=>{
     const item=byName.get(state);
     const valid=metricKind==='ev_share'&&validRow(item)&&!duplicates.has(state);
-    const reported=metricKind==='registrations'&&item?.status!=='incomplete'&&Number.isSafeInteger(item?.rowCount)&&item.rowCount>0&&safeCount(item.total)&&!duplicates.has(state);
+    const completeRegistrations=metricKind==='registrations'&&item?.registrationEvidence===true&&item.status==='complete'&&safeCount(item.total)&&Number.isSafeInteger(item.rowCount)&&item.rowCount>0&&Array.isArray(item.missingMonths)&&!item.missingMonths.length&&!duplicates.has(state);
+    // Older preview rows have counts without monthly proof. Keep them
+    // visibly reported-only, never upgrade them to complete.
+    const reported=metricKind==='registrations'&&item?.registrationEvidence!==true&&item?.status!=='incomplete'&&Number.isSafeInteger(item?.rowCount)&&item.rowCount>0&&safeCount(item.total)&&!duplicates.has(state);
     const share=valid&&item.total>0?item.evTotal/item.total:null;
-    const measure=valid||reported?metricValue?.({...item,evShare:share}):null;
-    return {state,total:valid||reported?item.total:null,ev:valid?item.evTotal:null,share,
+    const available=valid||reported||completeRegistrations;
+    const measure=available?metricValue?.({...item,evShare:share}):null;
+    return {state,total:available?item.total:null,ev:valid||completeRegistrations&&safeCount(item.evTotal)&&item.evTotal<=item.total?item.evTotal:null,share,
       metric:Number.isFinite(measure)?measure:null,
-      status:reported?'Reported count':!valid?(item&&item.rowCount>0?'Incomplete':'No data'):item.total===0?'Verified zero':'Complete',
-      complete:valid,reported,selected:state===selectedState};
+      status:reported?'Reported count':!available?(item&&item.rowCount>0?'Incomplete':'No data'):item.total===0?'Verified zero':'Complete',
+      complete:valid||completeRegistrations,reported,selected:state===selectedState};
   });
   const q=String(query).trim().toLocaleLowerCase('en-IN');
   const filtered=rows.filter(row=>row.state.toLocaleLowerCase('en-IN').includes(q));
@@ -36,8 +40,8 @@
   return {rows:filtered,completeCount:rows.filter(x=>x.complete).length,reportedCount:rows.filter(x=>x.reported).length,totalCount:names.length,shownCount:filtered.length};
  }
  // CSV is limited to the exact current all-state EV evidence. The Map's
- // registration-count mode has no per-month completeness proof, so it is
- // deliberately excluded; the export never claims a national total.
+ // registration-count mode has a distinct evidence contract, so this EV-share
+ // export deliberately excludes it; the export never claims a national total.
  const monthPattern=/^\d{4}-(?:0[1-9]|1[0-2])$/;
  function exactDate(value){
    if(typeof value!=='string')return false;

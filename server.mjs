@@ -10,7 +10,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { auditMapStateEvidence, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
+import { auditMapStateEvidence, auditMapRegistrationPeriod, MAP_EV_FUELS, MAP_EV_FUEL_CONTEXT } from "./lib/map-evidence.mjs";
 import { canonicalAggregateState, matchesRegistrationState, reconcileAggregateStateAliases } from "./lib/state-aggregate-aliases.mjs";
 import { evidenceWindow, mapObservationWindow } from "./lib/registration-evidence-window.mjs";
 import { activeRefreshJob, reserveRefreshSlot, estimateRefreshWork } from "./lib/refresh-admission.mjs";
@@ -5059,7 +5059,7 @@ function filterRows(rows, filters) {
 function filterMapRows(rows, filters) {
   const requestedContext = filterContext(filters);
   const shouldApplyFuelFilter = filters.metric !== "ev_share";
-  const selectedFuelTypes = new Set((filters.selectedFuelTypes ?? []).map((value) => normalizeLookup(value)));
+  const selectedFuelTypes = new Set(mapExactFuelTypes(filters).map(normalizeLookup));
   const excludedFuelTypes = new Set((filters.excludedFuelTypes ?? []).map((value) => normalizeLookup(value)));
   return reconcileAggregateStateAliases(rows).filter((row) => {
     const key = monthKey(row.year, row.month);
@@ -5071,8 +5071,8 @@ function filterMapRows(rows, filters) {
     if (filters.rtoSearch && !row.rto.toLowerCase().includes(String(filters.rtoSearch).toLowerCase())) return false;
     if (shouldApplyFuelFilter && selectedFuelTypes.size && !selectedFuelTypes.has(normalizeLookup(row.fuel_type))) return false;
     if (shouldApplyFuelFilter && excludedFuelTypes.has(normalizeLookup(row.fuel_type))) return false;
-    if (shouldApplyFuelFilter && filters.fuelSegment && row.fuel_segment !== filters.fuelSegment) return false;
-    if (shouldApplyFuelFilter && filters.fuelType && !row.fuel_type.toLowerCase().includes(filters.fuelType.toLowerCase())) return false;
+    if (shouldApplyFuelFilter && !selectedFuelTypes.size && filters.fuelSegment && row.fuel_segment !== filters.fuelSegment) return false;
+    if (shouldApplyFuelFilter && !selectedFuelTypes.size && filters.fuelType && !row.fuel_type.toLowerCase().includes(filters.fuelType.toLowerCase())) return false;
     for (const field of FILTER_CONTEXT_FIELDS) {
       if (field === "fuel_filter" && filters.metric === "ev_share" && requestedContext[field] === ALL_FILTER &&
         String(row[field] ?? ALL_FILTER) === MAP_EV_FUEL_CONTEXT && MAP_EV_FUELS.includes(row.fuel_type)) continue;
@@ -5085,13 +5085,10 @@ function filterMapRows(rows, filters) {
 
 function hasMapCoverageFor(rows, filters, state, year, month) {
   const requestedContext = filterContext(filters);
-  return rows.some((row) =>
-    normalizeMapStateName(row.state) === state &&
-    row.year === year &&
-    row.month === month &&
-    row.rto === ALL_RTO &&
-    rowMatchesContext(row, requestedContext),
-  );
+  const scope = rows.filter(row=>normalizeMapStateName(row.state) === state && row.year === year && row.month === month && row.rto === ALL_RTO);
+  const period = monthKey(year, month);
+  if (filters.metric === "registrations") return auditMapRegistrationPeriod(scope,{from:period,to:period,context:requestedContext,fuelTypes:mapExactFuelTypes(filters)}).status==="complete";
+  return scope.some(row=>rowMatchesContext(row,requestedContext));
 }
 
 function mapRefreshGroupsForFilters(filters, rows) {
@@ -5099,7 +5096,7 @@ function mapRefreshGroupsForFilters(filters, rows) {
   const groups = availableMonthGroups(monthsByYear(filters.from, filters.to));
   const refreshGroups = [];
   for (const group of groups) {
-    for (const state of orderedMapFetchStates()) {
+    for (const state of mapTargetStates(filters)) {
       const missingMonths = group.months.filter((month) => !hasMapCoverageFor(rows, filters, state, group.year, month));
       if (missingMonths.length) {
         refreshGroups.push({ year: group.year, months: missingMonths, states: [state] });
@@ -5112,12 +5109,12 @@ function mapRefreshGroupsForFilters(filters, rows) {
 function mapSavedStateCount(filters, rows) {
   rows = reconcileAggregateStateAliases(rows);
   if (filters.metric === "ev_share" && filters.from && filters.to) {
-    return auditMapStateEvidence(rows, { states: VAHAN_FETCH_STATES, from: filters.from, to: filters.to, context: filterContext(filters) })
+    return auditMapStateEvidence(rows, { states: mapTargetStates(filters), from: filters.from, to: filters.to, context: filterContext(filters) })
       .filter((item) => item.status === "complete").length;
   }
   const groups = availableMonthGroups(monthsByYear(filters.from, filters.to));
   if (!groups.length) return 0;
-  return VAHAN_FETCH_STATES.filter((state) =>
+  return mapTargetStates(filters).filter((state) =>
     groups.every((group) =>
       group.months.every((month) => hasMapCoverageFor(rows, filters, state, group.year, month)),
     ),
@@ -5232,6 +5229,39 @@ function evShare(evTotal, total) {
   return total > 0 ? evTotal / total : null;
 }
 
+function mapExactFuelTypes(filters = {}) {
+  return uniqueSorted(filters.selectedFuelTypes?.length ? filters.selectedFuelTypes : filters.fuelFilters ?? []);
+}
+
+function mapTargetStates(filters = {}) {
+  const state=filters.state?normalizeMapStateName(filters.state):null;
+  return orderedMapFetchStates().filter(candidate=>!state||candidate===state);
+}
+
+function checkedMapFilters(filters) {
+  if (filters.state && !VAHAN_FETCH_STATES.includes(normalizeMapStateName(filters.state))) throw Object.assign(new Error("Choose a known state or union territory."),{statusCode:422});
+  if (filters.rto || filters.rtoSearch || filters.locationText) throw Object.assign(new Error("Use Dashboard for an exact RTO query. The Map compares state totals; state details include available RTO rows."),{statusCode:422});
+  if (filters.dateError) throw Object.assign(new Error(filters.dateError),{statusCode:400});
+  const month=/^20\d{2}-(?:0[1-9]|1[0-2])$/;
+  if ((filters.from || filters.to) && (!month.test(filters.from??"")||!month.test(filters.to??"")||filters.from>filters.to||filters.to>currentMonthKey())) throw Object.assign(new Error("Choose a valid From and To month, no later than the current month."),{statusCode:400});
+  if (filters.from && dateSpanMonths(filters.from,filters.to)>=MAX_MAP_FETCH_MONTHS) throw Object.assign(new Error(`Map supports up to ${MAX_MAP_FETCH_MONTHS} calendar months. Narrow the date range.`),{statusCode:400});
+  const vocabulary=buildSemanticVocabulary();
+  const result={...filters,state:filters.state?normalizeMapStateName(filters.state):null};
+  for(const field of ["vehicleCategories","vehicleClasses","norms"]){
+    const requested=uniqueSorted(filters[field]??[]),canonical=exactVocabularyLabels(requested,vocabulary[field]);
+    if(canonical.length!==requested.length)throw Object.assign(new Error(`Choose known VAHAN labels for ${field}.`),{statusCode:422});
+    result[field]=uniqueSorted(canonical);
+  }
+  return result;
+}
+
+function mapFuelSelection(values,vocabulary) {
+  const normalized=uniqueSorted(values);
+  const selected=exactVocabularyLabels(normalized,vocabulary.fuelTypes);
+  if(selected.length!==normalized.length||selected.includes("ALL"))throw Object.assign(new Error("Choose exact VAHAN fuel labels."),{statusCode:422});
+  return uniqueSorted(selected);
+}
+
 function mapBaseFilters(url) {
   return queryFiltersFromSearchParams(url.searchParams, { state: null, rto: null, locationText: null });
 }
@@ -5255,24 +5285,8 @@ export function mapFiltersFromUrl(url) {
   const dateSource = dateSources.length > 1 ? "invalid" : dateSources[0];
   mapDateSource(dateSource, fallback);
   if(!query&&requiresDerivedExclusion(fallback))throw Object.assign(new Error("The Map does not support derived negative filters. Use Dashboard."),{statusCode:400});
-  return withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback, { dateSource }) : fallback, url.searchParams.get("vehicleSegment"));
-}
-
-function hasExplicitMapLocation(query, filters = {}) {
-  const normalizedText = normalizeLookup(query ?? "");
-  if (/\b(?:across\s+(?:all\s+)?states|all\s+states|across\s+india|pan\s+india)\b/i.test(normalizedText)) {
-    return false;
-  }
-  if (filters.state) {
-    const statePattern = new RegExp(`\\b${normalizeLookup(filters.state).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-    if (statePattern.test(normalizedText)) return true;
-    return CITY_DB.some((item) => {
-      if (item.state !== filters.state) return false;
-      const aliasPattern = new RegExp(`\\b${normalizeLookup(item.alias).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-      return aliasPattern.test(normalizedText);
-    });
-  }
-  return false;
+  if(!query&&(fallback.fuelFilters?.length||fallback.fuelType||fallback.fuelSegment))throw Object.assign(new Error("Specify a registration query for a selected fuel. EV share always uses both battery-EV fuels over all registrations."),{statusCode:422});
+  return checkedMapFilters(withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback, { dateSource }) : fallback, url.searchParams.get("vehicleSegment")));
 }
 
 function mapAggregateFilters(filters) {
@@ -5281,7 +5295,9 @@ function mapAggregateFilters(filters) {
 }
 
 async function loadMapRows(filters, { rtoScope = "aggregate" } = {}) {
-  const queryFilters = rtoScope === "aggregate" ? mapAggregateFilters(filters) : filters;
+  const scoped = rtoScope === "aggregate" ? mapAggregateFilters(filters) : filters;
+  const queryFilters = filters.metric === "registrations" && mapExactFuelTypes(filters).length
+    ? {...scoped,fuelSegment:null,fuelType:null,selectedFuelTypes:mapExactFuelTypes(filters),fuelFilters:mapExactFuelTypes(filters)} : scoped;
   if (hasDatabaseUrl()) {
     try {
       const baseRows = await queryRegistrationRows(queryFilters, {
@@ -5299,18 +5315,19 @@ async function loadMapRows(filters, { rtoScope = "aggregate" } = {}) {
   return filterMapRows(await loadRows(), queryFilters);
 }
 
-function mapSummaryPayload(rows, filters, liveRefresh = null) {
+export function mapSummaryPayload(rows, filters, liveRefresh = null) {
   const resultRows = filterMapRows(rows, filters);
   const states = summarizeMapStateRows(resultRows, filters);
+  const targets=new Set(mapTargetStates(filters));
   return {
     filters,
     states,
     coverage: {
-      availableStates: states.filter((item) => item.status === "complete" || (!item.status && item.rowCount > 0)).length,
-      totalStates: states.length,
+      availableStates: states.filter(item => targets.has(item.state) && item.status === "complete").length,
+      totalStates: targets.size,
       rowCount: resultRows.length,
       latestMonth: freshness(rows).latestMonth,
-      observationWindow: filters.metric === "ev_share" ? mapObservationWindow(states) : null,
+      observationWindow: mapObservationWindow(states.filter(state=>targets.has(state.state))),
     },
     liveRefresh,
   };
@@ -5355,9 +5372,11 @@ function mapRefreshInfo(job) {
   };
 }
 
-function mapSavedRefreshInfo(groups) {
-  const progress = createMapProgress(groups.map((group) => ({ ...group, states: VAHAN_FETCH_STATES })));
-  for (const state of progress.states) state.status = "complete";
+function mapSavedRefreshInfo(groups, snapshot = null) {
+  const targetStates=snapshot?mapTargetStates(snapshot.filters):VAHAN_FETCH_STATES;
+  const completeStates=snapshot?new Set(snapshot.states.filter(state=>state.status==="complete").map(state=>state.state)):new Set(targetStates);
+  const progress = createMapProgress(groups.map((group) => ({ ...group, states: targetStates })));
+  for (const state of progress.states) state.status = completeStates.has(state.state)?"complete":"unavailable";
   updateMapProgressCounts(progress);
   return {
     jobId: null,
@@ -5365,7 +5384,7 @@ function mapSavedRefreshInfo(groups) {
     source: "saved",
     requiredMonths: groups.flatMap((group) => group.months.map((month) => monthKey(group.year, month))),
     error: null,
-    savedStateCount: VAHAN_FETCH_STATES.length,
+    savedStateCount: progress.completedStates,
     fetchStateCount: 0,
     progress,
     scraper: { runs: [] },
@@ -5374,53 +5393,62 @@ function mapSavedRefreshInfo(groups) {
 
 export function mapFiltersFromQuery(query, fallback = {}, { dateSource } = {}) {
   const preferControls = mapDateSource(dateSource, fallback);
-  if (exactDayRequest(query)) {
-    const error = new Error("The Map supports whole calendar months, not daily dates. Choose a month such as November 2026.");
-    error.statusCode = 400;
-    throw error;
+  if (exactDayRequest(query)) throw Object.assign(new Error("The Map supports whole calendar months, not daily dates. Choose a month such as November 2026."),{statusCode:400});
+  const vocabulary=buildSemanticVocabulary();
+  const parsed=interpretDashboardQuery(query??"",vocabulary);
+  const interpreted=parsed.filters;
+  if (interpreted.locationError) throw Object.assign(new Error(interpreted.locationError),{statusCode:422,details:{matchedLocations:interpreted.matchedLocations,explicitRtoCodes:interpreted.explicitRtoCodes}});
+  if (interpreted.dateError) throw Object.assign(new Error(interpreted.dateError),{statusCode:400,details:{dateInterpretation:interpreted.dateInterpretation}});
+  if (parsed.conflicts.length) {
+    const conflict=parsed.conflicts[0];
+    throw Object.assign(new Error(conflict.message||"Choose an unambiguous Map query."),{statusCode:conflict.statusCode??422});
   }
-  const ruleFilters = decodeWithRules(query ?? "");
-  const interpreted=deterministicInterpretationFilters(query??"",ruleFilters,buildSemanticVocabulary());
-  if(requiresDerivedExclusion(interpreted)||(!ruleFilters.fuelSegment&&!ruleFilters.fuelType&&requiresDerivedExclusion(fallback))||interpreted.excludedVehicleGroups?.length){
+  if(requiresDerivedExclusion(interpreted)||(!interpreted.fuelSegment&&!interpreted.fuelType&&requiresDerivedExclusion(fallback))||interpreted.excludedVehicleGroups?.length)
     throw Object.assign(new Error("The Map does not yet support derived negative filters. Use Dashboard for an exact exclusion query."),{statusCode:400});
-  }
-  if (ruleFilters.locationError) {
-    const error = new Error(ruleFilters.locationError);
-    error.statusCode = 422;
-    error.details = {
-      matchedLocations: ruleFilters.matchedLocations,
-      explicitRtoCodes: ruleFilters.explicitRtoCodes,
-    };
-    throw error;
-  }
-  if (ruleFilters.dateError) {
-    const error = new Error(ruleFilters.dateError);
-    error.statusCode = 400;
-    error.details = { dateInterpretation: ruleFilters.dateInterpretation };
-    throw error;
-  }
-  const isEvShareQuery = /\b(?:ev|electric)\s+share\b/i.test(query ?? "") ||
-    /\bshare\b.*\b(?:ev|electric)\b/i.test(query ?? "");
-  const hasLocation = hasExplicitMapLocation(query, ruleFilters);
-  const nationalLocation = ruleFilters.locationSource === "national";
-  return clampFutureDateRange({
+  // The map only supports all-fuel battery-EV share, and exact positive
+  // registration scopes. A pure-EV-only share, petrol share, ICE or unknown
+  // location/qualifier cannot be silently widened to all registrations.
+  const isEvShareQuery = /\b(?:ev|electric)\s+share\b/i.test(query ?? "") || /\bshare\b.*\b(?:ev|electric)\b/i.test(query ?? "");
+  const asksShare=/\bshare\b/i.test(query??"");
+  const semanticFuels=mapFuelSelection(interpreted.selectedFuelTypes??[],vocabulary);
+  const checkboxFuels=mapFuelSelection(interpreted.fuelFilters??[],vocabulary);
+  if(semanticFuels.length&&checkboxFuels.length&&checkboxFuels.some(label=>!semanticFuels.includes(label)))throw Object.assign(new Error("The fuel label and checkbox selection disagree. Choose exact matching fuels."),{statusCode:422});
+  const selected=semanticFuels.length?semanticFuels:checkboxFuels;
+  const requestedFuels=selected.length?selected:mapFuelSelection(fallback.selectedFuelTypes?.length?fallback.selectedFuelTypes:fallback.fuelFilters??[],vocabulary);
+  if (asksShare && !isEvShareQuery || isEvShareQuery && (
+      selected.length!==MAP_EV_FUELS.length || !MAP_EV_FUELS.every(fuel=>selected.includes(fuel)) ||
+      interpreted.excludedFuelTypes?.length || interpreted.fuelFilters?.length ||
+      fallback.fuelFilters?.length || fallback.selectedFuelTypes?.length || fallback.fuelType || fallback.fuelSegment
+  )) throw Object.assign(new Error("The Map's EV share means both battery-EV fuels divided by all registrations. Use Dashboard for a narrower registration query."),{statusCode:422});
+  if (!isEvShareQuery && !requestedFuels.length && (interpreted.fuelType||interpreted.fuelSegment||fallback.fuelType||fallback.fuelSegment))
+    throw Object.assign(new Error("Choose exact fuel labels before fetching registration counts."),{statusCode:422});
+  const allowedUnknown=new Set(["india","matching","state","states","top","best","rank","ranking"]);
+  if(isEvShareQuery)allowedUnknown.add("share");
+  if(selected.some(label=>/\bev\b/i.test(label)))allowedUnknown.add("ev");
+  const unknown=parsed.unknownTokens.filter(token=>!allowedUnknown.has(token));
+  if(unknown.length)throw Object.assign(new Error(`Unrecognized Map scope: ${unknown.join(", ")}. Rephrase with a state, exact vehicle/fuel labels and months, or use Dashboard.`),{statusCode:422});
+  const hasLocation = interpreted.locationSource === "state" || Boolean(interpreted.state);
+  const nationalLocation = interpreted.locationSource === "national";
+  // Parsed office codes/cities are not a state total, even if a state
+  // happened to be recognized. Never send an accidental all-state fetch.
+  if(interpreted.rto || interpreted.rtoSearch || interpreted.locationText)throw Object.assign(new Error("Use Dashboard for an exact RTO query. The Map compares state totals; state details include available RTO rows."),{statusCode:422});
+  return checkedMapFilters(clampFutureDateRange({
     ...fallback,
     metric: isEvShareQuery ? "ev_share" : "registrations",
-    fuelSegment: isEvShareQuery ? null : ruleFilters.fuelSegment ?? fallback.fuelSegment ?? null,
-    fuelType: isEvShareQuery ? null : ruleFilters.fuelType ?? fallback.fuelType ?? null,
-    fuelFilters: isEvShareQuery
-      ? []
-      : ruleFilters.fuelFilters?.length ? ruleFilters.fuelFilters : fallback.fuelFilters ?? [],
-    state: nationalLocation ? null : hasLocation ? ruleFilters.state ?? fallback.state ?? null : fallback.state ?? null,
-    rto: nationalLocation ? null : hasLocation ? ruleFilters.rto ?? fallback.rto ?? null : fallback.rto ?? null,
-    locationText: nationalLocation ? null : hasLocation ? ruleFilters.locationText ?? fallback.locationText ?? null : fallback.locationText ?? null,
+    fuelSegment: isEvShareQuery ? null : selectedFuelSegment(requestedFuels),
+    fuelType: isEvShareQuery || requestedFuels.length!==1 ? null : requestedFuels[0],
+    selectedFuelTypes: isEvShareQuery ? [] : requestedFuels,
+    fuelFilters: isEvShareQuery ? [] : requestedFuels,
+    state: nationalLocation ? null : hasLocation ? interpreted.state ?? fallback.state ?? null : fallback.state ?? null,
+    rto: nationalLocation ? null : fallback.rto ?? null,
+    locationText: nationalLocation ? null : fallback.locationText ?? null,
     ...(nationalLocation ? { rtoSearch: null } : {}),
-    from: preferControls ? fallback.from : ruleFilters.from ?? fallback.from ?? null,
-    to: preferControls ? fallback.to : ruleFilters.to ?? fallback.to ?? null,
-    vehicleCategories: ruleFilters.vehicleCategories?.length ? ruleFilters.vehicleCategories : fallback.vehicleCategories ?? [],
-    norms: ruleFilters.norms?.length ? ruleFilters.norms : fallback.norms ?? [],
-    vehicleClasses: ruleFilters.vehicleClasses?.length ? ruleFilters.vehicleClasses : fallback.vehicleClasses ?? [],
-  });
+    from: preferControls ? fallback.from : interpreted.from ?? fallback.from ?? null,
+    to: preferControls ? fallback.to : interpreted.to ?? fallback.to ?? null,
+    vehicleCategories: interpreted.vehicleCategories?.length ? interpreted.vehicleCategories : fallback.vehicleCategories ?? [],
+    norms: interpreted.norms?.length ? interpreted.norms : fallback.norms ?? [],
+    vehicleClasses: interpreted.vehicleClasses?.length ? interpreted.vehicleClasses : fallback.vehicleClasses ?? [],
+  }));
 }
 
 function canUsePublicFuelDistribution(filters) {
@@ -5456,10 +5484,10 @@ async function publicFuelDistributionForQuery(filters, rows, fetchDistribution=f
   }
 }
 
-function freshMapGroupsForFilters(filters) {
+export function freshMapGroupsForFilters(filters) {
   return availableMonthGroups(monthsByYear(filters.from, filters.to)).flatMap((group) =>
-    orderedMapFetchStates().flatMap((state) => [
-      { year: group.year, months: group.months, states: [state], label: `${state} total` },
+    mapTargetStates(filters).flatMap((state) => [
+      { year: group.year, months: group.months, states: [state], label: `${state} ${mapExactFuelTypes(filters).length ? mapExactFuelTypes(filters).join(" + ") : "total"}` },
       ...(filters.metric === "ev_share" && !filters.fuelFilters?.length && !filters.selectedFuelTypes?.length
         ? [{ year: group.year, months: group.months, states: [state], label: `${state} battery EV`, filters: { fuelFilters: MAP_EV_FUELS } }]
         : []),
@@ -5625,41 +5653,21 @@ function summarizeMapStateRows(rows, filters = {}) {
       rtoCount: new Set(normalizedRows.filter((row) => row.state === audit.state && row.rto !== ALL_RTO).map((row) => row.rto)).size,
     })).sort((a, b) => a.state.localeCompare(b.state));
   }
-  const byState = new Map();
-  for (const state of VAHAN_FETCH_STATES) {
-    byState.set(state, {
-      state,
-      total: 0,
-      evTotal: 0,
-      evShare: null,
-      rowCount: 0,
-      rtoCount: 0,
-      hasRtoData: false,
+  const grouped=new Map();
+  for(const row of rows){
+    const state=normalizeMapStateName(row.state);
+    if(!grouped.has(state))grouped.set(state,[]);
+    grouped.get(state).push(row);
+  }
+  return VAHAN_FETCH_STATES.map(state=>{
+    const stateRows=grouped.get(state)??[];
+    const {captures,...evidence}=auditMapRegistrationPeriod(stateRows.filter(row=>row.rto===ALL_RTO),{
+      from:filters.from,to:filters.to,context:filterContext(filters),fuelTypes:mapExactFuelTypes(filters)
     });
-  }
-
-  for (const row of rows) {
-    const stateName = normalizeMapStateName(row.state);
-    if (!byState.has(stateName)) continue;
-    const item = byState.get(stateName);
-    item.total += row.vehicle_count;
-    if (row.fuel_segment === "EV") item.evTotal += row.vehicle_count;
-    item.rowCount += 1;
-    if (!item.rtos) item.rtos = new Set();
-    if (row.rto && row.rto !== ALL_RTO) item.rtos.add(row.rto);
-  }
-
-  return [...byState.values()]
-    .map((item) => ({
-      state: item.state,
-      total: item.total,
-      evTotal: item.evTotal,
-      evShare: evShare(item.evTotal, item.total),
-      rowCount: item.rowCount,
-      rtoCount: item.rtos?.size ?? 0,
-      hasRtoData: Boolean(item.rtos?.size),
-    }))
-    .sort((a, b) => a.state.localeCompare(b.state));
+    const window=evidenceWindow(captures);
+    const rtoCount=new Set(stateRows.filter(row=>row.rto&&row.rto!==ALL_RTO).map(row=>row.rto)).size;
+    return {state,...evidence,registrationEvidence:true,evidenceFrom:window.from,evidenceThrough:window.to,rtoCount,hasRtoData:rtoCount>0};
+  }).sort((a,b)=>a.state.localeCompare(b.state));
 }
 
 function summarizeMapRtoRows(rows, filters = {}) {
@@ -5684,39 +5692,16 @@ function summarizeMapRtoRows(rows, filters = {}) {
   }
   const byRto = new Map();
   for (const row of rows) {
-    if (row.rto === ALL_RTO) continue;
-    if (!byRto.has(row.rto)) {
-      byRto.set(row.rto, {
-        rto: row.rto,
-        total: 0,
-        evTotal: 0,
-        rowCount: 0,
-        months: new Set(),
-        fuels: new Map(),
-      });
-    }
-    const item = byRto.get(row.rto);
-    item.total += row.vehicle_count;
-    if (row.fuel_segment === "EV") item.evTotal += row.vehicle_count;
-    item.rowCount += 1;
-    item.months.add(monthKey(row.year, row.month));
-    item.fuels.set(row.fuel_type, (item.fuels.get(row.fuel_type) ?? 0) + row.vehicle_count);
+    if (!row.rto || row.rto === ALL_RTO) continue;
+    if (!byRto.has(row.rto)) byRto.set(row.rto, []);
+    byRto.get(row.rto).push(row);
   }
-
-  return [...byRto.values()]
-    .map((item) => ({
-      rto: item.rto,
-      total: item.total,
-      evTotal: item.evTotal,
-      evShare: evShare(item.evTotal, item.total),
-      rowCount: item.rowCount,
-      months: [...item.months].sort(),
-      topFuels: [...item.fuels.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 4)
-        .map(([fuelType, count]) => ({ fuelType, count })),
-    }))
-    .sort((a, b) => b.evShare - a.evShare || b.evTotal - a.evTotal || a.rto.localeCompare(b.rto));
+  return [...byRto].map(([rto,scope])=>{
+    const {captures,...evidence}=auditMapRegistrationPeriod(scope,{
+      from:filters.from,to:filters.to,context:filterContext(filters),fuelTypes:mapExactFuelTypes(filters)
+    });
+    return {rto,...evidence,registrationEvidence:true,months:[...new Set(scope.map(row=>monthKey(row.year,row.month)))].sort(),topFuels:[]};
+  }).sort((a,b)=>(b.total??-1)-(a.total??-1)||a.rto.localeCompare(b.rto));
 }
 
 function queryResultFreshness(filters, rows, coverageRows) {
@@ -8495,9 +8480,14 @@ const server = http.createServer(async (request, response) => {
       }
       const rows = await loadMapRows(filters);
       const refreshGroups = LIVE_REFRESH_DISABLED ? [] : freshMapGroupsForFilters(filters);
+      const sourceScopes=refreshGroups.reduce((sum,group)=>sum+Math.max(1,(group.filters?.fuelFilters??filters.fuelFilters??[]).length),0);
+      if(sourceScopes>216){
+        sendJson(response,400,{error:"This Map refresh spans too many fuel/state/year source scopes. Narrow to one state, fewer fuels or a shorter period."});return;
+      }
       const savedStateCount = mapSavedStateCount(filters, rows);
       if (!refreshGroups.length) {
-        sendJson(response, 200, mapSummaryPayload(rows, filters, mapSavedRefreshInfo(groups)));
+        const snapshot=mapSummaryPayload(rows,filters);
+        sendJson(response, 200, {...snapshot,liveRefresh:mapSavedRefreshInfo(groups,snapshot)});
         return;
       }
       if ([...mapRefreshJobs.values()].some(job => job.status === "pending" && job.repair)) {
@@ -8542,13 +8532,17 @@ const server = http.createServer(async (request, response) => {
     if (request.method === "GET" && url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/rtos")) {
       const state = decodeURIComponent(url.pathname.slice("/api/map/state/".length, -"/rtos".length));
       const filters = mapFiltersFromUrl(url);
+      if (!VAHAN_FETCH_STATES.includes(state) || (filters.state && normalizeMapStateName(filters.state)!==state)) {
+        sendJson(response, 400, { error: "Choose a state within the currently applied Map scope." }); return;
+      }
       const rows = await loadMapRows({ ...filters, state }, { rtoScope: "all" });
       const stateRows = filterMapRows(rows, { ...filters, state });
       const stateSummary = summarizeMapStateRows(stateRows, filters).find((item) => item.state === state) ?? {
         state,
-        total: 0,
-        evTotal: 0,
+        total: null,
+        evTotal: null,
         evShare: null,
+        status: "incomplete",
         rowCount: 0,
         rtoCount: 0,
         hasRtoData: false,

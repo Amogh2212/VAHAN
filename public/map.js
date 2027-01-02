@@ -161,7 +161,7 @@ function renderStateTable() {
   if(mapTableExport)mapTableExport.disabled=!canExport;
   if(mapTableExportNote)mapTableExportNote.textContent=canExport?"CSV includes all 36 states for the current saved EV-share period, not the search or prior-year view.":"CSV requires exact all-state EV-share evidence with a valid observation window and no active refresh.";
   document.querySelector("#mapStateTableCoverage").textContent = mapMetric()==="registrations"
-    ? `${fmt.format(reportedCount)} of ${fmt.format(totalCount)} states have reported counts · ${fmt.format(shownCount)} shown. Completeness and EV counts are not verified for this scope.`
+    ? (completeCount ? `${fmt.format(completeCount)} of ${fmt.format(mapCoverage?.totalStates??totalCount)} states have complete matching counts · ${fmt.format(shownCount)} shown. EV adoption share is not calculated for this scope.` : `${fmt.format(reportedCount)} of ${fmt.format(totalCount)} states have reported counts · ${fmt.format(shownCount)} shown. Completeness and EV counts are not verified for these reported rows.`)
     : `${fmt.format(completeCount)} of ${fmt.format(totalCount)} states have complete saved counts · ${fmt.format(shownCount)} shown`;
   mapTableRows.innerHTML = rows.length ? rows.map(row => `<tr data-complete="${row.complete}" data-selected="${row.selected}">
     <th scope="row"><button type="button" data-table-state="${escapeHtml(row.state)}">${escapeHtml(row.state)}</button></th>
@@ -227,6 +227,8 @@ function mapIssueLabel(issue) {
     ev_exceeds_total: "EV count exceeds total",
     duplicate_total_scope: "conflicting total rows",
     duplicate_ev_scope: "conflicting EV rows",
+    missing_selected_fuels: "selected fuel counts missing",
+    duplicate_registration_scope: "conflicting registration rows",
     invalid_count: "invalid saved count",
     missing_capture_time: "source date missing",
     future_capture_time: "source date is in the future",
@@ -680,6 +682,11 @@ function resetZoom() {
 }
 
 async function selectState(state) {
+  if(latestMapFilters?.state && latestMapFilters.state!==state){
+    if(mapStateSelect)mapStateSelect.value=selectedState??"";
+    setMapStatus(`The applied query is limited to ${latestMapFilters.state}. Change it to explore another state.`,"warning");
+    return;
+  }
   const request = ++stateSelectionRequest;
   selectedState = state;
   renderMapHandoff();
@@ -728,8 +735,8 @@ function renderStateDetail(data) {
     ${changeDetails}
     <div class="map-metric-grid">
       <div class="metric"><span>${escapeHtml(primaryLabel)}</span><strong>${escapeHtml(primaryValue)}</strong></div>
-      <div class="metric"><span>EV registrations</span><strong>${item.evTotal == null ? "Unavailable" : fmt.format(item.evTotal)}</strong></div>
-      <div class="metric"><span>Total</span><strong>${item.total == null ? "Unavailable" : fmt.format(item.total)}</strong></div>
+      ${mapMetric(data.filters)==="registrations" ? `<div class="metric"><span>Evidence</span><strong>${item.status==="incomplete"?"Incomplete":item.registrationEvidence&&item.status==="complete"?"Complete saved scope":"Reported count"}</strong></div>` : `<div class="metric"><span>EV registrations</span><strong>${item.evTotal == null ? "Unavailable" : fmt.format(item.evTotal)}</strong></div>
+      <div class="metric"><span>Total</span><strong>${item.total == null ? "Unavailable" : fmt.format(item.total)}</strong></div>`}
       <div class="metric"><span>Saved RTOs</span><strong>${Number.isSafeInteger(item.rtoCount) ? fmt.format(item.rtoCount) : "Unavailable"}</strong></div>
       ${comparisonMetrics}
     </div>
@@ -749,7 +756,7 @@ function renderStateDetail(data) {
       const link = dashboardHref(item.state, row.rto);
       return `<article class="rto-card">
         <strong>${escapeHtml(row.rto)}</strong>
-        <span>${fmt.format(row.total)} matching registrations</span>
+        <span>${row.total==null||row.status==="incomplete" ? "Unavailable · incomplete saved scope" : `${fmt.format(row.total)} matching registrations`}</span>
         ${link ? `<a class="secondary-action map-query-link" href="${escapeHtml(link)}">Open Dashboard filters</a>` : ""}
       </article>`;
     }).join("") : '<p class="map-rank-note">No saved RTO rows match these filters.</p>';
@@ -871,7 +878,10 @@ async function loadMap(baseParams = null, syncDates = !baseParams) {
       if (request !== mapSummaryRequest) return;
       response = await fetch(`/api/map/summary?${params}`);
     }
-    if (!response.ok) throw new Error(`Map summary failed: ${response.status}`);
+    if (!response.ok) {
+      const detail=[400,422].includes(response.status)?await response.json().catch(()=>null):null;
+      throw new Error(typeof detail?.error==="string"?detail.error:`Map summary failed: ${response.status}`);
+    }
     const data = await response.json();
     data.changeStatus = unavailable;
     if (request !== mapSummaryRequest) return;
@@ -919,12 +929,13 @@ function renderMapData(data) {
   const { availableStates, totalStates } = data.coverage;
   const range = latestMapFilters?.from === latestMapFilters?.to
     ? latestMapFilters?.from : [latestMapFilters?.from, latestMapFilters?.to].filter(Boolean).join(" to ");
-  coverageText.textContent = `${fmt.format(availableStates)} / ${fmt.format(totalStates)} states & UTs covered${range ? ` · ${range}` : ""}`;
+  coverageText.textContent = `${fmt.format(availableStates)} / ${fmt.format(totalStates)} states & UTs covered${range ? ` · ${range}` : ""}${latestMapFilters?.state?` · Scope: ${latestMapFilters.state}`:""}`;
   const observed = data.coverage.observationWindow;
   if (observed) {
     const times=observed.completeStates>0?window.VahanUI?.formatObservationWindow(observed.from,observed.to):null;
     coverageText.textContent += ` · Saved observations: ${times??"unavailable"}`;
     if (observed.completeStates < observed.totalStates) coverageText.textContent += " · Partial coverage, not a national total";
+    else if(latestMapFilters?.state) coverageText.textContent += " · Not a national total";
   }
   stateData = new Map(data.states.map((item) => [item.state, item]));
   renderMapHeading(data.filters);
@@ -940,9 +951,10 @@ function renderMapData(data) {
   } else if (data.liveRefresh?.status === "complete") {
     const rows = data.liveRefresh.scraper?.runs?.reduce((sum, run) => sum + (run.rowsScraped ?? 0), 0) ?? 0;
     const complete = data.coverage.availableStates === data.coverage.totalStates;
+    const evidenceLabel=mapMetric()==="registrations"?"registration evidence":"EV evidence";
     setMapStatus(complete
-      ? (data.liveRefresh.source === "saved" ? "Saved data covers every state and month in this range." : `Fetch complete. Added ${fmt.format(rows)} source rows to the map.`)
-      : `Fetch finished, but only ${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} states have complete EV evidence. Unavailable states need another source refresh.`,
+      ? (data.liveRefresh.source === "saved" ? "Saved data covers every requested state and month." : `Fetch complete. Received ${fmt.format(rows)} source rows for the map.`)
+      : `${data.liveRefresh.source==="saved"?"Saved coverage is incomplete":"Fetch finished"}, but only ${fmt.format(data.coverage.availableStates)} of ${fmt.format(data.coverage.totalStates)} requested states have complete ${evidenceLabel}. Unavailable states need another source refresh.`,
     complete ? "success" : "warning");
   } else if (data.liveRefresh?.status === "failed") {
     setMapStatus(data.liveRefresh.error
@@ -974,7 +986,7 @@ function renderMapHeading(filters = {}) {
   const note = mapColorMode === "change" ? changeNote() : mapColorMode === "compare"
     ? `${benchmarkLabel()}: ${formatMapValue(baseline, filters)}`
     : nextMetric === "registrations"
-      ? "Color shows states with matching registration rows"
+      ? "Color shows states with complete matching registration counts"
       : "Color shows EV share bucket";
   mapLegend.innerHTML = `
     <div class="map-legend-head">
@@ -1079,8 +1091,8 @@ function renderParsedFilters(filters = {}) {
   if (!mapParsedFilters) return;
   const entries = [
     ["Metric", metricLabel(filters)],
-    ["Fuel", filters.fuelType ?? filters.fuelSegment ?? "All fuels"],
-    ["Fuel checkbox", filters.fuelFilters?.length ? filters.fuelFilters.join(", ") : "All"],
+    ["Fuel", filters.fuelType ?? filters.fuelSegment ?? (filters.fuelFilters?.length?"Selected fuels":"All fuels")],
+    ["Exact fuel labels", filters.fuelFilters?.length ? filters.fuelFilters.join(", ") : mapMetric(filters)==="ev_share"?"Battery EV numerator; all-fuel denominator":"All"],
     ["Vehicle category", filters.vehicleCategories?.length ? filters.vehicleCategories.join(", ") : "All"],
     ["Vehicle class", filters.vehicleClasses?.length ? filters.vehicleClasses.join(", ") : "All"],
     ["Norms", filters.norms?.length ? filters.norms.join(", ") : "All"],
@@ -1160,9 +1172,11 @@ function renderFetchProgress(liveRefresh) {
 }
 
 function showStartingProgress() {
-  const loadedStates = [...stateData.values()].filter((item) => item.rowCount > 0).length;
+  const loadedStates = [...stateData.values()].filter((item) => item.status==="complete" || (item.registrationEvidence!==true&&item.status!=="incomplete"&&item.rowCount>0)).length;
   const missingStates = Math.max(CLIENT_FETCH_STATES.length - loadedStates, 0);
-  const fallbackStates = CLIENT_FETCH_STATES.filter((state) => !stateData.get(state)?.rowCount);
+  const fallbackStates = CLIENT_FETCH_STATES.filter((state) => {
+    const item=stateData.get(state);return !item||item.status==="incomplete"||(!item.status&&!item.rowCount);
+  });
   renderFetchProgress({
     status: "pending",
     savedStateCount: loadedStates,
