@@ -16,7 +16,9 @@
     node.textContent = content;
     return node;
   };
-  const missing = row => (row?.missingMonths ?? []).map(item => item.month).filter(Boolean);
+  const missing = row => Array.isArray(row?.missingMonths)
+    ? [...new Set(row.missingMonths.map(item=>item?.month).filter(month=>typeof month==="string"&&/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month)))]
+    : [];
 
   function render(current, prior, nextScope, onRepair) {
     if (scope !== nextScope) {

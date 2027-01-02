@@ -8775,7 +8775,7 @@ const server = http.createServer(async (request, response) => {
         return;
       }
       const rows = await loadMapRows({ ...filters, state });
-      sendJson(response, 200, buildMapStateTrend(rows, { state, from: filters.from, to: filters.to, context: filterContext(filters), now }));
+      sendJson(response, 200, { ...buildMapStateTrend(rows, { state, from: filters.from, to: filters.to, context: filterContext(filters), now }), filters: { ...filters, state } });
       return;
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/map/state/") && url.pathname.endsWith("/rtos")) {

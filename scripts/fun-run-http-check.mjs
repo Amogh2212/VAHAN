@@ -79,6 +79,17 @@ try{
  const aliasState=await json('/api/map/state/Jammu%20and%20Kashmir/rtos?'+new URLSearchParams({query:'EV share in Jammu and Kashmir in November 2026'}));
  assert.equal(aliasState.response.status,200,aliasState.data.error);
  assert.equal(aliasState.data.state.state,'Jammu & Kashmir');
+ const aliasTrend=await json('/api/map/state/Jammu%20and%20Kashmir/trend?'+new URLSearchParams({query:'EV share in Jammu and Kashmir in November 2026'}));
+ assert.equal(aliasTrend.response.status,200,aliasTrend.data.error);
+ assert.equal(aliasTrend.data.filters.state,'Jammu & Kashmir');
+ assert.equal(aliasTrend.data.filters.metric,'ev_share');
+ assert.equal(aliasTrend.data.from,'2025-12');
+ assert.equal(aliasTrend.data.to,'2026-11');
+ assert.equal(aliasTrend.data.months.length,12);
+ assert.equal(aliasTrend.data.filters.from,aliasTrend.data.from);
+ const wrongTrend=await json('/api/map/state/Delhi/trend?'+new URLSearchParams({query:'EV share in Jammu and Kashmir in November 2026'}));
+ assert.equal(wrongTrend.response.status,400);
+
  const wrongAliasState=await json('/api/map/state/Jammu%20and%20Kashmir/rtos?'+new URLSearchParams({query:fuels}));
  assert.equal(wrongAliasState.response.status,400);
 

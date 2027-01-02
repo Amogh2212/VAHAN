@@ -13,6 +13,13 @@ try {
     const url=new URL(route.request().url());
     if(!url.href.startsWith(base))return route.abort();
     if(url.pathname==="/api/map/summary"){
+      if(url.searchParams.get("query")?.includes("Goa")) {
+        const response=await route.fetch(),data=await response.json();
+        data.filters={...data.filters,state:"Goa"};
+        data.states=data.states.filter(row=>row.state==="Goa");
+        data.coverage={...data.coverage,availableStates:1,totalStates:1};
+        return route.fulfill({response,json:data});
+      }
       const response=await route.fetch(),data=await response.json();
       const find=name=>data.states.find(row=>row.state===name);
       // Share is a derived quantity, never trust an injected display value.
@@ -21,6 +28,11 @@ try {
       find("Karnataka").evTotal=-1;
       find("Maharashtra").evTotal=find("Maharashtra").total+1;
       data.states.push({...find("Gujarat")});
+      return route.fulfill({response,json:data});
+    }
+    if(url.pathname==="/api/map/state/Delhi/trend"){
+      const response=await route.fetch(),data=await response.json();
+      data.state="Karnataka";
       return route.fulfill({response,json:data});
     }
     if(url.pathname==="/api/map/state/Delhi/rtos"){
@@ -46,6 +58,16 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"Delhi: EV share 20%",exact:true}).press("Enter");
   await page.getByText("Saved state detail does not match the selected state and filters.").waitFor();
+  await page.getByText("12-month EV share trend",{exact:true}).click();
+  await page.getByText("A 12-month EV share trend is not available for this selection.",{exact:true}).waitFor();
+  assert.equal(await page.locator("#mapTrendSlot svg").count(),0);
+  // Applying a different state-only query cannot retain Delhi's detail or links.
+  await page.locator("#mapQueryInput").fill("EV share in Goa in December 2025");
+  await page.getByRole("button",{name:"Apply",exact:true}).click();
+  await page.locator("#coverageText").filter({hasText:"Scope: Goa"}).waitFor();
+  assert.equal(await page.locator("#mapStateSelect").inputValue(),"");
+  assert.equal(await page.locator("#mapTrendSlot").isVisible(),false);
+  assert.doesNotMatch(await page.locator("#stateSummary").innerText(),/Delhi/);
   assert.deepEqual(errors,[]);
   console.log("Map display evidence: false share derived from counts, invalid and duplicate rows held, corrected coverage and mismatched detail rejected.");
 } finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}

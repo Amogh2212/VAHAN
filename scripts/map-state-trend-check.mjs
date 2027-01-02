@@ -60,6 +60,22 @@ if (process.env.VAHAN_TEST_CHROMIUM) {
     assert.match(await page.getByRole("row").nth(2).innerText(), /0%/);
     assert.match(await page.getByRole("row").nth(4).innerText(), /No registrations/);
     assert.match(await page.getByRole("row").nth(5).innerText(), /Missing/);
+    const expected={state:filter.state,filters:params,currentMonth:"2027-01"};
+    const scoped={...result,filters:{...mapStateTrendFilters(params,"2027-01"),state:filter.state}};
+    for(const [payload,want] of [
+      [scoped,true],
+      [{...scoped,state:"Delhi"},false],
+      [{...scoped,filters:{...scoped.filters,vehicleClasses:["Wrong class"]}},false],
+      [{...scoped,filters:{...scoped.filters,vehicleClasses:"Test Class"}},false],
+      [{...scoped,filters:{...scoped.filters,fuelFilters:["PURE EV"]}},false],
+      [{...scoped,months:scoped.months.map((m,i)=>i===1?scoped.months[0]:m)},false],
+      [{...scoped,months:[...scoped.months].reverse()},false],
+      [{...scoped,from:"2025-12"},false],
+    ]){
+      assert.equal(await page.evaluate(({payload,expected})=>window.VahanMapStateTrend.validPayload(payload,expected),{payload,expected}),want);
+      await page.evaluate(({payload,expected})=>window.VahanMapStateTrend.render(document.querySelector("main"),payload,expected),{payload,expected});
+      assert.equal(await page.locator("svg").count(),want?1:0);
+    }
     await page.evaluate(payload => window.VahanMapStateTrend.render(document.querySelector("main"), payload),
       buildMapStateTrend([], filter));
     assert.equal(await page.locator("svg").count(), 0);

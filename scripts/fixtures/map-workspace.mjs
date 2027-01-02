@@ -126,7 +126,7 @@ export function createMapFixtureServer({ publicRoot = resolve("public") } = {}) 
             const evTotal = Math.max(0, Math.round(total * (row.evShare - (11 - index) * .004)));
             return { month, status: "complete", total, evTotal, evShare: evTotal / total };
           });
-          data = { state: name, from: bounds.from, to: bounds.to, months };
+          data = { state: name, from: bounds.from, to: bounds.to, months, filters: { ...bounds, state:name } };
         }
       } else if (url.pathname === "/api/query" && req.method === "POST") {
         const { filters } = await jsonBody(req);

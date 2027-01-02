@@ -658,11 +658,12 @@ function renderTrendControl(state, request) {
     body.textContent = "Loading saved monthly data…";
     try {
       const params = appliedMapParams ?? currentParams();
+      const expected={state,filters:structuredClone(latestMapFilters),currentMonth:window.VahanMapPeriod.currentIndiaMonth()};
       const response = await fetch(`/api/map/state/${encodeURIComponent(state)}/trend?${params}`);
       if (!response.ok) throw new Error("Trend unavailable for these filters.");
       const payload = await response.json();
       if (request === stateSelectionRequest && details.isConnected) {
-        window.VahanMapStateTrend.render(body, payload);
+        window.VahanMapStateTrend.render(body, payload, expected);
       }
     } catch (error) {
       if (request === stateSelectionRequest && details.isConnected) {
@@ -756,7 +757,7 @@ function renderStateDetail(data) {
     ${dashboardDraft ? `<a class="secondary-action map-query-link" href="${escapeHtml(dashboardDraft)}">Open Dashboard filters</a><small class="map-rank-note">Explore the underlying registrations; review the filters before applying.</small>` : ""}
   `;
   if (Array.isArray(item.missingMonths)&&item.missingMonths.length) {
-    const missing = item.missingMonths.map((entry) => `${entry.month}: ${(Array.isArray(entry.issues)?entry.issues:[]).map(mapIssueLabel).join(", ")}`).join("; ");
+    const missing = item.missingMonths.filter(entry=>entry&&typeof entry.month==="string").map((entry) => `${entry.month}: ${(Array.isArray(entry.issues)?entry.issues:[]).map(mapIssueLabel).join(", ")}`).join("; ");
     stateSummary.insertAdjacentHTML("beforeend", `<p class="compare-empty">State figure unavailable. ${escapeHtml(missing)}. Refresh the missing months before comparing with VAHAN.</p>`);
   }
 
@@ -960,6 +961,7 @@ function renderMapData(data) {
     else if(latestMapFilters?.state) coverageText.textContent += " · Not a national total";
   }
   stateData=new Map(normalized.map(row=>[row.state,row]));
+  if(selectedState&&latestMapFilters?.state&&selectedState!==latestMapFilters.state)resetZoom();
   renderMapHeading(data.filters);
   applyMapData(data.states);
   renderParsedFilters(data.filters);

@@ -154,5 +154,5 @@ export function reviewStateTrendResponse(review,state,params){
   if(!row)return {month,status:'missing',evShare:null,evTotal:null,total:null};
   return {month,status:row.total===0?'no_registrations':'complete',evShare:row.total>0?row.evTotal/row.total:null,evTotal:row.evTotal,total:row.total};
  });
- return {status:200,data:{state,from:bounds.from,to:bounds.to,months}};
+ return {status:200,data:{state,from:bounds.from,to:bounds.to,months,filters:{...bounds,state}}};
 }

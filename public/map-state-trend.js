@@ -22,6 +22,41 @@
     return monthsFormatter.format(new Date(`${month}-01T00:00:00Z`));
   }
 
+  const monthOrdinal = month => monthKey.test(month??"") ? Number(month.slice(0,4))*12+Number(month.slice(5))-1 : null;
+  function shiftMonth(month,offset) {
+    const index=monthOrdinal(month);
+    if(index===null)return null;
+    const target=index+offset;
+    return `${Math.floor(target/12)}-${String(target%12+1).padStart(2,"0")}`;
+  }
+  const lists=["fuelFilters","selectedFuelTypes","vehicleCategories","vehicleClasses","norms",
+    "selectedVehicleGroups","selectedVehicleCategories","selectedVehicleClasses","selectedNorms",
+    "excludedFuelTypes","excludedVehicleGroups","excludedVehicleClasses","excludedVehicleCategories","excludedNorms"];
+  const scalars=["metric","fuelSegment","fuelType","vehicleSegment","rto","rtoSearch"];
+  function normalizedLabels(value){
+    if(value==null)return [];
+    return Array.isArray(value)&&value.every(label=>typeof label==="string"&&label.trim())&&new Set(value).size===value.length ? [...value].sort() : null;
+  }
+  function sameScope(actual,expected){
+    return actual&&expected&&scalars.every(key=>(actual[key]??"")===(expected[key]??""))&&lists.every(key=>{
+      const a=normalizedLabels(actual[key]),b=normalizedLabels(expected[key]);
+      return a!==null&&b!==null&&JSON.stringify(a)===JSON.stringify(b);
+    });
+  }
+  function validPayload(data,expected){
+    if(!data||typeof data.state!=="string"||!data.state.trim()||!monthKey.test(data.from??"")||
+      !monthKey.test(data.to??"")||shiftMonth(data.to,-11)!==data.from||
+      !Array.isArray(data.months)||data.months.length!==12||
+      !data.months.every((entry,index)=>entry?.month===shiftMonth(data.from,index)))return false;
+    if(!expected)return true;
+    const {state,filters,currentMonth}=expected;
+    if(!filters||filters.metric!=="ev_share"||!monthKey.test(currentMonth??"")||!monthKey.test(filters.to??"")||
+      filters.state&&filters.state!==state||state!==data.state)return false;
+    const end=filters.to<currentMonth?filters.to:shiftMonth(currentMonth,-1);
+    return data.to===end&&data.from===shiftMonth(end,-11)&&data.filters?.state===state&&
+      data.filters?.from===data.from&&data.filters?.to===data.to&&sameScope(data.filters,filters);
+  }
+
   function normalizeMonth(entry) {
     const { month, status, evTotal, total } = entry;
     const validCounts = Number.isSafeInteger(evTotal) && evTotal >= 0 &&
@@ -97,15 +132,14 @@
     return details;
   }
 
-  function render(container, data) {
+  function render(container, data, expected=null) {
     container.replaceChildren();
-    const entries = Array.isArray(data?.months) ? data.months : [];
-    if (entries.length !== 12 || entries.some(entry => !monthKey.test(entry?.month ?? ""))) {
+    if (!validPayload(data,expected)) {
       container.append(text("p", "A 12-month EV share trend is not available for this selection.", "map-rank-note"));
       return;
     }
-    const state = typeof data.state === "string" ? data.state : "State";
-    const months = entries.map(normalizeMonth);
+    const state = data.state;
+    const months = data.months.map(normalizeMonth);
     const present = months.filter(entry => entry.value !== null);
     const unavailable = months.filter(entry => entry.status === "missing").length;
     const zero = months.length - unavailable - present.length;
@@ -131,5 +165,5 @@
     container.append(card);
   }
 
-  window.VahanMapStateTrend = Object.freeze({ render });
+  window.VahanMapStateTrend = Object.freeze({ render, validPayload });
 })();
