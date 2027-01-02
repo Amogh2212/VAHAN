@@ -17,6 +17,7 @@ ALLOWED = [
     "scripts/fixtures/review-guide.mjs",
     "scripts/fixtures/review-reliability.mjs",
     "lib/dashboard-comparisons.mjs",
+    "lib/registration-side-exclusion.mjs",
     "lib/map-evidence.mjs",
     "lib/map-state-trend.mjs",
     "lib/state-aggregate-aliases.mjs",

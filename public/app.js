@@ -804,8 +804,8 @@ async function loadDashboardComparisons(data, scope, controller) {
   if (!previousTotal && saved.yearOverYear) {
     const y = saved.yearOverYear;
     previousTotal = verifiedComparisonTotals({
-      filters: priorScope, dataStatus: "complete", summary: { total: y.previousTotal },
-      comparisonEvidence: { closed: true, trend: y.previousTrend },
+      filters: priorScope, dataStatus: "complete", summary: { total: y.previousTotal }, trend: y.previousTrend,
+      comparisonEvidence: { closed: true, months: priorMonths, trend: y.previousTrend },
     }, priorScope, priorMonths);
   }
   const [stateResult, [currentEvResult, previousEvResult]] = await Promise.all([stateRequest, evRequests]);

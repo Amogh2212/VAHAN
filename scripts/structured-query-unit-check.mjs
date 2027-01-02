@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 process.env.DATABASE_URL = '';
 process.env.VAHAN_DISABLE_LIVE_REFRESH = '1';
 process.env.NODE_ENV = 'test';
+process.env.TEST_CURRENT_MONTH='2027-01';
 process.env.AI_QUERY_PROVIDER = 'none';
-const {normalizeStructuredDashboardFilters: normalize, queryData, interpretDashboardQuery} = await import('../server.mjs');
+const {normalizeStructuredDashboardFilters: normalize, queryData, interpretDashboardQuery,currentMonthKey} = await import('../server.mjs');
 const {canonicalRefreshKey} = await import('../lib/query-refresh-audit.mjs');
 const base = {state:'Maharashtra',from:'2024-01',to:'2024-12'};
-const invalid = [null, [], {...base,from:'2024-13'}, {...base,to:'2023-12'}, {...base,selectedFuelTypes:'PETROL'}, {...base,selectedFuelTypes:['made-up fuel']}, {...base,selectedFuelTypes:['PETROL'],excludedFuelTypes:['PETROL']}, {...base,selectedVehicleGroups:['TWO WHEELER'],selectedVehicleCategories:['LIGHT MOTOR VEHICLE']}, {...base,unknown:true}, {...base,state:'not a state'}, {...base,excludedNorms:['BHARAT STAGE VI'],excludedVehicleCategories:['LIGHT MOTOR VEHICLE']}];
+assert.equal(currentMonthKey(new Date('2026-12-31T18:29:59Z')),'2026-12');
+assert.equal(currentMonthKey(new Date('2026-12-31T18:30:00Z')),'2027-01');
+assert.equal(normalize({...base,from:'2027-01',to:'2027-01'}).to,'2027-01');
+const invalid = [null, [], {...base,to:'2027-02'}, {...base,from:'2027-02',to:'2027-03'}, {...base,from:'2024-13'}, {...base,to:'2023-12'}, {...base,selectedFuelTypes:'PETROL'}, {...base,selectedFuelTypes:['made-up fuel']}, {...base,selectedFuelTypes:['PETROL'],excludedFuelTypes:['PETROL']}, {...base,selectedVehicleGroups:['TWO WHEELER'],selectedVehicleCategories:['LIGHT MOTOR VEHICLE']}, {...base,unknown:true}, {...base,state:'not a state'}, {...base,excludedNorms:['BHARAT STAGE VI'],excludedVehicleCategories:['LIGHT MOTOR VEHICLE']}];
 for (const input of invalid) assert.throws(() => normalize(input), (e) => e.statusCode === 400, JSON.stringify(input));
 for (const [question, filters] of [
   ['petrol registrations in Maharashtra in 2024', {...base,selectedFuelTypes:['PETROL']}],
