@@ -67,6 +67,8 @@ import {
   replaceRegistrationRows,
   savedFuelContextCandidates,
   upsertRegistrationRows,
+  validateRegistrationSaveRows,
+  validateLocalRegistrationFreshness,
 } from "./lib/registrations.mjs";
 import {
   PUBLIC_DASHBOARD_SOURCE_URL,
@@ -1539,29 +1541,57 @@ function mergeRtoCatalogs(primary, fallback) {
  // If the freshness gate rejects rows, neither CSV nor the query result may
  // pretend that those rows were saved. A database outage is not permission
  // to replace the last verified CSV snapshot with an unverified observation.
+const registrationCacheWrites = new Map();
+function withRegistrationCacheWrite(file, action) {
+  const key=path.resolve(file), previous=registrationCacheWrites.get(key)??Promise.resolve();
+  const task=previous.catch(()=>{}).then(action);
+  registrationCacheWrites.set(key,task);
+  const clear=()=>{if(registrationCacheWrites.get(key)===task)registrationCacheWrites.delete(key);};
+  void task.then(clear,clear);
+  return task;
+}
+
+async function atomicRegistrationCacheWrite(file, rows) {
+  await fs.mkdir(path.dirname(file), {recursive:true});
+  const temp=path.join(path.dirname(file), "."+path.basename(file)+"."+crypto.randomUUID()+".tmp");
+  try {
+    await fs.writeFile(temp,toRegistrationsCsv(rows),{encoding:"utf8",flag:"wx",mode:0o600});
+    await fs.rename(temp,file);
+  } finally {
+    await fs.unlink(temp).catch(()=>{});
+  }
+}
+
 export async function persistScrapedRows(rows, { replaceContexts = false, rolling = false, cacheFile = DATA_FILE } = {}) {
   if (!rows.length) return { skipped: true, count: 0 };
-  let cacheRows = rows;
-  if (hasDatabaseUrl()) {
-    const persist = replaceContexts ? replaceRegistrationRows : upsertRegistrationRows;
-    await persist(rows);  // Conflict or DB failure propagates before any CSV write.
-    databaseUnavailable = false;
-    dataCache = null;
-    try {
-      cacheRows = await readSavedRegistrationContexts(rows);
-      const csvRows = mergeRegistrationRows(await readRegistrationsCsv(cacheFile), cacheRows, { replaceContexts: true });
-      await fs.mkdir(path.dirname(cacheFile), { recursive: true });
-      await fs.writeFile(cacheFile, toRegistrationsCsv(csvRows), "utf8");
-    } catch (error) {
-      // Neon committed successfully; the local fallback is not authoritative.
-      console.warn(`[persist] Neon saved, but fallback cache could not refresh: ${safeErrorMessage(error)}`);
+  const normalized=validateRegistrationSaveRows(rows);
+  const replace=replaceContexts||rolling;
+  return withRegistrationCacheWrite(cacheFile,async()=>{
+    if (hasDatabaseUrl()) {
+      const persist = replace ? replaceRegistrationRows : upsertRegistrationRows;
+      await persist(normalized); // DB conflict propagates before any CSV write.
+      databaseUnavailable = false;
+      dataCache = null;
+      let cacheRows=normalized;
+      try {
+        // Reload after the authoritative transaction, rather than replaying
+        // stale inputs from a background job into the fallback file.
+        cacheRows=await readSavedRegistrationContexts(normalized);
+        const existing=await readRegistrationsCsv(cacheFile,{strict:true});
+        const csvRows=mergeRegistrationRows(existing,cacheRows,{replaceContexts:true});
+        await atomicRegistrationCacheWrite(cacheFile,csvRows);
+      } catch (error) {
+        console.warn(`[persist] Neon saved, but fallback cache could not refresh: ${safeErrorMessage(error)}`);
+      }
+      return {databaseSaved:true,savedRows:cacheRows};
     }
-    return { databaseSaved: true, savedRows: cacheRows };
-  }
-  const csvRows = mergeRegistrationRows(await readRegistrationsCsv(cacheFile), rows, { replaceContexts: rolling });
-  await fs.mkdir(path.dirname(cacheFile), { recursive: true });
-  await fs.writeFile(cacheFile, toRegistrationsCsv(csvRows), "utf8");
-  return { databaseSaved: true, savedRows: cacheRows };
+    const existing=await readRegistrationsCsv(cacheFile,{strict:true});
+    const verified=validateLocalRegistrationFreshness(existing,normalized,{replace});
+    const csvRows=mergeRegistrationRows(existing,verified,{replaceContexts:replace});
+    await atomicRegistrationCacheWrite(cacheFile,csvRows);
+    if(path.resolve(cacheFile)===path.resolve(DATA_FILE))dataCache=csvRows;
+    return {databaseSaved:true,savedRows:verified};
+  });
 }
 
 async function canonicalRtoInput(input = {}) {
@@ -5408,7 +5438,7 @@ function freshMapGroupsForFilters(filters) {
   );
 }
 
-export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null, runScraper=runScraperForMapFiltersWithProgress }) {
+export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount = null, repair = null, repairBatches = null, runScraper=runScraperForMapFiltersWithProgress, saveRows=queueScrapedRowsPersistence }) {
   cleanupRefreshJobs();
   const effectiveGroups = availableMonthGroups(groups);
   const admissionKey = JSON.stringify({ filters, groups:effectiveGroups, repair:repair?.key??null, repairBatches });
@@ -5458,9 +5488,6 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
           job.runs.push(run);
         }
         const isMakerRun = run.dimension === "maker";
-        if (run.rows?.length && !isMakerRun && !hasDatabaseUrl()) {
-          job.liveRows = mergeRegistrationRows(job.liveRows, run.rows);
-        }
         const save = {
           state: run.state ?? null,
           dimension: run.dimension ?? "fuel",
@@ -5472,11 +5499,11 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
         };
         job.saveStatuses.push(save);
         if (run.rows?.length) {
-          const saveTask = (isMakerRun ? queueScrapedMakerRowsPersistence(run.rows) : queueScrapedRowsPersistence(run.rows))
+          const saveTask = (isMakerRun ? queueScrapedMakerRowsPersistence(run.rows) : saveRows(run.rows))
             .then((result) => {
               save.status = result.skipped ? "skipped" : "saved";
               save.rowsSaved = result.count ?? 0;
-              if (!isMakerRun && hasDatabaseUrl() && !result.skipped) job.liveRows = mergeRegistrationRows(job.liveRows,result.savedRows??run.rows);
+              if (!isMakerRun && !result.skipped) job.liveRows = mergeRegistrationRows(job.liveRows,result.savedRows??run.rows);
             })
             .catch((error) => {
               save.status = "failed";
@@ -5496,13 +5523,6 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
       const runs = job.runs;
       const freshRows = runs.filter((run) => run.dimension !== "maker").flatMap((run) => run.rows ?? []);
       const freshMakerRows = runs.filter((run) => run.dimension === "maker").flatMap((run) => run.rows ?? []);
-      if (freshRows.length) {
-        if (hasDatabaseUrl()) {
-          dataCache = null;
-        } else {
-          dataCache = mergeRegistrationRows(await loadRows(), freshRows);
-        }
-      }
       if (freshMakerRows.length) {
         if (hasDatabaseUrl()) {
           makerDataCache = null;
@@ -5511,6 +5531,7 @@ export function startMapRefreshJob({ filters, baseRows, groups, savedStateCount 
         }
       }
       await Promise.allSettled(job.saveTasks);
+      if (freshRows.length && hasDatabaseUrl()) dataCache = null;
       const failedSaves = job.saveStatuses.filter(save=>save.status==="failed");
       const combinedRows = hasDatabaseUrl() && failedSaves.length
         ? await loadRegistrationRowsFromDb()
@@ -5906,7 +5927,7 @@ function startLiveRefreshJob({
           dataCache = null;
         } else {
           const currentRows = await loadRows();
-          dataCache = mergeRegistrationRows(currentRows, freshRows, { replaceContexts: rolling });
+          dataCache = mergeRegistrationRows(currentRows, freshRows, { replaceContexts: true });
         }
       }
 
@@ -6553,7 +6574,7 @@ export async function queryData(input, {
     ? { database: queryUsesDatabase && !databaseUnavailable, rows } : null;
   const missingMonths = effectiveSideFilterExclusions(filters).length
     ? mergeMissingMonthGroups([...loadedMissingMonths,...findMissingMonths({ ...filters, state: filters.state ?? INDIA_TOTAL }, answerRows)])
-    : loadedMissingMonths;
+    : mergeMissingMonthGroups([...loadedMissingMonths,...findMissingAnswerMonths(filters,answerRows)]);
   const dataQualityWarnings = [];
   if (requestedMonths.length && !refreshGroups.length && !refreshEligibility.eligible) {
     dataQualityWarnings.push(`Public-dashboard refresh was not started: ${refreshEligibility.reason}`);
@@ -6890,16 +6911,8 @@ async function fetchMissingTelegramSummaryRows(filters, rows, onFetchStart = nul
   const saves = await Promise.allSettled(saveTasks);
   const failedSaves = saves.filter(result => result.status === "rejected");
 
-  const freshRows = runs.flatMap((run) => run.rows ?? []);
-  if (freshRows.length) {
-    if (hasDatabaseUrl()) {
-      dataCache = null;
-    } else {
-      dataCache = mergeRegistrationRows(await loadRows(), freshRows);
-    }
-  }
-
-  const acceptedRows = hasDatabaseUrl() ? saves.flatMap(result => result.status === "fulfilled" ? result.value.savedRows ?? [] : []) : freshRows;
+  const acceptedRows = saves.flatMap(result => result.status === "fulfilled" ? result.value.savedRows ?? [] : []);
+  if (acceptedRows.length && hasDatabaseUrl()) dataCache = null;
   const currentRows = hasDatabaseUrl() && failedSaves.length ? await loadRegistrationRowsFromDb() : mergeRegistrationRows(rows, acceptedRows);
   return {
     rows: currentRows,

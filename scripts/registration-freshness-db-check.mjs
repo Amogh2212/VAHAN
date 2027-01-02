@@ -96,6 +96,14 @@ try {
   await check("equal timestamp conflicting count rejected",async()=>{await reset(newer);await rejected(replaceRegistrationRows(newer.map(r=>({...r,vehicle_count:r.vehicle_count+1}))));await exact(newer)});
   await check("identical repeat leaves IDs and values unchanged",async()=>{await reset(newer);const before=await select();await replaceRegistrationRows(newer);await upsertRegistrationRows(newer);assert.deepEqual(await select(),before)});
   await check("missing timestamp and duplicate row held",async()=>{await reset(newer);await rejected(upsertRegistrationRows([{...old[0],scraped_at:null}]));await rejected(replaceRegistrationRows([newer[0],newer[0]]));await exact(newer)});
+  await check("malformed or inferred counts cannot enter the authoritative table",async()=>{
+    await reset(newer);
+    for(const value of [null,undefined,"","—","12 malformed",-1,1.5]){
+      await rejected(replaceRegistrationRows([{...newer[0],vehicle_count:value,scraped_at:"2026-12-29T07:00:00Z"}]));
+    }
+    await rejected(upsertRegistrationRows([{...newer[0],vehicle_count:0,explicit_zero:true,scraped_at:"2026-12-29T07:00:00Z"}]));
+    await exact(newer);
+  });
   await check("unrelated Delhi untouched and new context accepted",async()=>{await reset(newer);const extra=row(12,"ALL",42,oldTime);await replaceRegistrationRows([extra]);await exact([...newer,extra])});
   await check("Dashboard/Compare readers see newest complete month and EV",async()=>{await reset(newer);const filters={state:india,from:"2026-10",to:"2026-10"};const all=await queryRegistrationRows(filters);const ev=await queryRegistrationRows({...filters,selectedFuelTypes:evs,fuelFilters:evs});const a=dashboardPayload({filters,rows:all,preFiltered:true,missingMonths:[]});const b=dashboardPayload({filters:{...filters,selectedFuelTypes:evs,fuelFilters:evs},rows:ev,preFiltered:true,missingMonths:[]});assert.equal(a.summary.total,1010);assert.equal(b.summary.total,120);assert.equal(new Date(a.freshness.lastFetchedAt).toISOString(),newTime)});
   await check("live refresh conflict returns newest saved answer, not stale successful fetch",async()=>{
