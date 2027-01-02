@@ -87,6 +87,7 @@ try {
   const dailyBatch = first.batches.find((entry) => entry.batch.cadence === "daily").batch;
   const summaries = await listRtoReportsForBatch(dailyBatch.id, { limit: 100 });
   assert.equal(summaries.length, 100);
+  assert.ok(summaries.every(row=>row.periodEv===30&&row.periodIce===30),"Daily list must preserve verified changes shown in the detail");
 
   const report = await getRtoReport(summaries[0].id);
   assert.equal(report.periodEv, 30);
@@ -101,6 +102,25 @@ try {
   assert.equal(report.payload.source.metricKind, METRIC_KIND);
   assert.equal(report.payload.source.requestHashes.length, 6);
   assert.equal(report.payload.source.responseHashes.length, 6);
+  // Deliberately corrupt only a disposable report row, not its source ledger.
+  const savedDaily=(await query("select payload,period_ev from rto_reports where id=$1",[report.id])).rows[0];
+  await query("update rto_reports set period_ev=999999 where id=$1",[report.id]);
+  assert.equal((await listRtoReportsForBatch(dailyBatch.id)).find(row=>row.id===report.id).periodEv,30,
+    "the list derives the displayed value from the same checked report payload");
+  await query("update rto_reports set payload=jsonb_set(payload,'{dailyRegistration,comparisonScopes,0,prior}','999999'::jsonb) where id=$1",[report.id]);
+  const invalidDaily=await getRtoReport(report.id);
+  assert.equal(invalidDaily.periodEv,null);assert.equal(invalidDaily.payload.dailyRegistration.baselineEligible,false);
+  assert.equal(invalidDaily.mtdEv,report.mtdEv,"independent current source receipts still reconcile");
+  const invalidList=(await listRtoReportsForBatch(dailyBatch.id)).find(row=>row.id===report.id);
+  assert.equal(invalidList.periodEv,null);assert.equal(invalidList.mtdEv,report.mtdEv);
+  assert.doesNotMatch((await renderRtoReportBatchCsv(dailyBatch.id)).content,/999999/);
+  await query("update rto_reports set payload=jsonb_set($2::jsonb,'{quality,sourceFlags,0,sourceEvidence,validation,monthToDateTotal}','999999'::jsonb) where id=$1",
+    [report.id,JSON.stringify(savedDaily.payload)]);
+  const invalidReceipt=await getRtoReport(report.id);
+  assert.equal(invalidReceipt.periodEv,null);assert.equal(invalidReceipt.mtdEv,null);
+  await query("update rto_reports set payload=$2::jsonb,period_ev=$3 where id=$1",[report.id,JSON.stringify(savedDaily.payload),savedDaily.period_ev]);
+  assert.equal((await getRtoReport(report.id)).periodEv,30);
+
 
   const second = await reconcileRtoReportsForRun({
     runId: currentRunId,

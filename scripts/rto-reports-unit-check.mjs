@@ -21,6 +21,7 @@ import {
   quarantineUnverifiedRtoReport,
 } from "../lib/rto-reports.mjs";
 import { loadRtoReportWithOptionalFactorContext } from "../lib/rto-report-context.mjs";
+import { presentDailyRegistrationReport } from "../lib/rto-daily-registration-contract.mjs";
 import { getRtoTopMakers } from "../lib/rto-top-makers.mjs";
 
 const makerScope = await getRtoTopMakers({
@@ -290,6 +291,51 @@ assert.match(dailyCsv, /previousDayRegistrations/);
 assert.match(dailyCsv, /evRegistrations,30,available/);
 assert.match(dailyCsv, /sourceMonthToDate.ev,170,source_observation/);
 assert.doesNotMatch(dailyCsv, /Example Motors/);
+const presentedDaily=presentDailyRegistrationReport(daily);
+assert.equal(presentedDaily.periodEv,30);
+assert.equal(presentedDaily.mtdEv,170);
+assert.equal(presentedDaily.dailyRegistration.previousDayRegistrations.value,50);
+assert.deepEqual(presentDailyRegistrationReport(presentedDaily),presentedDaily);
+for(const mutate of [
+ report=>report.payload.quality.sourceFlags[0].sourceEvidence.validation.monthToDateTotal=999999,
+ report=>report.payload.quality.sourceFlags[0].sourceEvidence.filters.fuels=["PETROL"],
+ report=>report.payload.quality.sourceFlags[0].sourceEvidence.validation.observedAt="2026-07-23T12:00:00Z",
+ report=>report.payload.dailyRegistration.sourceScopes[0].total=999999,
+ report=>report.payload.metrics.sourceMonthToDate.total=999999,
+ report=>report.payload.source.targetMonth="2026-06",
+]){
+ const corrupt=structuredClone(daily);mutate(corrupt);
+ const held=presentDailyRegistrationReport(corrupt);
+ assert.equal(held.periodEv,null,mutate.toString());
+ assert.equal(held.mtdEv,null,mutate.toString());
+ assert.doesNotMatch(renderRtoReportCsv(corrupt),/999999/);
+}
+for(const mutate of [
+ report=>report.payload.dailyRegistration.todayBreakdown.total=999999,
+ report=>report.payload.metrics.period.ev=999999,
+ report=>report.payload.dailyRegistration.categories[0].period.ev=999999,
+ report=>report.payload.dailyRegistration.comparisonScopes[0].prior=999999,
+ report=>report.payload.dailyRegistration.evRegistrations.value=999999,
+]){
+ const corrupt=structuredClone(daily);mutate(corrupt);
+ const held=presentDailyRegistrationReport(corrupt);
+ assert.equal(held.periodEv,null,mutate.toString());
+ assert.equal(held.mtdEv,170,"independent source total is retained");
+ assert.equal(held.payload.dailyRegistration.baselineEligible,false);
+ assert.doesNotMatch(renderRtoReportCsv(corrupt),/999999/);
+ assert.equal(presentDailyRegistrationReport(held).mtdEv,170);
+}
+const wrongIndex=structuredClone(daily);wrongIndex.periodEv=999999;wrongIndex.insightSummary={text:"999999"};
+assert.equal(presentDailyRegistrationReport(wrongIndex).periodEv,30);
+assert.equal(presentDailyRegistrationReport(wrongIndex).insightSummary,null);
+const oldVerified=structuredClone(daily);delete oldVerified.payload.dailyRegistration.comparisonScopes;
+delete oldVerified.payload.dailyRegistration.sourceScopes;
+assert.equal(presentDailyRegistrationReport(oldVerified).periodEv,30);
+assert.equal(presentDailyRegistrationReport(oldVerified).dailyRegistration.sourceScopes.length,6);
+const previousMismatch=structuredClone(daily);previousMismatch.payload.dailyRegistration.previousDayRegistrations.value=999999;
+assert.equal(presentDailyRegistrationReport(previousMismatch).periodEv,30);
+assert.equal(presentDailyRegistrationReport(previousMismatch).dailyRegistration.previousDayRegistrations.value,null);
+
 const trackedOemReport = {
   ...daily,
   annualOem: { year: 2026, segments: [{ fuelGroup: "EV", vehicleCategory: "2W", makers: [{ name: "Annual-only maker", rank: 1, count: 999999 }], rankingComplete: true }] },
@@ -440,6 +486,7 @@ assert.equal(negativeDaily.periodEv, -6);
 assert.equal(negativeDaily.periodIce, -9);
 assert.equal(negativeDaily.payload.dailyRegistration.status, "correction");
 assert.equal(negativeDaily.payload.dailyRegistration.evRegistrations.status, "correction");
+assert.equal(negativeDaily.payload.dailyRegistration.evShare.value,null);
 assert.match(negativeDaily.payload.quality.warnings.join(" "), /negative Daily value.*preserved/i);
 
 const missingScopeRows = totalRows.filter((row) => !(row.snapshot_date === "2026-07-23" && row.fuel_group === "EV" && row.vehicle_category === "2W"));
@@ -550,6 +597,11 @@ assert.equal(dailyRanking.length, 100);
 assert.ok(dailyRanking.every((report) => report.payload.dailyRegistration.baselineEligible));
 assert.equal(dailyRanking.find((report) => report.rto === "RTO 1").cohortRank, 1, "Daily rank must use today's EV registration change across all 100 RTOs");
 assert.equal(dailyRanking.find((report) => report.rto === "RTO 100").cohortRank, 100);
+const topRank=structuredClone(dailyRanking.find(report=>report.rto==="RTO 1"));
+assert.equal(presentDailyRegistrationReport(topRank).cohortRank,1);
+topRank.payload.dailyRegistration.rank.value=99;
+assert.equal(presentDailyRegistrationReport(topRank).cohortRank,null);
+
 
 const csv = renderRtoReportCsv({ ...weeklyStock, cadence: "weekly", periodStart: "2026-07-24", periodEnd: "2026-07-24" });
 assert.match(csv, /Example Motors/);
