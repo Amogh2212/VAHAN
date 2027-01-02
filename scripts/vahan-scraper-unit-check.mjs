@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { hasRequestedSideFilters, matchPublicRto, monthsAvailableForYears, parsePublicMonthlyRows, publicDirectMonthlyQueryString, publicMonthlyQueryString, resolveMakerReportTotal } from "./vahan-scraper.mjs";
+import { hasRequestedSideFilters, matchPublicRto, monthsAvailableForYears, parsePublicMonthlyRows, parseVisibleReportTables, publicDirectMonthlyQueryString, publicMonthlyQueryString, resolveMakerReportTotal } from "./vahan-scraper.mjs";
 
 const source = fs.readFileSync(new URL("./vahan-scraper.mjs", import.meta.url), "utf8");
 
@@ -45,19 +45,31 @@ assert.deepEqual(
   { label: "PURE EV", counts: { 3: 154, 4: 355 } },
   "public dashboard calendar-month rows must retain their original month keys",
 );
-assert.deepEqual(
-  parsePublicMonthlyRows([], { year: 2026, label: "ALL" }),
-  { label: "ALL", counts: {}, explicitZero: true },
-  "an explicit empty official table is a verified zero-registration result, not a scrape failure",
-);
-assert.deepEqual(
-  parsePublicMonthlyRows([
+assert.throws(() => parsePublicMonthlyRows([], { year: 2026, label: "ALL" }), /missing evidence is not zero/);
+assert.throws(() => parsePublicMonthlyRows([
     { yearAsString: "2026-January", registeredVehicleCount: 3 },
     { yearAsString: "2026-March", registeredVehicleCount: 19 },
-  ], { year: 2026, label: "ELECTRIC(BOV)", months: [1, 2, 3] }),
-  { label: "ELECTRIC(BOV)", counts: { 1: 3, 2: 0, 3: 19 }, sparseZeroMonths: [2] },
-  "a successful monthly response may omit a zero month shown as 0 in the dashboard",
-);
+  ], { year: 2026, label: "ELECTRIC(BOV)", months: [1, 2, 3] }), /no explicit monthly registration value.*2026-02/);
+assert.deepEqual(parsePublicMonthlyRows([
+    { yearAsString: "2026-January", registeredVehicleCount: 0 },
+    { yearAsString: "2026-February", registeredVehicleCount: "0" },
+    { yearAsString: "2026-March", registeredVehicleCount: "1,23,456" },
+  ], { year: 2026, label: "ALL", months: [1,2,3] }),
+  { label: "ALL", counts: {1:0,2:0,3:123456} });
+for(const count of [null, undefined, "", " ", "—", true, -1, "-1", 1.2, "1.2", "123 unavailable", "1,2,3", Number.MAX_SAFE_INTEGER+1]){
+  assert.throws(() => parsePublicMonthlyRows([{yearAsString:"2026-January",registeredVehicleCount:count}],{year:2026,label:"ALL",months:[1]}), /invalid monthly registration count/);
+}
+assert.throws(() => parsePublicMonthlyRows([
+ {yearAsString:"2026-January",registeredVehicleCount:0},
+ {yearAsString:"2026-January",registeredVehicleCount:1}
+],{year:2026,label:"ALL",months:[1]}), /duplicate monthly rows/);
+assert.deepEqual(parseVisibleReportTables([[["Maker","Month wise"],["Jan","Feb","Mar"],["Manufacturer A","20","","30"],["Manufacturer B","0","11","22"]]],"maker"),[
+ {label:"Manufacturer A",counts:{1:20,2:null,3:30}},
+ {label:"Manufacturer B",counts:{1:0,2:11,3:22}},
+]);
+assert.throws(()=>parseVisibleReportTables([[["Fuel","Jan","Jan"],["PETROL","5","6"]]]),/duplicate monthly/);
+assert.deepEqual(parsePublicMonthlyRows([{yearAsString:"2026-Nov",registeredVehicleCount:" 1,234 "}],{year:2026,label:"ALL",months:[11]}),{label:"ALL",counts:{11:1234}});
+assert.throws(()=>parsePublicMonthlyRows([{yearAsString:"Invalid 2026-Nov",registeredVehicleCount:99}],{year:2026,label:"ALL",months:[11]}),/no monthly values/);
 const fourWheelerQuery = publicMonthlyQueryString({
   stateCode: "UP",
   vehicleSubCategories: ["LIGHT MOTOR VEHICLE", "LIGHT PASSENGER VEHICLE"],
@@ -136,7 +148,7 @@ assert.match(
 );
 assert.match(
   source,
-  /if \(!reportRow\.label \|\| \(\/total\/i\.test\(reportRow\.label\) && !reportRow\.explicitZero\)\) continue;/,
+  /if \(!reportRow\.label \|\| \/total\/i\.test\(reportRow\.label\)\) continue;/,
   "an explicit empty official table must be emitted as a zero row for the query refresh",
 );
 

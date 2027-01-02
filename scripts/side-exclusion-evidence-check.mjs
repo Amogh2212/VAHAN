@@ -59,6 +59,9 @@ for(const rows of [[row(11,light,100)],[row(11,light,100),row(11,invalid,20)]]){
  const plan=rollingQueryPlan(answer.filters,rows,'2027-01');
  assert.equal(plan.refreshGroups.length,1);assert.equal(plan.missingMonths.length,0);
 }
+const intersect={vehicleCategories:['LIGHT MOTOR VEHICLE','LIGHT PASSENGER VEHICLE'],excludedVehicleCategories:['LIGHT MOTOR VEHICLE','FOUR WHEELER (INVALID CARRIAGE)']};
+assert.deepEqual(effectiveSideFilterExclusions(intersect)[0].values,['LIGHT MOTOR VEHICLE'],'internal exclusions are constrained to the included scope');
+await assert.rejects(execute([],{filters:{...scope,selectedVehicleCategories:intersect.vehicleCategories,excludedVehicleCategories:intersect.excludedVehicleCategories}}),/both_selected_and_excluded/);
 const national=await execute([base],{filters:{state:null,from:'2026-11',to:'2026-11'}});
 assert.equal(national.dataStatus,'missing');assert.equal(national.refreshContext.coverage.complete,false);
 assert.equal(invoked,0);

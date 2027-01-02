@@ -8,6 +8,7 @@ import { replaceMakerRegistrationRows } from "../lib/maker-registrations.mjs";
 import { replaceRegistrationRows } from "../lib/registrations.mjs";
 import { upsertRtoDailyConfigs } from "../lib/rto-daily-snapshots.mjs";
 import { canonicalizeRtoCatalog, toCatalogRto } from "../lib/rto-resolver.mjs";
+import { publicRegistrationCountOrNull, publicRegistrationMonth } from "../lib/public-registration-count.mjs";
 import { acquireVahanScrapeLock } from "../lib/vahan-scrape-lock.mjs";
 
 // The legacy Vahan4Dashboard was retired.  The public dashboard exposes the
@@ -897,14 +898,19 @@ async function extractVisibleReportRows(page, { dimension = "fuel" } = {}) {
     items.map((table) =>
       [...table.querySelectorAll("tr")].map((row) =>
         [...row.querySelectorAll("th,td")]
-          .map((cell) => cell.textContent.replace(/\s+/g, " ").trim())
-          .filter(Boolean),
+          // Keep blank cells in their original positions. Dropping one
+          // shifts every later month's registration to the wrong column.
+          .map((cell) => cell.textContent.replace(/\s+/g, " ").trim()),
       ),
     ),
   );
 
+  return parseVisibleReportTables(tables, dimension);
+}
+
+export function parseVisibleReportTables(tables, dimension = "fuel") {
   const candidates = tables
-    .map((table) => table.filter((row) => row.length >= 3))
+    .map((table) => table.filter((row) => row.length >= 3 || row.some(Boolean)))
     .map((table) => {
       const headerIndex = table.findIndex((row) => row.some((cell) => monthFromHeader(cell)));
       const parentHeaders = headerIndex > 0 ? table[headerIndex - 1] : [];
@@ -947,6 +953,7 @@ async function extractVisibleReportRows(page, { dimension = "fuel" } = {}) {
     }))
     .filter((item) => item.month !== null);
 
+  if (new Set(monthColumns.map(({month})=>month)).size !== monthColumns.length) throw new Error("Detected duplicate monthly report columns.");
   if (!monthColumns.length) {
     throw new Error(
       `Detected report table but extracted no month columns. Headers: ${JSON.stringify(headers)} Parent headers: ${JSON.stringify(parentHeaders)}`,
@@ -967,7 +974,7 @@ async function extractVisibleReportRows(page, { dimension = "fuel" } = {}) {
   return report.slice(headerIndex + 1).map((row) => ({
     label: normalizeText(row[labelColumn]),
     counts: Object.fromEntries(
-      monthColumns.map(({ index, month }) => [month, normalizeCount(row[index]) ?? 0]),
+      monthColumns.map(({ index, month }) => [month, publicRegistrationCountOrNull(row[index])]),
     ),
   })).filter((row) => row.label);
 }
@@ -1019,40 +1026,27 @@ function publicStateLabel(state) {
   return state === "Jammu and Kashmir" ? "Jammu & Kashmir" : state;
 }
 
-function publicMonthFromLabel(value) {
-  const match = String(value ?? "").match(/(\d{4})[-\s]+([A-Za-z]+)/);
-  if (!match) return null;
-  return { year: Number(match[1]), month: monthFromHeader(match[2]) };
-}
-
 export function parsePublicMonthlyRows(rows, { year, label, months = [] }) {
   if (!Array.isArray(rows)) throw new Error("Public dashboard returned an invalid monthly response.");
-  // A successful Public Dashboard query can legitimately return an empty
-  // table when the selected filter had no registrations (for example, a
-  // retired emission norm in a later year).  This is evidence of zero, not a
-  // transport or scraper failure.  Keep it distinct from a non-empty response
-  // that contains no rows for the requested year, which is still unsafe.
-  if (rows.length === 0) return { label, counts: {}, explicitZero: true };
   const counts = {};
   for (const row of rows) {
-    const period = publicMonthFromLabel(row?.yearAsString);
-    const count = normalizeCount(row?.registeredVehicleCount);
-    if (!period?.month || period.year !== Number(year) || count === null) continue;
+    const period = publicRegistrationMonth(row?.yearAsString);
+    if (!period?.month || period.year !== Number(year)) continue;
+    const key = `${year}-${String(period.month).padStart(2, "0")}`;
+    if (Object.hasOwn(counts, period.month)) throw new Error(`Public dashboard returned duplicate monthly rows for ${key}.`);
+    const count = publicRegistrationCountOrNull(row?.registeredVehicleCount);
+    if (count === null) throw new Error(`Public dashboard returned an invalid monthly registration count for ${key}.`);
     counts[period.month] = count;
   }
   if (!Object.keys(counts).length) {
-    throw new Error(`Public dashboard returned no monthly values for ${label}.`);
+    throw new Error(`Public dashboard returned no monthly values for ${label}; missing evidence is not zero.`);
   }
-  // The public monthly table can omit a zero-valued month even though its
-  // rendered Monthly view shows 0. Only fill gaps inside a successful response
-  // for the requested year; an HTTP error or wrong-year response still fails.
-  const sparseZeroMonths = [];
   for (const month of months) {
-    if (counts[month] !== undefined) continue;
-    counts[month] = 0;
-    sparseZeroMonths.push(month);
+    if (!Object.hasOwn(counts, month)) {
+      throw new Error(`Public dashboard returned no explicit monthly registration value for ${year}-${String(month).padStart(2, "0")}; missing evidence is not zero.`);
+    }
   }
-  return sparseZeroMonths.length ? { label, counts, sparseZeroMonths } : { label, counts };
+  return { label, counts };
 }
 
 async function publicOptionValue(page, selector, wanted, { optional = false } = {}) {
@@ -1889,13 +1883,10 @@ async function scrape(args) {
 
         for (const item of reportItem.items) {
           for (const reportRow of reportRows) {
-            // Keep an explicit empty official table as a zero row. The
-            // server needs a persisted-shaped row to distinguish verified
-            // zero registrations from a failed transport.
-            if (!reportRow.label || (/total/i.test(reportRow.label) && !reportRow.explicitZero)) continue;
-            const vehicleCount = reportRow.counts[item.month];
-            if ((vehicleCount === undefined || vehicleCount === null) && !reportRow.explicitZero) {
-              throw new Error(`Could not find month ${item.month} for ${args.dimension} "${reportRow.label}"`);
+            if (!reportRow.label || /total/i.test(reportRow.label)) continue;
+            const vehicleCount = publicRegistrationCountOrNull(reportRow.counts[item.month]);
+            if (vehicleCount === null || reportRow.explicitZero) {
+              throw new Error(`Could not find an explicit count for month ${item.month} for ${args.dimension} "${reportRow.label}"; missing evidence is not zero.`);
             }
             const common = {
               year: item.year,
@@ -1906,7 +1897,7 @@ async function scrape(args) {
               vehicle_category_filter: reportItem.vehicle_category_filter,
               norms_filter: reportItem.norms_filter,
               vehicle_class_filter: reportItem.vehicle_class_filter,
-              vehicle_count: reportRow.explicitZero ? 0 : vehicleCount,
+              vehicle_count: vehicleCount,
               scraped_at: capturedAt,
               source_url: SOURCE_URL,
             };
@@ -1914,6 +1905,9 @@ async function scrape(args) {
               ? { ...common, maker: reportRow.label }
               : { ...common, fuel_segment: fuelSegment(reportRow.label), fuel_type: reportRow.label });
           }
+        }
+        if (!newRows.length || reportItem.items.some(item => !newRows.some(row => row.year === item.year && row.month === item.month))) {
+          throw new Error("Public dashboard returned incomplete monthly registration evidence; existing saved data has been retained.");
         }
         if (args.persist) {
           const upsertResult = args.dimension === "maker"

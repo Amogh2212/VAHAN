@@ -176,7 +176,6 @@ const ALL_RTO = "All Vahan4 Running Office";
 const ALL_FILTER = "ALL";
 const INDIA_TOTAL = "INDIA TOTAL";
 const ALL_STATES = "All Vahan4 Running States";
-const RETIRED_EMISSION_ZERO_NORMS = new Set(["BHARAT STAGE IV"]);
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
 // Supported user queries fetch directly from the Public Dashboard. Set this
 // only for maintenance windows; production requests are protected by the
@@ -1000,9 +999,9 @@ function sideFilterExclusionDefinitions(filters = {}) {
 }
 
 function sideFilterExclusionVariants(filters = {}) {
-  return effectiveSideFilterExclusions(filters).map(({ selectedKey, excludedKey }) => ({
+  return effectiveSideFilterExclusions(filters).map(({ selectedKey, values }) => ({
     ...filters,
-    [selectedKey]: filters[excludedKey],
+    [selectedKey]: values,
   }));
 }
 
@@ -4501,20 +4500,35 @@ export function rollingQueryPlan(filters, rows, nowMonth = currentMonthKey()) {
 }
 
 export function validatedRollingRefreshRows(filters, groups, runs) {
+  if (!Array.isArray(runs) || runs.length !== groups.length) throw new Error("VAHAN did not return every requested source scope.");
   return groups.flatMap((group, index) => {
     const run = runs[index];
     if (!run?.success || run.syntheticZero) throw new Error(run?.error || "VAHAN did not return verified registration rows.");
     const scope = { ...(group.filters ?? filters), state: filters.state ?? INDIA_TOTAL };
     const returned = run.rows ?? [];
+    if (!Array.isArray(returned) || returned.some(row=>!row || typeof row !== "object" || typeof row.state !== "string" || typeof row.rto !== "string")) throw new Error("VAHAN returned invalid rows for the requested scope.");
     const matching = queryScopeRows(scope, returned);
-    if (reconcileAggregateStateAliases(matching).length !== matching.length || matching.length !== returned.length || matching.some((row) =>
-      row.year !== group.year || !group.months.includes(row.month)
-      || !Number.isSafeInteger(row.vehicle_count) || row.vehicle_count < 0
-      || !row.scraped_at || !Number.isFinite(Date.parse(row.scraped_at)))) {
+    const exactContext = filterContext(scope);
+    const requestedFuels = new Set(requestedPublicFuelFilters(scope).map(normalizeLookup));
+    if (!requestedFuels.size) requestedFuels.add("all");
+    const identities = new Set();
+    if (reconcileAggregateStateAliases(matching).length !== matching.length || matching.length !== returned.length || matching.some((row) => {
+      const identity = JSON.stringify([row.year,row.month,canonicalAggregateState(row.state),row.rto,normalizeLookup(row.fuel_type)]);
+      const duplicate=identities.has(identity);identities.add(identity);
+      return duplicate || row.year !== group.year || !group.months.includes(row.month)
+        || !rowMatchesContext(row,exactContext) || !requestedFuels.has(normalizeLookup(row.fuel_type))
+        || row.explicit_zero === true || row.derived_from_exclusion === true
+        || (row.archive_scope && row.archive_scope !== "ACTIVE_ONLY")
+        || !Number.isSafeInteger(row.vehicle_count) || row.vehicle_count < 0
+        || !row.scraped_at || !Number.isFinite(Date.parse(row.scraped_at))
+        || Date.parse(row.scraped_at)>Date.now()+60_000
+        || indiaMonthKey(new Date(row.scraped_at))<monthKey(row.year,row.month);
+    })) {
       throw new Error("VAHAN returned invalid rows for the requested scope.");
     }
     const complete = completeLoadedMonthKeys(scope, matching);
-    if (group.months.some((month) => !complete.has(monthKey(group.year, month)))) {
+    if (matching.length !== group.months.length*requestedFuels.size
+        || group.months.some((month) => !complete.has(monthKey(group.year, month)))) {
       throw new Error("VAHAN did not return matching data for every month being refreshed.");
     }
     return matching;
@@ -4625,34 +4639,6 @@ function extractScrapedRows(stdout = "") {
   }
 }
 
-function retiredEmissionZeroRows(filters, group, state, rto) {
-  const norms = filters.norms ?? [];
-  if (
-    filters.unresolvedLocation ||
-    filters.ambiguousRtos ||
-    group.year < 2021 ||
-    !norms.length ||
-    !norms.every((norm) => RETIRED_EMISSION_ZERO_NORMS.has(normalizeLookup(norm).toUpperCase()))
-  ) {
-    return [];
-  }
-
-  const context = filterContext(filters);
-  return group.months.map((month) => ({
-    year: group.year,
-    month,
-    state,
-    rto: rto || ALL_RTO,
-    ...context,
-    vehicle_count: 0,
-    scraped_at: new Date().toISOString(),
-    source_url: SOURCE_LABEL,
-    fuel_segment: "NON_EV",
-    fuel_type: "ALL",
-    explicit_zero: true,
-  }));
-}
-
 async function runScraperForFilters(filters, missingMonths) {
   const state = filters.state ?? INDIA_TOTAL;
   const rto = filters.rtoSearch ?? filters.rto ?? filters.locationText;
@@ -4707,25 +4693,11 @@ async function runScraperForFilters(filters, missingMonths) {
         .join("\n")
         .trim();
       if (childOutput) console.error(`[auto-scrape] child output:\n${childOutput.slice(-4000)}`);
-      const zeroRows = retiredEmissionZeroRows(runFilters, group, state, rto);
-      if (zeroRows.length) {
-        console.warn(`[auto-scrape] treating retired emission norm as an explicit zero: ${state} / ${rto} / ${group.year}`);
-        runs.push({
-          year: group.year,
-          months: group.months,
-          success: true,
-          rows: zeroRows,
-          syntheticZero: true,
-          error: null,
-          stderr: error.stderr,
-        });
-        continue;
-      }
       runs.push({
         year: group.year,
         months: group.months,
         success: false,
-        rows: extractScrapedRows(error.stdout),
+        rows: [],
         error: publicOperationalError(error, "VAHAN refresh failed."),
         stderr: error.stderr,
       });
@@ -5021,7 +4993,7 @@ function filterRows(rows, filters) {
   const [exclusion] = effectiveSideFilterExclusions(filters);
   if (!exclusion) return baseRows;
 
-  const variant = { ...filters, [exclusion.selectedKey]: filters[exclusion.excludedKey] };
+  const variant = { ...filters, [exclusion.selectedKey]: exclusion.values };
   const excludedRows = selectRegistrationAnswerRows(preferAnswerFuelContextRows(dimensionRows, variant));
   const conflictingMonths = exclusionConflictMonths(dimensionRows.filter(row =>
     rowMatchesAnswerContext(row, filters) || rowMatchesAnswerContext(row, variant)));
@@ -5741,7 +5713,7 @@ export function dashboardPayload({
     ? resultRows.length ? missingMonths.length ? "partial" : "stale" : "missing"
     : liveRefresh?.status === "pending"
     ? resolveImmediateDataStatus({ rows: resultRows, missingMonths, liveRefresh })
-    : liveRefresh?.status === "failed" && liveRefresh.rolling
+    : liveRefresh?.status === "failed"
       ? resultRows.length ? (missingMonths.length ? "partial" : "stale") : "fetch_failed"
       : resolveDataStatus({ rows: resultRows, missingMonths, scraper });
   const summary = summarize(resultRows);
@@ -5772,7 +5744,7 @@ export function dashboardPayload({
       liveRefresh?.status === "pending" ? `Fetching ${liveRefresh.requiredMonths.length} missing/latest month${liveRefresh.requiredMonths.length === 1 ? "" : "s"} from the Public Dashboard. Saved data is shown now and will update automatically.` : null,
       liveRefresh?.status === "failed" ? "Public Dashboard refresh did not complete. Results may still be incomplete." : null,
       scraper.syntheticZeroRuns.length
-        ? "No registrations are expected for the retired emission norm in the requested period; the answer is shown as an explicit zero."
+        ? "No zero registration count was confirmed by VAHAN; missing evidence has not been turned into a zero."
         : null,
       scraper.failedRuns.length
         ? "Public Dashboard fetch failed for this query. Results may be missing or stale."
@@ -5893,9 +5865,9 @@ function startLiveRefreshJob({
     try {
       const runs = await withPublicDashboardRefreshSlot(() => scrape(filters, refreshGroups));
       job.scraperRuns = runs;
-      let freshRows = rolling
-        ? validatedRollingRefreshRows(filters, refreshGroups, runs)
-        : runs.flatMap((run) => run.rows ?? []);
+      // Both regular and archive refreshes must meet the same exact scope
+      // contract before any persistence, including explicit source zeros.
+      let freshRows = validatedRollingRefreshRows(filters, refreshGroups, runs);
       job.freshRows = freshRows;
 
       if (await sideFilterScrapeLooksUnapplied(filters, freshRows)) {
@@ -5916,6 +5888,12 @@ function startLiveRefreshJob({
         if (rollingMissingMonths.length) throw new Error("VAHAN did not return complete data for the requested period.");
       }
 
+      if (effectiveSideFilterExclusions(filters).length) {
+        const derived = filterRows(rolling ? combinedCoverage : freshRows, filters);
+        if (findMissingMonths({ ...filters, state: filters.state ?? INDIA_TOTAL }, derived).length) {
+          throw new Error("VAHAN returned incompatible exclusion observations; existing saved data has been retained.");
+        }
+      }
       if (freshRows.length > 0) {
         const persistence = await save(freshRows, { replaceContexts: true, rolling });
         job.persistenceStatus = persistence.skipped ? "skipped" : persistence.databaseSaved === false ? "partial" : "saved";
