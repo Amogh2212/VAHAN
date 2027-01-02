@@ -19,7 +19,7 @@ import { createMakerComparison, makerSide } from "./lib/compare-makers.mjs";
 import { buildSegmentDrivers } from "./lib/compare-segment-drivers.mjs";
 import { buildDashboardComparisons, dashboardComparisonEvidence } from "./lib/dashboard-comparisons.mjs";
 import { registrationFuelBreakdown, selectRegistrationAnswerRows, verifiedSuppliedFuelBreakdown } from "./lib/registration-answer-evidence.mjs";
-import { SIDE_FILTER_EXCLUSIONS, effectiveSideFilterExclusions, deriveExcludedScopeRows, exclusionConflictMonths } from "./lib/registration-side-exclusion.mjs";
+import { SIDE_FILTER_EXCLUSIONS, effectiveSideFilterExclusions, deriveExcludedScopeRows, exclusionConflictMonths, effectiveFuelExclusions, fuelExclusionScope, deriveFuelExcludedRows } from "./lib/registration-side-exclusion.mjs";
 import {
   configuredQueryAgentMode,
   enqueueQueryAgentShadow,
@@ -4472,7 +4472,17 @@ function availableMonthGroups(groups, maxMonth = currentMonthKey()) {
 }
 
 function answerFilterVariants(filters = {}) {
+  const fuelScope=fuelExclusionScope(filters);
+  if (fuelScope) return [{...filters,fuelSegment:null,fuelType:null,excludedFuelTypes:[]},fuelScope];
   return [filters, ...sideFilterExclusionVariants(filters)];
+}
+function requiresDerivedExclusion(filters) {
+  return effectiveSideFilterExclusions(filters).length>0||effectiveFuelExclusions(filters).length>0;
+}
+function missingDisplayedAnswerMonths(filters,rows) {
+  return requiresDerivedExclusion(filters)
+    ? findMissingMonths({...filters,state:filters.state??INDIA_TOTAL},rows)
+    : findMissingAnswerMonths(filters,rows);
 }
 
 function indiaMonthKey(date) {
@@ -4503,6 +4513,8 @@ function queryCoverageRows(filters, rows) {
 export function rollingQueryPlan(filters, rows, nowMonth = currentMonthKey()) {
   const now = monthIndex(nowMonth);
   const missing = new Set();
+  const derivedKeys=requiresDerivedExclusion(filters)?new Set(filterRows(rows,filters).map(row=>monthKey(row.year,row.month))):null;
+  const derivedMissing=new Set(derivedKeys?requestedMonthKeys(filters).filter(key=>!derivedKeys.has(key)):[]);
   const refreshGroups = answerFilterVariants(filters).flatMap((variant) => {
     const scope = { ...variant, state: variant.state ?? INDIA_TOTAL };
     const rowsByMonth = new Map();
@@ -4520,8 +4532,8 @@ export function rollingQueryPlan(filters, rows, nowMonth = currentMonthKey()) {
       });
       const complete = completeLoadedMonthKeys(scope, matching).has(key)
         && (index === now || observed.every((fetch) => fetch > index));
-      if (!complete) missing.add(key);
-      return index <= now && (now - index < 3 || !complete
+      if (!complete || derivedMissing.has(key)) missing.add(key);
+      return index <= now && (now - index < 3 || !complete || derivedMissing.has(key)
         || observed.some((fetch) => now - fetch >= 3 || fetch > now));
     });
     return groupMonthKeys(keys).map((group) => ({ ...group, filters: variant }));
@@ -5005,14 +5017,26 @@ function filterRows(rows, filters) {
   const selectedFuelTypes = new Set((filters.selectedFuelTypes ?? []).map((value) => normalizeLookup(value)));
   const excludedFuelTypes = new Set((filters.excludedFuelTypes ?? []).map((value) => normalizeLookup(value)));
   const targetState = filters.state ?? INDIA_TOTAL;
-  const dimensionRows = reconcileAggregateStateAliases(rows).filter((row) => {
+  const geographicRows = reconcileAggregateStateAliases(rows).filter((row) => {
     const key = monthKey(row.year, row.month);
     if (filters.from && key < filters.from) return false;
     if (filters.to && key > filters.to) return false;
     if (!matchesRegistrationState(row, targetState)) return false;
     if (filters.rto && row.rto !== filters.rto) return false;
     if (!filters.rto && filters.rtoSearch && !row.rto.toLowerCase().includes(String(filters.rtoSearch).toLowerCase())) return false;
-    if (filters.state && !filters.rto && !filters.rtoSearch && row.rto !== ALL_RTO) return false;
+    if (!filters.rto && !filters.rtoSearch && row.rto !== ALL_RTO) return false;
+    return true;
+  });
+  const fuelVariant=fuelExclusionScope(filters);
+  if(fuelVariant){
+    if(effectiveSideFilterExclusions(filters).length)return [];
+    const base={...filters,fuelSegment:null,fuelType:null,excludedFuelTypes:[]};
+    const baseRows=preferAnswerFuelContextRows(geographicRows.filter(row=>normalizeLookup(row.fuel_type)==="all"),base);
+    const partRows=preferAnswerFuelContextRows(geographicRows.filter(row=>fuelVariant.selectedFuelTypes.map(normalizeLookup).includes(normalizeLookup(row.fuel_type))),fuelVariant);
+    const conflicts=exclusionConflictMonths(geographicRows.filter(row=>rowMatchesAnswerContext(row,base)||rowMatchesAnswerContext(row,fuelVariant)));
+    return deriveFuelExcludedRows(baseRows,partRows,fuelVariant.selectedFuelTypes,{conflictingMonths:conflicts});
+  }
+  const dimensionRows=geographicRows.filter(row=>{
     if (selectedFuelTypes.size && !selectedFuelTypes.has(normalizeLookup(row.fuel_type))) return false;
     if (excludedFuelTypes.has(normalizeLookup(row.fuel_type))) return false;
     if (filters.fuelSegment && row.fuel_segment !== filters.fuelSegment) return false;
@@ -5230,6 +5254,7 @@ export function mapFiltersFromUrl(url) {
   const dateSources = url.searchParams.getAll("dateSource");
   const dateSource = dateSources.length > 1 ? "invalid" : dateSources[0];
   mapDateSource(dateSource, fallback);
+  if(!query&&requiresDerivedExclusion(fallback))throw Object.assign(new Error("The Map does not support derived negative filters. Use Dashboard."),{statusCode:400});
   return withMapVehicleSegment(query ? mapFiltersFromQuery(query, fallback, { dateSource }) : fallback, url.searchParams.get("vehicleSegment"));
 }
 
@@ -5355,6 +5380,10 @@ export function mapFiltersFromQuery(query, fallback = {}, { dateSource } = {}) {
     throw error;
   }
   const ruleFilters = decodeWithRules(query ?? "");
+  const interpreted=deterministicInterpretationFilters(query??"",ruleFilters,buildSemanticVocabulary());
+  if(requiresDerivedExclusion(interpreted)||(!ruleFilters.fuelSegment&&!ruleFilters.fuelType&&requiresDerivedExclusion(fallback))||interpreted.excludedVehicleGroups?.length){
+    throw Object.assign(new Error("The Map does not yet support derived negative filters. Use Dashboard for an exact exclusion query."),{statusCode:400});
+  }
   if (ruleFilters.locationError) {
     const error = new Error(ruleFilters.locationError);
     error.statusCode = 422;
@@ -5691,7 +5720,7 @@ function summarizeMapRtoRows(rows, filters = {}) {
 }
 
 function queryResultFreshness(filters, rows, coverageRows) {
-  const evidence = effectiveSideFilterExclusions(filters).length ? rows : answerFilterVariants(filters).flatMap((variant) => queryCoverageRows(variant, coverageRows));
+  const evidence = requiresDerivedExclusion(filters) ? rows : answerFilterVariants(filters).flatMap((variant) => queryCoverageRows(variant, coverageRows));
   const oldest = evidence.reduce((min, row) =>
     Math.min(min, row.scraped_at ? Date.parse(row.scraped_at) : NaN), Infinity);
   return { ...freshness(rows), lastFetchedAt: Number.isFinite(oldest) ? new Date(oldest).toISOString() : null };
@@ -5727,7 +5756,7 @@ export function dashboardPayload({
   const resultRows = selectRegistrationAnswerRows(
     filters.ambiguousRtos ? [] : preFiltered ? reconcileAggregateStateAliases(rows) : filterRows(rows, filters),
   );
-  const derivedExclusions=effectiveSideFilterExclusions(filters).length>0;
+  const derivedExclusions=requiresDerivedExclusion(filters);
   if(derivedExclusions)missingMonths=mergeMissingMonthGroups([...(missingMonths??[]),...findMissingMonths({ ...filters, state: filters.state ?? INDIA_TOTAL }, resultRows)]);
   const deferred = liveRefresh?.status === "deferred";
   const status = deferred
@@ -5909,7 +5938,7 @@ function startLiveRefreshJob({
         if (rollingMissingMonths.length) throw new Error("VAHAN did not return complete data for the requested period.");
       }
 
-      if (effectiveSideFilterExclusions(filters).length) {
+      if (requiresDerivedExclusion(filters)) {
         const derived = filterRows(rolling ? combinedCoverage : freshRows, filters);
         if (findMissingMonths({ ...filters, state: filters.state ?? INDIA_TOTAL }, derived).length) {
           throw new Error("VAHAN returned incompatible exclusion observations; existing saved data has been retained.");
@@ -5935,7 +5964,7 @@ function startLiveRefreshJob({
       const combinedRows = rolling
         ? filterRows(combinedCoverage, filters)
         : preferAnswerFuelContextRows(mergeRegistrationRows(baseRows, freshAnswerRows), filters);
-      const missingMonths = rolling ? rollingMissingMonths : findMissingAnswerMonths(filters, combinedRows);
+      const missingMonths = rolling ? mergeMissingMonthGroups([...rollingMissingMonths,...missingDisplayedAnswerMonths(filters,combinedRows)]) : missingDisplayedAnswerMonths(filters,combinedRows);
       job.status = runs.some((run) => !run.success) || missingMonths.length > 0 ? "failed" : "complete";
       job.error = job.status === "failed"
         ? runs.find((run) => !run.success)?.error
@@ -5989,7 +6018,7 @@ function startLiveRefreshJob({
         filters,
         rows: savedRows,
         scraperRuns: job.scraperRuns,
-        missingMonths: rolling ? rollingQueryPlan(filters,savedCoverage).missingMonths : findMissingAnswerMonths(filters, savedRows),
+        missingMonths: rolling ? mergeMissingMonthGroups([...rollingQueryPlan(filters,savedCoverage).missingMonths,...missingDisplayedAnswerMonths(filters,savedRows)]) : missingDisplayedAnswerMonths(filters,savedRows),
         llmFilters,
         liveRefresh: liveRefreshInfo(job),
         preFiltered: true,
@@ -6528,6 +6557,9 @@ export async function queryData(input, {
     error.statusCode = 400;
     throw error;
   }
+  if (effectiveFuelExclusions(filters).length && effectiveSideFilterExclusions(filters).length) {
+    throw Object.assign(new Error("Use only one genuine exclusion dimension at a time. Combine exact positive filters instead."),{statusCode:400});
+  }
   if (sideFilterExclusionDefinitions(filters).length > 1) {
     const error = new Error("Use only one excluded vehicle category, norm, or vehicle-class dimension per query.");
     error.statusCode = 400;
@@ -6572,9 +6604,7 @@ export async function queryData(input, {
   const answerRows = immediateRowsNeedFiltering ? filterRows(immediateRows, filters) : immediateRows;
   const comparisonOptions = input.includeComparisons === true
     ? { database: queryUsesDatabase && !databaseUnavailable, rows } : null;
-  const missingMonths = effectiveSideFilterExclusions(filters).length
-    ? mergeMissingMonthGroups([...loadedMissingMonths,...findMissingMonths({ ...filters, state: filters.state ?? INDIA_TOTAL }, answerRows)])
-    : mergeMissingMonthGroups([...loadedMissingMonths,...findMissingAnswerMonths(filters,answerRows)]);
+  const missingMonths=mergeMissingMonthGroups([...loadedMissingMonths,...missingDisplayedAnswerMonths(filters,answerRows)]);
   const dataQualityWarnings = [];
   if (requestedMonths.length && !refreshGroups.length && !refreshEligibility.eligible) {
     dataQualityWarnings.push(`Public-dashboard refresh was not started: ${refreshEligibility.reason}`);
@@ -8352,6 +8382,7 @@ const server = http.createServer(async (request, response) => {
       const rows = useDatabase ? [] : await loadRows();
       const catalog = await loadCatalog(rows);
       const filters = resolveRto(queryFiltersFromSearchParams(url.searchParams), rows, catalog);
+      if(requiresDerivedExclusion(filters))throw Object.assign(new Error("Use Dashboard to verify a derived fuel exclusion."),{statusCode:400});
       const resultRows = selectRegistrationAnswerRows(useDatabase && !filters.ambiguousRtos
         ? await queryRegistrationRows({ ...filters, state: filters.state ?? INDIA_TOTAL })
         : filterRows(rows, filters));

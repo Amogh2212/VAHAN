@@ -1146,6 +1146,9 @@ function buildReportCsv(data, query) {
     "scraped_at",
     "source_url",
   ];
+  // A calculated exclusion is not a direct official count. Preserve that
+  // provenance on each exported derived row as well as in report warnings.
+  if (data.rows?.some(row=>row.derived_from_exclusion===true)) headers.push("derived_from_exclusion");
   lines.push(headers.map(csvCell).join(","));
   for (const row of data.rows ?? []) {
     lines.push(headers.map((header) => csvCell(row[header])).join(","));
