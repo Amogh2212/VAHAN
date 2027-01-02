@@ -1,4 +1,4 @@
-/* Map → Compare drafts carry exact applied vehicle categories, classes and norms. */
+/* Map → Compare drafts carry exact applied vehicle and registration fuel scopes. */
 (() => {
   const states = new Set([
     "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam",
@@ -31,11 +31,21 @@
     if (!filters || !["ev_share", "registrations"].includes(filters.metric) ||
       !dates(filters.from, filters.to) || filters.state || filters.rto || filters.rtoSearch ||
       filters.locationText || filters.unresolvedLocation || filters.ambiguousRtos?.length ||
-      filters.cappedFutureDateRange || filters.dateError || filters.fuelSegment || filters.fuelType ||
-      ["fuelFilters", "selectedFuelTypes", "excludedFuelTypes", "selectedVehicleGroups",
-        "excludedVehicleGroups", "excludedVehicleClasses", "excludedVehicleCategories", "excludedNorms"]
+      filters.cappedFutureDateRange || filters.dateError ||
+      ["excludedFuelTypes", "selectedVehicleGroups", "excludedVehicleGroups", "excludedVehicleClasses", "excludedVehicleCategories", "excludedNorms"]
         .some(key => filters[key]?.length)) return null;
-    const scope = { from: filters.from, to: filters.to };
+    const fuels=labels(filters.selectedFuelTypes??[]),checkbox=labels(filters.fuelFilters??[]);
+    if(!fuels||!checkbox||JSON.stringify(fuels)!==JSON.stringify(checkbox))return null;
+    const positive=fuels.length>0;
+    // For a positive registration query both applied label lists must agree.
+    // EV-share is intentionally still an all-fuel registration draft, not a
+    // disguised numerator-only comparison. Never invent a scope from text.
+    if(positive){
+      if(filters.metric!=="registrations"||fuels.some(f=>f!==f.toUpperCase()||["ALL","EV","ICE","NON_EV"].includes(f)))return null;
+      if(filters.fuelSegment&&!(filters.fuelSegment==="EV"&&fuels.every(f=>["ELECTRIC(BOV)","PURE EV"].includes(f))))return null;
+      if(filters.fuelType&&(fuels.length!==1||filters.fuelType!==fuels[0]))return null;
+    }else if(filters.fuelSegment||filters.fuelType)return null;
+    const scope = { from: filters.from, to: filters.to, ...(positive?{selectedFuelTypes:fuels}:{}) };
     for (const [field, , selected] of dimensions) {
       const values = labels(filters[field] ?? []);
       if (!values) return null;
@@ -65,6 +75,7 @@
 
   function hrefFor(pins, scope) {
     if (pins.length !== 2) return null;
+    if(scope.selectedFuelTypes?.length)return window.VahanCompareShare?.build({...scope,state:pins[0],rto:null},{...scope,state:pins[1],rto:null},"location")??null;
     const params = new URLSearchParams({ from: "map", a: pins[0], b: pins[1], start: scope.from, end: scope.to });
     for (const [, param, selected] of dimensions) for (const value of scope[selected]) params.append(param, value);
     const search = params.toString();
@@ -130,7 +141,7 @@
       link.setAttribute("aria-label", "Open in Compare");
       actions.append(link);
     }
-    const note = href ? "Both states use the same months and vehicle filters."
+    const note = href ? (scope.selectedFuelTypes?.length?"Both states use the same months, vehicle filters and exact fuel labels.":"Both states use the same months and vehicle filters.")
       : pins.length === 2 ? "This filter set is too large to open in Compare."
       : pins.length ? "Pick and pin one more state." : "Pin two states to compare them with the same filters.";
     actions.append(node("p", note, "map-rank-note"));
@@ -156,9 +167,10 @@
     return scope;
   }
   function dashboardHref(filters,state,rto=null) {
-    if(!states.has(state)||(rto!==null&&!validRto(rto)))return null;
-    const scope=normalMapScope(filters);
+    if(!states.has(state)||(rto!==null&&!validRto(rto))||(filters?.state&&filters.state!==state))return null;
+    const scope=normalMapScope(filters?.state===state?{...filters,state:null}:filters);
     if(!scope)return null;
+    if(scope.selectedFuelTypes?.length)return window.VahanCompareShare?.buildDashboard({...scope,state,rto})??null;
     const params=new URLSearchParams({from:"map-dashboard",state,start:scope.from,end:scope.to});
     if(rto)params.set("rto",rto);
     for(const [,param,selected] of dimensions)for(const value of scope[selected])params.append(param,value);

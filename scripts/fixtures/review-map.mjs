@@ -41,23 +41,25 @@ function scopeFrom(params) {
  // Match only the exact no-vehicle/no-fuel scope. Date selection belongs to
  // from/to controls. Reject query text containing contradictory periods.
  const isEV=/^EV share across (?:all states|India)$/i.test(query);
+ const evRegistrations=/^(?:battery )?EV registrations across (?:all states|India)$/i.test(query);
  const isRegistrations=/^(?:matching registrations|vehicle registrations across India)$/i.test(query);
- if(!isEV&&!isRegistrations)return null;
- return {metric:isEV?'ev_share':'registrations',from,to};
+ if(!isEV&&!isRegistrations&&!evRegistrations)return null;
+ return {metric:isEV?'ev_share':'registrations',from,to,...(evRegistrations?{fuelSegment:'EV',fuelType:null,fuelFilters:['ELECTRIC(BOV)','PURE EV'],selectedFuelTypes:['ELECTRIC(BOV)','PURE EV']}:{} )};
 }
 export function reviewMapResponse(review,params) {
  const filters=scopeFrom(params);
- if(!filters)return {status:400,data:{error:'Private Map review supports all-vehicle EV share or matching registrations for captured months only. No prior-year or vehicle-specific data is included.'}};
+ if(!filters)return {status:400,data:{error:'Private Map review supports all-vehicle EV share, matching registrations, or combined battery-EV registrations for captured months only. No other fuel split, prior-year or vehicle-specific data is included.'}};
  const months=requestedMapMonths(filters.from,filters.to);
  if(!months.length||months.some(m=>!review.editions.has(m)))return {status:400,data:{error:'That period is not in the captured private Map snapshot.'}};
  const selected=months.map(m=>review.editions.get(m));
  const rows=states.map(state=>{
   const total=selected.reduce((sum,edition)=>sum+edition.rows.get(state).total,0);
   const evTotal=selected.reduce((sum,edition)=>sum+edition.rows.get(state).evTotal,0);
+  if(filters.metric==='registrations')return {state,total:filters.fuelSegment==='EV'?evTotal:total,evTotal:filters.fuelSegment==='EV'?evTotal:null,evShare:null,status:'complete',registrationEvidence:true,rowCount:months.length,rtoCount:null,missingMonths:[]};
   return {state,total,evTotal,evShare:total>0?evTotal/total:null,status:'complete',rowCount:months.length*3,rtoCount:null,missingMonths:[]};
  });
  const observedFrom=selected.map(x=>x.observedFrom).sort()[0],observedAt=selected.map(x=>x.observedAt).sort().at(-1);
- return {status:200,data:{states:rows,filters,coverage:{availableStates:rows.length,totalStates:states.length,rowCount:rows.length*months.length*3,
+ return {status:200,data:{states:rows,filters,coverage:{availableStates:rows.length,totalStates:states.length,rowCount:rows.reduce((sum,row)=>sum+row.rowCount,0),
    latestMonth:filters.to,observationWindow:{from:observedFrom,to:observedAt,completeStates:rows.length,totalStates:states.length}},
    freshness:{source:review.source,lastFetchedAt:observedFrom,latestMonth:filters.to}}};
 }
@@ -101,7 +103,7 @@ export function exactNationalReviewQuery(query){
 export function reviewStateRegistrationResponse(review,input) {
  const scope=normalizeReviewAggregateScope(input);
  if(!scope||scope.state===null)return null;
- const params=new URLSearchParams({query:"matching registrations",from:scope.from??"",to:scope.to??""});
+ const params=new URLSearchParams({query:scope.fuelSegment==="EV"?"EV registrations across all states":"matching registrations",from:scope.from??"",to:scope.to??""});
  const result=reviewMapResponse(review,params);
  if(result.status!==200)return null;
  const item=result.data.states.find(row=>row.state===scope.state);
@@ -110,7 +112,7 @@ export function reviewStateRegistrationResponse(review,input) {
  const countKey=scope.fuelSegment==='EV'?'evTotal':'total';
  const trend=months.map(month=>({month,count:review.editions.get(month).rows.get(scope.state)[countKey]}));
  const peak=trend.reduce((best,row)=>row.count>best.count?row:best);
- return {filters:{...scope,aiProvider:"Filter editor"},dataStatus:"complete",summary:{total:item[countKey],
+ return {filters:{...scope,selectedFuelTypes:scope.fuelSegment==="EV"?["ELECTRIC(BOV)","PURE EV"]:[],aiProvider:"Filter editor"},dataStatus:"complete",summary:{total:item[countKey],
    monthlyAverage:item[countKey]/months.length,peakMonth:peak.month,peakMonthCount:peak.count},rows:[],trend,fuelBreakdown:[],
    freshness:{...result.data.freshness,source:review.source+" · private December 31 review"},
    warnings:["Captured state aggregate only. It uses the December 31 observation window, which can differ from published report figures. No live source fetch, individual fuel rows or RTO-level details."],

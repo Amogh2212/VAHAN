@@ -32,9 +32,9 @@ try{
  // Registration count mode lacks complete EV evidence by design.
  await page.locator('#mapQueryInput').fill('matching registrations');await page.getByRole('button',{name:'Apply',exact:true}).click();await page.getByRole('heading',{name:'Matching registrations by state'}).waitFor();
  await page.locator('#openMapStateTable').click();assert.equal(await exportButton.isDisabled(),true);
- assert.match(await page.locator('#mapStateTableCoverage').textContent(),/36 of 36 states have reported counts/);
+ assert.match(await page.locator('#mapStateTableCoverage').textContent(),/36 of 36 states have complete matching counts/);
  const reported=page.locator('#mapStateTableRows tr').filter({has:page.getByRole('button',{name:'Delhi',exact:true})});
- assert.match(await reported.innerText(),/Reported count/);assert.equal(await reported.locator('td').nth(2).innerText(),'—');
+ assert.match(await reported.innerText(),/Complete/);assert.equal(await reported.locator('td').nth(2).innerText(),'—');
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.ok(reads.every(([m])=>m==='GET'));
  console.log('Captured Map CSV browser: real December 31 window, 36 states despite search, no new requests, registration mode held, mobile.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}

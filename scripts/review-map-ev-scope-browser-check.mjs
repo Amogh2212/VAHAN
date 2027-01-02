@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {chromium} from 'playwright';
+import {createFixtureServer} from './fixtures/e-dashboard.mjs';
+const file=process.argv[2]??process.env.VAHAN_TEST_REVIEW_MAP;
+if(!file){console.log('Captured Map positive-scope browser check requires the private aggregate file.');process.exit(0);}
+const data=JSON.parse(await fs.readFile(file,'utf8'));
+const capture=data.editions.find(item=>item.month==='2026-11');
+assert.ok(capture);const expected=capture.states.find(item=>item.state==='Delhi').evTotal;
+const server=createFixtureServer({reviewMode:true,reviewMapData:data});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,executablePath:process.env.VAHAN_TEST_CHROMIUM});
+try{
+ const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});
+ const posts=[],external=[],errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(url.origin!==base){external.push(url.origin);return route.abort();}
+  if(req.method()==='POST'&&url.pathname==='/api/query')posts.push(req.postDataJSON());
+  return route.continue();
+ });
+ await page.goto(base+'/map.html');await page.locator('.map-rankings button').first().waitFor();
+ await page.locator('#mapQueryInput').fill('EV registrations across all states');
+ await page.getByRole('button',{name:'Apply',exact:true}).click();
+ await page.getByRole('heading',{name:'Matching registrations by state'}).waitFor();
+ assert.match(await page.locator('#coverageText').innerText(),/36 \/ 36/);
+ assert.match(await page.locator('#coverageText').innerText(),/31 Dec/);
+ const expectedLabel=new Intl.NumberFormat('en-IN').format(expected);
+ await page.locator('#openMapStateTable').click();
+ await page.locator('#mapStateTableSearch').fill('Delhi');
+ const table=page.locator('#mapStateTableRows tr');
+ assert.match(await table.innerText(),new RegExp(expectedLabel+'.*'+expectedLabel+'.*'+expectedLabel+'.*Complete','s'));
+ assert.equal(await page.locator('#mapTableExport').isEnabled(),false);
+ await page.getByRole('button',{name:'Delhi',exact:true}).click();
+ await page.getByText('RTO-level observations are not included',{exact:false}).waitFor();
+ const dashboard=page.getByRole('link',{name:'Open Dashboard filters'});
+ const href=await dashboard.getAttribute('href');
+ const parsed=new URL(href,base);assert.equal(parsed.searchParams.get('from'),'dashboard-share');
+ const scope=JSON.parse(parsed.searchParams.get('s'));
+ assert.equal(scope.state,'Delhi');assert.deepEqual(scope.selectedFuelTypes,['ELECTRIC(BOV)','PURE EV']);
+ assert.equal(scope.from,'2026-11');assert.equal(scope.to,'2026-11');
+ assert.equal(posts.length,0);
+ await page.getByRole('button',{name:'Pin Delhi for Compare'}).click();
+ await page.getByRole('button',{name:'Reset selection'}).click();
+ await page.getByRole('button',{name:'Goa: Registrations '+new Intl.NumberFormat('en-IN').format(capture.states.find(item=>item.state==='Goa').evTotal),exact:true}).press('Enter');
+ await page.getByRole('button',{name:'Pin Goa for Compare'}).click();
+ const compare=await page.getByRole('link',{name:'Open in Compare'}).getAttribute('href');
+ const compareParams=new URL(compare,base).searchParams;
+ assert.equal(compareParams.get('from'),'share');assert.equal(compareParams.get('mode'),'location');
+ for(const key of ['a','b'])assert.deepEqual(JSON.parse(compareParams.get(key)).selectedFuelTypes,['ELECTRIC(BOV)','PURE EV']);
+ assert.equal(posts.length,0);
+ await page.goto(base+href);const dialog=page.locator('dialog').filter({hasText:'Review shared query setup'});
+ await dialog.getByRole('button',{name:'Apply filters',exact:true}).waitFor();
+ assert.equal(posts.length,0);
+ await dialog.getByRole('button',{name:'Apply filters',exact:true}).click();
+ await page.waitForFunction(value=>document.querySelector('#total')?.textContent.trim()===value,expectedLabel);
+ assert.equal(posts.length,1);assert.equal(posts[0].filters.state,'Delhi');
+ assert.deepEqual([...posts[0].filters.selectedFuelTypes].sort(),['ELECTRIC(BOV)','PURE EV']);
+ assert.equal(posts[0].filters.from,'2026-11');
+ assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+ console.log('Actual captured battery-EV Map total round-trips to Dashboard only after explicit Apply; exact positive Compare setup staged without requests or live source access.');
+}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

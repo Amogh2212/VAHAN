@@ -14,6 +14,13 @@ assert.equal(result.status,200);assert.equal(result.data.coverage.availableState
 assert.equal(result.data.states[0].total,300);assert.equal(result.data.states[0].evTotal,40);assert.equal(result.data.states[0].rtoCount,null);
 assert.equal(reviewMapResponse(review,params('2026-09','2026-10')).status,400);
 assert.equal(reviewMapResponse(review,params('2026-11','2026-11','diesel registrations')).status,400);
+const evMap=reviewMapResponse(review,params('2026-10','2026-11','EV registrations across all states'));
+assert.equal(evMap.status,200);assert.equal(evMap.data.states[0].total,40);assert.equal(evMap.data.states[0].evTotal,40);assert.equal(evMap.data.states[0].evShare,null);assert.equal(evMap.data.states[0].registrationEvidence,true);
+assert.deepEqual(evMap.data.filters.selectedFuelTypes,['ELECTRIC(BOV)','PURE EV']);
+const allMap=reviewMapResponse(review,params('2026-11','2026-11','matching registrations'));
+assert.equal(allMap.data.states[0].total,200);assert.equal(allMap.data.states[0].evTotal,null);assert.equal(allMap.data.states[0].evShare,null);assert.equal(allMap.data.states[0].registrationEvidence,true);
+assert.equal(reviewMapResponse(review,params('2026-11','2026-11','pure EV registrations across all states')).status,400);
+
 const reviewScope=exactStateReviewQuery('Vehicle registrations in Delhi in November 2026');
 assert.equal(reviewStateRegistrationResponse(review,reviewScope).summary.total,200);
 const evScope=exactStateReviewQuery('EV registrations in Delhi in November 2026');
@@ -66,6 +73,10 @@ try{
     assert.equal(response.data.states.reduce((sum,r)=>sum+r.total,0),total);
     assert.equal(response.data.states.reduce((sum,r)=>sum+r.evTotal,0),ev);
     assert.equal(response.data.coverage.availableStates,36);
+    const onlyEv=reviewMapResponse(actual,params(month,month,'EV registrations across all states'));
+    assert.equal(onlyEv.data.states.reduce((sum,r)=>sum+r.total,0),ev);
+    assert.ok(onlyEv.data.states.every(r=>r.evShare===null&&r.registrationEvidence));
+
   }
   if(actual.editions.has('2026-09')){
    const sept=reviewMapResponse(actual,params('2026-09','2026-09'));
