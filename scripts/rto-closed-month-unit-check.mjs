@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { verifyStoredClosedRtoMonth } from "../lib/rto-closed-month-evidence.mjs";
 import { closedRegistrationMonth, fetchClosedRtoMonth } from "../lib/rto-monthly-registrations.mjs";
 import { RTO_DAILY_FUEL_FILTERS } from "../lib/rto-daily-snapshots.mjs";
-import { buildPeriodRegistrationPayload, renderRtoReportHtml, reportPeriod } from "../lib/rto-reports.mjs";
+import { buildPeriodRegistrationPayload, renderRtoReportHtml, renderRtoReportCsv, presentRtoPeriodPayload, reportPeriod } from "../lib/rto-reports.mjs";
 
 const member = { state: "Maharashtra", rto: "Pune" };
 const month = "2025-11";
@@ -52,6 +52,15 @@ assert.equal(monthly.trend.length, 30);
 assert.ok(monthly.trend.every(({ total }) => total === null));
 assert.equal(monthly.status, "ready_with_warnings");
 assert.match(renderRtoReportHtml(monthly), /official VAHAN Public Dashboard/);
+assert.match(renderRtoReportCsv({payload:monthly,cadence:"monthly"}),/official_vahan,2025-12-01T02:00:00.000Z,40,full_receipts/);
+const stalePublished=structuredClone(monthly);delete stalePublished.source.fullMonthReceiptKind;
+const heldPublished=presentRtoPeriodPayload(stalePublished);
+assert.equal(heldPublished.metrics.period.total,null);
+assert.equal(heldPublished.source.fullMonthSource,null);
+assert.match(renderRtoReportHtml(stalePublished),/Full period total: N\/A/);
+assert.doesNotMatch(renderRtoReportCsv({payload:stalePublished,cadence:"monthly"}),/official_vahan,/);
+assert.match(renderRtoReportHtml(stalePublished),/official monthly total lacks reconciled/);
+
 const beforeClose = buildPeriodRegistrationPayload({ period, member, officialMonth: { ...officialMonth, observed_at: "2025-11-30T12:00:00Z" } });
 assert.equal(beforeClose.metrics.period.total, null);
 const weekly = buildPeriodRegistrationPayload({ period: reportPeriod("weekly", "2025-11-30"), member, officialMonth });

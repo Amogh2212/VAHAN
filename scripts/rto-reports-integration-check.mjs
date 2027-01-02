@@ -195,6 +195,18 @@ try {
   assert.match(monthlyCsv, /full_month_source,full_month_observed_at,ev_share_percent/);
   assert.match(monthlyCsv, /official_vahan,2025-09-01T02:00:00.000Z,40/);
   assert.equal((await reconcileRtoRegistrationPeriods({ monthlyOnly: CURRENT_DATE }))[0].generated, false);
+  const stored=await query("select payload from rto_reports where id=$1",[firstMonthly.id]);
+  await query("update rto_reports set payload=payload #- '{source,fullMonthReceiptKind}' where id=$1",[firstMonthly.id]);
+  const withheld=await getRtoReport(firstMonthly.id);
+  assert.equal(withheld.payload.metrics.period.total,null);
+  assert.equal(withheld.payload.metrics.subtotal.total,59);
+  const listHeld=(await listRtoReportsForBatch(monthly.batchId)).find(row=>row.id===firstMonthly.id);
+  assert.equal(listHeld.periodEv,null);assert.equal(listHeld.evShare,null);
+  const heldCsv=(await renderRtoReportBatchCsv(monthly.batchId)).content;
+  assert.doesNotMatch(heldCsv,/official_vahan,2025-09-01T02:00:00.000Z,40/);
+  await query("update rto_reports set payload=$2::jsonb where id=$1",[firstMonthly.id,JSON.stringify(stored.rows[0].payload)]);
+  assert.equal((await getRtoReport(firstMonthly.id)).payload.metrics.period.total,100);
+
 
   console.log("RTO registration report Postgres integration checks passed.");
 } finally {

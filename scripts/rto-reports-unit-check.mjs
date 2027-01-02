@@ -4,6 +4,7 @@ import { RTO_DAILY_FUEL_FILTERS } from "../lib/rto-registration-scopes.mjs";
 import {
   buildRtoReportPayloads,
   buildPeriodRegistrationPayload,
+  presentRtoPeriodPayload,
   completedRegistrationPeriods,
   evaluateRtoReportReadinessGates,
   periodValueForSeries,
@@ -255,6 +256,15 @@ assert.equal(completeWeek.coverage.verifiedDays, 7);
 assert.equal(completeWeek.metrics.period.total, 0, "verified zero is included and signed corrections stay signed");
 assert.ok(completeWeek.trend.some(({ status }) => status === "correction"));
 assert.equal(quarantineUnverifiedRtoReport({ payload: completeWeek }).payload, completeWeek);
+assert.equal(presentRtoPeriodPayload(completeWeek).metrics.period.total,0);
+const corruptWeek=structuredClone(completeWeek);corruptWeek.metrics.period.total=999;
+const safeWeek=presentRtoPeriodPayload(corruptWeek);
+assert.equal(safeWeek.metrics.period.total,null);
+assert.equal(safeWeek.metrics.subtotal.total,0);
+assert.deepEqual(presentRtoPeriodPayload(safeWeek),safeWeek);
+assert.match(renderRtoReportHtml(corruptWeek),/Full period total: N\/A. Verified daily subtotal: 0/);
+assert.doesNotMatch(renderRtoReportCsv({payload:corruptWeek,cadence:"weekly"}),/,999,/);
+
 
 assert.equal(daily.periodEv, 30, "Daily EV registrations must use consecutive month-to-date registration observations");
 assert.equal(daily.periodIce, 30);

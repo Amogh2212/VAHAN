@@ -487,7 +487,7 @@ async function checkRegistrationPeriodsAndArchive(browser) {
       : index===0?{date,ev:0,ice:9,total:9,status:"available"}:{date,ev:null,ice:null,total:null,status:"unavailable",reason:"Missing Daily evidence"});
     const payload={cadence:detail.cadence,period:{label:detail.periodEnd,start:detail.periodStart,end:detail.periodEnd},coverage,
       metrics:{period:official?{ev:40,ice:60,total:100}:{ev:60,ice:40,total:100},subtotal:official?{ev:0,ice:9,total:9}:{ev:60,ice:40,total:100}},
-      source:official?{fullMonthSource:"official_vahan",fullMonthReceiptKind:"saved_scope_summaries",fullMonthObservedAt:"2026-08-01T08:00:00Z"}:{},
+      source:official?{validationContract:"verified-daily-registration-rollup-v1",fullMonthSource:"official_vahan",fullMonthReceiptKind:"saved_scope_summaries",fullMonthObservedAt:"2026-08-01T08:00:00Z"}:{validationContract:"verified-daily-registration-rollup-v1"},
       summary:`Verified subtotal of 9 registrations across 1 of ${expectedDays} days verified.`,
       quality:{warnings:official?["The daily breakdown is incomplete."]:[]},trend};
     if (official) payload.evCategoryChange = { priorMonth: "2026-06",

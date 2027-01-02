@@ -68,6 +68,7 @@ const sameMetrics=(a,b)=>fields.every(key=>a?.[key]===b?.[key]);
 const validTotal=values=>fields.every(key=>Number.isSafeInteger(values?.[key]))&&
  Number.isSafeInteger(values.ev+values.ice)&&values.ev+values.ice===values.total;
 export function prepareRtoPeriodEvidence(payload){
+ if(payload?.source?.validationContract!=="verified-daily-registration-rollup-v1")return null;
  const first=exactDay(payload?.period?.start),last=exactDay(payload?.period?.end),cadence=payload?.cadence;
  if(first===null||last===null||last<first||!["weekly","monthly"].includes(cadence))return null;
  const days=(last-first)/dayMs+1;
