@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyStoredClosedRtoMonth } from "../lib/rto-closed-month-evidence.mjs";
 import { closedRegistrationMonth, fetchClosedRtoMonth } from "../lib/rto-monthly-registrations.mjs";
 import { RTO_DAILY_FUEL_FILTERS } from "../lib/rto-daily-snapshots.mjs";
 import { buildPeriodRegistrationPayload, renderRtoReportHtml, reportPeriod } from "../lib/rto-reports.mjs";
@@ -41,7 +42,7 @@ for (const invalid of [
   assert.equal(partial.missing.length, 1);
 }
 const period = reportPeriod("monthly", "2025-11-30");
-const officialMonth = { ev: "40", ice: "60", observed_at: "2025-12-01T02:00:00Z" };
+const officialMonth = {...member,target_month:month+"-01",ev:"40",ice:"60",evidence:ok.scopes,observed_at:"2025-12-01T02:00:00.000Z"};
 const monthly = buildPeriodRegistrationPayload({ period, member, officialMonth });
 assert.deepEqual(monthly.metrics.period, ok.totals);
 assert.deepEqual(monthly.metrics.subtotal, { ev: null, ice: null, total: null });
@@ -56,12 +57,34 @@ assert.equal(beforeClose.metrics.period.total, null);
 const weekly = buildPeriodRegistrationPayload({ period: reportPeriod("weekly", "2025-11-30"), member, officialMonth });
 assert.equal(weekly.metrics.period.total, null);
 assert.equal(weekly.source.fullMonthSource, undefined);
-const previousEvidence = ok.scopes.map((scope) => ({
-  ...scope, filters: { ...scope.filters, targetMonth: "2025-10" },
-  total: scope.fuelGroup === "EV" && scope.total > 0 ? scope.total - 5 : scope.total,
-}));
-const priorOfficialMonth = { target_month: "2025-10-01", ev: 30, ice: 60, evidence: previousEvidence };
-const currentOfficialMonth = { ...officialMonth, target_month: "2025-11-01", evidence: ok.scopes };
+const previousEvidence = ok.scopes.map((scope) => {
+ const total=scope.fuelGroup==="EV"&&scope.total>0?scope.total-5:scope.total;
+ return {...scope,total,filters:{...scope.filters,targetMonth:"2025-10"},
+  validation:{...scope.validation,targetMonth:"2025-10",monthToDateTotal:total,zeroConfirmed:total===0}};
+});
+const priorOfficialMonth = {...member,target_month:"2025-10-01",ev:30,ice:60,evidence:previousEvidence,observed_at:"2025-12-01T02:00:00.000Z"};
+const currentOfficialMonth = officialMonth;
+assert.equal(verifyStoredClosedRtoMonth(officialMonth,{member,month}).receiptKind,"full_receipts");
+const legacy={...officialMonth,evidence:ok.scopes.map(({validation,...scope})=>scope)};
+assert.equal(verifyStoredClosedRtoMonth(legacy,{member,month}).receiptKind,"saved_scope_summaries");
+assert.deepEqual(buildPeriodRegistrationPayload({period,member,officialMonth:legacy}).metrics.period,ok.totals);
+for(const mutate of [
+ row=>row.ev=" ",row=>row.ice=61,row=>row.target_month="2025-10-01",row=>row.rto="Another RTO",
+ row=>row.evidence[0].total=null,row=>row.evidence[0].total=99,row=>row.evidence[1]=row.evidence[0],
+ row=>row.evidence[0].vehicleCategory="__proto__",row=>row.evidence[0].fuelGroup="constructor",
+ row=>row.evidence[0].requestHash=row.evidence[1].requestHash,row=>row.evidence[0].responseHash="",
+ row=>row.evidence[0].filters.fuels=["PURE EV"],row=>row.evidence[0].filters.rtoCode="MH99",
+ row=>row.evidence[0].filters.archiveScope="ARCHIVED",row=>row.evidence[0].filters.targetMonth="2025-10",
+ row=>row.evidence[0].observedAt="2025-11-30T10:00:00Z",row=>row.observed_at="2025-12-02T02:00:00Z",
+ row=>row.evidence[0].validation.monthToDateTotal=-1,row=>row.evidence[0].validation.mapping.rto="Another RTO",
+]){
+ const row=structuredClone(officialMonth);mutate(row);
+ assert.equal(verifyStoredClosedRtoMonth(row,{member,month}),null,mutate.toString());
+ const held=buildPeriodRegistrationPayload({period,member,officialMonth:row});
+ assert.equal(held.metrics.period.total,null,mutate.toString());
+ assert.match(held.quality.warnings.join(" "),/closed-month source evidence did not reconcile/);
+}
+
 const withChange = buildPeriodRegistrationPayload({ period, member, officialMonth: currentOfficialMonth, priorOfficialMonth });
 assert.equal(withChange.evCategoryChange.priorMonth, "2025-10");
 assert.deepEqual(withChange.evCategoryChange.categories.map(({ delta }) => delta), [5, 0, 5]);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { RTO_DAILY_FUEL_FILTERS } from "../lib/rto-registration-scopes.mjs";
+import { RTO_DAILY_FUEL_FILTERS,RTO_DAILY_CATEGORY_FILTERS } from "../lib/rto-registration-scopes.mjs";
 import { closePool, query } from "../lib/db.mjs";
 import {
   getRtoReport,
@@ -166,6 +166,21 @@ try {
   await query(`insert into rto_closed_month_registrations (target_month, state, rto, ev, ice, evidence, observed_at)
     values ($1::date, $2, $3, 40, 60, $4::jsonb, '2025-09-01T02:00:00Z')`,
   [`${TARGET_MONTH}-01`, FIXTURE_STATE, firstMonthly.rto, JSON.stringify(Array.from({ length: 6 }, (_, segment) => ({ segment })))]);
+  const [unverifiedClosed]=await reconcileRtoRegistrationPeriods({monthlyOnly:CURRENT_DATE});
+  assert.equal(unverifiedClosed.batchId,monthly.batchId);
+  const unverifiedDetail=await getRtoReport(firstMonthly.id);
+  assert.equal(unverifiedDetail.payload.metrics.period.total,null,"a stored monthly aggregate without six exact scope receipts is not official evidence");
+  assert.equal(unverifiedDetail.payload.metrics.subtotal.total,59);
+  const closedReceipts=["EV","ICE"].flatMap(fuelGroup=>["2W","3W","4W"].map((vehicleCategory,index)=>({
+    fuelGroup,vehicleCategory,total:fuelGroup==="EV"&&index===1?0:20,
+    filters:{stateCode:"ZZ",rtoCode:String(firstMonthly.selectionRank),...RTO_DAILY_CATEGORY_FILTERS[vehicleCategory],
+      fuels:RTO_DAILY_FUEL_FILTERS[fuelGroup],archiveScope:"ACTIVE_ONLY",calendarType:"3",timePeriod:"0",targetMonth:TARGET_MONTH},
+    requestHash:String((fuelGroup==="EV"?1:4)+index).repeat(64),
+    responseHash:(fuelGroup==="EV"?"a":"b").repeat(64),observedAt:"2025-09-01T02:00:00Z",
+  })));
+  await query(`update rto_closed_month_registrations set evidence=$4::jsonb
+      where target_month=$1::date and state=$2 and rto=$3`,
+      [`${TARGET_MONTH}-01`,FIXTURE_STATE,firstMonthly.rto,JSON.stringify(closedReceipts)]);
   const [closed] = await reconcileRtoRegistrationPeriods({ monthlyOnly: CURRENT_DATE });
   assert.equal(closed.batchId, monthly.batchId);
   assert.equal(closed.coverageCount, 0, "monthly source evidence must not inflate Daily coverage");

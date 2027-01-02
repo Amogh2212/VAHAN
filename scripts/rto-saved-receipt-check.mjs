@@ -30,6 +30,7 @@ const invalid=[
  row=>{row.reportTotal=0;row.qualityFlags.sourceEvidence.validation.monthToDateTotal=0;row.qualityFlags.sourceEvidence.validation.zeroConfirmed=false;},
  row=>row.qualityFlags.sourceEvidence.filters.fuels=["PURE EV"],
  row=>row.qualityFlags.sourceEvidence.filters.vehicleClasses="",
+ row=>row.vehicleCategory="__proto__",row=>row.fuelGroup="constructor",
  row=>row.qualityFlags.sourceEvidence.filters.archiveScope="ARCHIVED",
  row=>row.qualityFlags.sourceEvidence.filters.targetMonth="2026-10",
  row=>row.qualityFlags.sourceEvidence.validation.timePeriod="2",
@@ -59,4 +60,4 @@ for(const value of [null,undefined,""," ","0x0",false,0.1,"0","00"]){
  assert.throws(()=>validatePublicRegistrationEvidence(x));
 }
 for(const value of [null," ",false,"00","1e2","0x1",1.2,Infinity])assert.equal(strictRegistrationCount(value),null);
-console.log("Daily saved receipt evidence: 20 malformed/mixed scope cases withheld, legitimate zero and signed correction retained, invalid collector totals rejected, compatible decimal DB count accepted.");
+console.log("Daily saved receipt evidence: 22 malformed/mixed scope cases withheld, legitimate zero and signed correction retained, invalid collector totals rejected, compatible decimal DB count accepted.");
