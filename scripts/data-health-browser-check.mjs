@@ -81,21 +81,22 @@ try{
      let json;
      if(url.pathname==='/health')json={status:'ok',storage:'postgres',database:{status:'ok'},buildCommit:mode==='race'?String(++checks):'fixture'};
      else if(url.pathname==='/insights-editions.json')json=manifest;
-     else if(url.pathname==='/api/registrations')json=url.searchParams.has('fuelFilters')?ev:all;
-     else if(url.pathname==='/api/map/summary')json=mode==='missing'?{...map,states:map.states.slice(1)}:map;
+     else if(url.pathname==='/api/registrations'){assert.equal(url.searchParams.get('savedStorage'),'postgres');json={...(url.searchParams.has('fuelFilters')?ev:all),storage:mode==='registrationFallback'?'csv':'postgres'};}
+     else if(url.pathname==='/api/map/summary'){assert.equal(url.searchParams.get('savedStorage'),'postgres');json={...map,storage:mode==='mapFallback'?'csv':'postgres',...(mode==='missing'?{states:map.states.slice(1)}:{})};}
      else return route.fulfill({contentType:'text/html',body:'<p>National data last verified: 29 Dec 2026, 5:30 am IST</p><span>Nov 2026 · Verified edition</span><article class="hero">Monthly market brief · India Reported registrations<br><b>'+(mode==='different'?99:100)+'</b> Battery-electric registrations<br><b>10</b></article>'});
      return route.fulfill({json});
    });
-   for(const [scenario,label] of [['match','Matched'],['different','Mismatch in overlapping windows'],['missing','Not comparable'],['race',null]]){
+   for(const [scenario,label] of [['match','Matched'],['different','Mismatch in overlapping windows'],['missing','Not comparable'],['mapFallback','Not comparable'],['registrationFallback','Not comparable'],['race',null]]){
      mode=scenario;reads.length=0;await button.click();
      if(label){await page.getByText(label,{exact:true}).waitFor();assert.equal(await page.locator('.health-card').count(),1);
        await download.waitFor();assert.equal(await download.isEnabled(),true);
        const csv=await takeCsv();assert.match(csv,/Read-only saved national evidence/);
-       if(mode==='missing')assert.match(csv,/not_comparable/);
+       if(['missing','mapFallback','registrationFallback'].includes(mode))assert.match(csv,/not_comparable/);
+       if(mode.endsWith('Fallback'))assert.match(await page.locator('.health-results').textContent(),/Authoritative PostgreSQL evidence is unavailable/);
        if(mode==='different')assert.match(csv,/mismatch_overlapping_windows/);
      }
      else{await page.getByText('The evidence check could not finish.',{exact:false}).waitFor();assert.equal(await page.locator('.health-card').count(),0);assert.equal(await download.isDisabled(),true);}
-     assert.deepEqual(reads,['/health','/insights-editions.json','/api/registrations','/api/registrations','/api/map/summary','/insights.html','/health','/insights-editions.json']);
+     assert.deepEqual(reads,['/health','/insights-editions.json','/api/registrations',...(mode==='registrationFallback'?[]:['/api/registrations']),'/api/map/summary','/insights.html','/health','/insights-editions.json']);
    }
 
  }

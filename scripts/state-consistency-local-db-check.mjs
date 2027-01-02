@@ -8,6 +8,7 @@ import {randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import EmbeddedPostgres from 'embedded-postgres';
 import pgClient from 'pg';
+import {STATE_EVIDENCE_NAMES,checkNationalConsistency} from '../public/consistency-evidence.js';
 import {groups,fuels,checkStateScope,normalStateScope,buildStateAuditPaths} from '../public/state-consistency-evidence.js';
 const reserve=async()=>{const server=net.createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;};
 const databasePort=await reserve(),webPort=await reserve(),password=randomBytes(24).toString('hex');
@@ -29,6 +30,12 @@ try{
  const context=labels=>labels.length?[...labels].sort((a,b)=>a.localeCompare(b)).join('|'):'ALL';
  async function insert({state='Delhi',rto=office,m=11,fuel,category,scope,count,capture=time}){
    await client.query('insert into registrations(year,month,state,rto,fuel_segment,fuel_type,fuel_filter,vehicle_category_filter,vehicle_count,source_url,scraped_at) values(2026,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[m,state,rto,['ELECTRIC(BOV)','PURE EV'].includes(fuel)?'EV':'NON_EV',fuel,context(scope),context(category),count,'https://example.invalid/synthetic-fixture',capture]);
+ }
+ // A separate closed month has a completely synthetic national/36-state
+ // snapshot, so the strict national audit can be exercised over actual HTTP.
+ for(const state of [...STATE_EVIDENCE_NAMES,'INDIA TOTAL']){
+   const multiplier=state==='INDIA TOTAL'?36:1;
+   for(const [fuel,count] of [['ALL',100],['ELECTRIC(BOV)',2],['PURE EV',8]])await insert({state,m:9,fuel,category:[],scope:fuel==='ALL'?[]:['ELECTRIC(BOV)','PURE EV'],count:count*multiplier});
  }
  const expected=new Map();
  for(const [g,{categories}] of Object.entries(groups)){
@@ -75,6 +82,21 @@ try{
   const percentile=p=>Math.round(measurements[Math.ceil(measurements.length*p)-1]);
   console.log(JSON.stringify({kind:'synthetic local HTTP+PG evidence load',checks:measurements.length,maxConcurrent:6,totalMs:Math.round(performance.now()-started),p50Ms:percentile(.5),p95Ms:percentile(.95),maxMs:Math.round(measurements.at(-1))}));
  }
+ // Static article/manifest are explicitly synthetic; all DB and health
+ // observations below use the real read-only loopback API.
+ const nationalRead=async (relative,type)=>{
+   if(relative==='/insights-editions.json')return {version:1,latest:'2026-09',editions:[{month:'2026-09',path:'/insights.html',status:'published'}]};
+   if(relative==='/insights.html'){assert.equal(type,'html');return '<p>National data last verified: 31 Dec 2026, 3:20 pm IST</p><span>Sept 2026 · Verified edition</span><article class="hero">Monthly market brief · India Reported registrations<br><b>3600</b> Battery-electric registrations<br><b>360</b></article>';}
+   if(relative.startsWith('/api/'))assert.match(relative,/savedStorage=postgres/);
+   return read(relative);
+ };
+ const national=(await checkNationalConsistency(nationalRead)).results[0];
+ assert.equal(national.status,'match',national.issues.join('; '));
+ assert.equal(national.sources.dashboardCompare.total,3600);
+ assert.equal(national.sources.map.ev,360);
+ const fallback=(await checkNationalConsistency(async(p,t)=>p.startsWith('/api/map/')?{...await nationalRead(p,t),storage:'csv'}:nationalRead(p,t))).results[0];
+ assert.equal(fallback.status,'not_comparable');
+ assert.match(fallback.issues.join('; '),/Authoritative PostgreSQL evidence is unavailable/);
  assert.equal(await rowSnapshot(),initial,'read-only audit must not modify saved evidence');
  // A deliberately absent fuel component is never treated as zero.
  await client.query("delete from registrations where state='Delhi' and month=11 and vehicle_category_filter=$1 and fuel_type='PURE EV'",[context(groups['2w'].categories)]);
@@ -92,7 +114,7 @@ try{
    assert.ok(all.status>=500);assert.notEqual((await all.json()).storage,'postgres');
  }finally{await client.query('alter table registrations_disposable_unavailable rename to registrations');}
  assert.equal((await read('/health')).storage,'postgres');
- console.log('Disposable real HTTP/Postgres audit: all 16 category/fuel scopes match exactly, unrelated RTO/state/month excluded, explicit zero accepted, missing component withheld, no read-only writes, and mid-check DB failure cannot masquerade as authoritative evidence.');
+ console.log('Disposable real HTTP/Postgres audit: all 16 category/fuel scopes match exactly, unrelated RTO/state/month excluded, explicit zero accepted, missing component withheld, no read-only writes, mid-check DB failure cannot masquerade as authoritative evidence, and a separate strict national audit reconciles 36/36 synthetic states.');
 }finally{
  if(child&&child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode!==null)resolve();else child.once('exit',resolve);});}
  await client?.end().catch(()=>{});await pg.stop().catch(()=>{});await fs.rm(dir,{recursive:true,force:true});

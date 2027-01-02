@@ -82,9 +82,11 @@ export function mapEvidence(month,p) {
   return result;
 }
 export function insightEvidence(month,html) {
-  const date = new Date(month+'-01T00:00:00Z');
-  const badge = date.toLocaleString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'});
-  require(html.includes(badge+' · Verified edition'),'Insights edition differs');
+  require(monthPattern.test(month),'Insights edition differs');
+  const monthCode=+month.slice(5);
+  const labels=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const badgeNames=monthCode===9?['Sep','Sept']:[labels[monthCode-1]];
+  require(badgeNames.some(name=>html.includes(name+' '+month.slice(0,4)+' · Verified edition')),'Insights edition differs');
   const hero = html.match(/<article class="hero">([\s\S]*?)<\/article>/)?.[1];
   require(hero?.includes('Monthly market brief · India'),'Insights national scope unavailable');
   const count = label => {
@@ -92,9 +94,9 @@ export function insightEvidence(month,html) {
     require(matches.length===1,'Insights exact count unavailable: '+label);
     return num(matches[0][1]);
   };
-  const stamps=[...html.matchAll(/National data last verified:\s*(\d{1,2}) ([A-Za-z]{3}) (\d{4}), (\d{1,2}):(\d{2}) ([ap]m) IST/gi)];
+  const stamps=[...html.matchAll(/National data last verified:\s*(\d{1,2}) ([A-Za-z]{3,4}) (\d{4}), (\d{1,2}):(\d{2}) ([ap]m) IST/gi)];
   require(stamps.length===1,'Insights verification date unavailable or repeated');
-  const [,day,monthName,year,hour,minute,half]=stamps[0],m=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(monthName.toLowerCase());
+  const [,day,monthName,year,hour,minute,half]=stamps[0],m=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(monthName.toLowerCase()==='sept'?'sep':monthName.toLowerCase());
   require(m>=0&&+year>=2000&&+day>=1&&+day<=new Date(Date.UTC(+year,m+1,0)).getUTCDate()&&+hour>=1&&+hour<=12&&+minute<60,'Invalid Insights verification date');
   const parsed=Date.UTC(+year,m,+day,+hour%12+(half.toLowerCase()==='pm'?12:0),+minute)-19800000;
   const total=count('Reported registrations'),ev=count('Battery-electric registrations');
@@ -125,14 +127,17 @@ export async function checkNationalConsistency(read) {
   const manifest=await read('/insights-editions.json');
   const editions=publishedEditions(manifest);
   const results=[];
+  // A successful health check alone cannot prove that a later Map read did
+  // not fall back to CSV. Require each saved evidence response to attest PG.
+  const readSaved=async path=>{const payload=await read(path);require(payload?.storage==='postgres','Authoritative PostgreSQL evidence is unavailable');return payload;};
   for(const {month,path} of editions){
-    const q=new URLSearchParams({state:'INDIA TOTAL',from:month,to:month});
+    const q=new URLSearchParams({state:'INDIA TOTAL',from:month,to:month,savedStorage:'postgres'});
     const all='/api/registrations?'+q;
     for(const fuel of MAP_EV_FUELS)q.append('fuelFilters',fuel);
     const sources={},issues=[];
     for(const [name,fn] of [
-      ['dashboardCompare',async()=>registrationEvidence(month,await read(all),await read('/api/registrations?'+q))],
-      ['map',async()=>mapEvidence(month,await read('/api/map/summary?'+new URLSearchParams({from:month,to:month,metric:'ev_share'})))],
+      ['dashboardCompare',async()=>registrationEvidence(month,await readSaved(all),await readSaved('/api/registrations?'+q))],
+      ['map',async()=>mapEvidence(month,await readSaved('/api/map/summary?'+new URLSearchParams({from:month,to:month,metric:'ev_share',savedStorage:'postgres'})))],
       ['insights',async()=>insightEvidence(month,await read(path,'html'))]
     ])try{sources[name]=await fn();}catch(e){issues.push(name+': '+e.message);}
     results.push({...compare(month,sources,issues),editionPath:path});

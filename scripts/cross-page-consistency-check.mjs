@@ -57,6 +57,10 @@ for(const mutate of [
 }
 const html='<p>National data last verified: 29 Dec 2026, 5:30 am IST</p><span>Nov 2026 · Verified edition</span><article class="hero">Monthly market brief · India Reported registrations<br><b>100</b> Battery-electric registrations<br><b>10</b></article>';
 assert.equal(insightEvidence(month,html).ev,10);
+for(const label of ['Sep','Sept']){
+ assert.equal(insightEvidence('2026-09',html.replace('Nov 2026',label+' 2026')).total,100);
+ assert.equal(insightEvidence('2026-08',html.replace('Nov 2026','Aug 2026').replace('29 Dec 2026','02 '+label+' 2026')).ev,10);
+}
 assert.throws(()=>insightEvidence('2026-10',html),/edition/);
 assert.throws(()=>insightEvidence(month,html.replace('Battery-electric registrations','Other fuels')),/count/);
 assert.throws(()=>insightEvidence(month,html.replace('5:30 am IST','')),/date/);
@@ -80,12 +84,16 @@ async function read(path,type){
  if(path==='/health') return health;
  if(path==='/insights-editions.json') return {version:1,latest:month,editions:[{month,path:'/insights.html',status:'published'}]};
  if(path==='/insights.html') {assert.equal(type,'html');return html;}
- if(path.startsWith('/api/registrations?')) return path.includes('fuelFilters')?ev:all;
- if(path.startsWith('/api/map/summary?')) return map;
+ if(path.startsWith('/api/registrations?')){assert.match(path,/savedStorage=postgres/);return {...(path.includes('fuelFilters')?ev:all),storage:'postgres'};}
+ if(path.startsWith('/api/map/summary?')){assert.match(path,/savedStorage=postgres/);return {...map,storage:'postgres'};}
  assert.fail('Unexpected request: '+path);
 }
 assert.equal((await run(read)).results[0].status,'match');assert.equal(requests.length,8);
-assert.equal((await run(async(p,t)=>p.startsWith('/api/map/')?{...map,states:[]}:read(p,t))).results[0].status,'not_comparable');
+assert.equal((await run(async(p,t)=>p.startsWith('/api/map/')?{...map,storage:'postgres',states:[]}:read(p,t))).results[0].status,'not_comparable');
+for(const path of ['/api/map/summary','/api/registrations'])for(const storage of ['csv',undefined]){
+ const result=(await run(async(p,t)=>p.startsWith(path+'?')?{...await read(p,t),storage}:read(p,t))).results[0];
+ assert.equal(result.status,'not_comparable');assert.match(result.issues.join('; '),/Authoritative PostgreSQL evidence is unavailable/);
+}
 let healthReads=0;
 await assert.rejects(()=>run(async(p,t)=>p==='/health'?{...health,buildCommit:String(++healthReads)}:read(p,t)),/changed/);
 for(const edition of published) {
