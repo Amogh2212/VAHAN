@@ -542,6 +542,16 @@ const html = renderRtoReportHtml(weeklyStock.payload);
 assert.match(html, /Dynamic top-maker stock/);
 assert.match(html, /VAHAN Public Dashboard/);
 assert.match(html, /trend-chart-bg/);
+const gapHtml=renderRtoReportHtml({...weeklyStock.payload,trend:[
+  {date:"2026-07-20",ev:20,ice:45,total:65},
+  {date:"2026-07-21",ev:null,ice:null,total:null},
+  {date:"2026-07-23",ev:22,ice:43,total:65},
+]});
+assert.match(gapHtml,/Gaps indicate unavailable saved evidence, not zero/);
+const evPath=gapHtml.match(/<path class="trend-ev" d="([^"]+)"/)?.[1];
+assert.equal((evPath?.match(/M/g)??[]).length,2);
+assert.equal((evPath?.match(/L/g)??[]).length,0);
+
 const categoryOemHtml = renderRtoReportHtml({
   ...weeklyStock.payload,
   oems: [

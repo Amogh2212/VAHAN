@@ -231,6 +231,14 @@ async function main() {
     await evidenceRows.filter({ hasText: "Pune Central RTO" }).click();
     await expectMetricCard(metricCards.nth(3), "Daily total", "+489", "Verified vs. previous day");
     assert.equal(await dailyWarning.count(), 0);
+    const partialFuel=page.locator(".rto-current-fuel-row").filter({hasText:"4W"});
+    assert.match(await partialFuel.innerText(),/Fuel share unavailable · incomplete scopes/);
+    assert.equal(await partialFuel.locator(".rto-current-fuel-bar").count(),0);
+    assert.match(await page.locator(".rto-report-trend-note").innerText(),/2 of 4 calendar days/);
+    const evidencePath=await page.locator(".rto-report-trend path.trend-ev").getAttribute("d");
+    assert.equal((evidencePath.match(/M/g)??[]).length,2);
+    assert.equal((evidencePath.match(/L/g)??[]).length,0,"missing dates must split the line");
+
     const trendGrouping = page.getByRole("radiogroup", { name: "Trend grouping" });
     const switchStyle = await trendGrouping.evaluate((group) => ({
       radius: getComputedStyle(group).borderRadius,
@@ -634,9 +642,10 @@ async function fulfillReportApi(route) {
           { fuelGroup: "ICE", vehicleCategory: "2W", total: 220 },
           { fuelGroup: "EV", vehicleCategory: "3W", total: 12 },
           { fuelGroup: "ICE", vehicleCategory: "3W", total: 35 },
+          { fuelGroup: "EV", vehicleCategory: "4W", total: 7 },
         ],
         trend: [
-          { date: "2026-07-22", ev: 20, ice: 45, total: 65 },
+          { date: "2026-07-20", ev: 20, ice: 45, total: 65 },
           { date: "2026-07-23", ev: 22, ice: 43, total: 65 },
         ],
       }],

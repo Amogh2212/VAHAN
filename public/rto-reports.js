@@ -1,3 +1,4 @@
+import { prepareRtoTrend, rtoTrendSegments, prepareRtoFuelScopes } from "./rto-trend-evidence.js";
 const state = {
   cadence: "daily",
   batches: [],
@@ -993,7 +994,7 @@ function renderCurrentEvidenceDetail(entry) {
     ${renderCurrentFuelDistribution(entry)}
     <section class="rto-report-evidence">
       <div class="rto-report-section-head"><div><h3>Registration trend</h3><span>${state.trendMode === "date" ? "Daily registration history" : "Current-cycle month-to-date registrations by vehicle category"}; click a line or legend item to focus it.</span></div><div class="rto-report-trend-toggle" role="radiogroup" aria-label="Trend grouping" data-mode="${state.trendMode}"><button type="button" role="radio" data-trend-mode="date" aria-checked="${state.trendMode === "date"}" tabindex="${state.trendMode === "date" ? "0" : "-1"}">Date</button><button type="button" role="radio" data-trend-mode="category" aria-checked="${state.trendMode === "category"}" tabindex="${state.trendMode === "category" ? "0" : "-1"}">Vehicle category</button></div></div>
-      <div class="rto-report-trend">${trendSvg(currentEvidenceTrend(entry, state.trendMode), true)}</div>
+      <div class="rto-report-trend">${trendSvg(currentEvidenceTrend(entry, state.trendMode), true,{categoryMode:state.trendMode==="category"})}</div>
     </section>
   `;
   if (entry.payload) {
@@ -1171,29 +1172,20 @@ function oemObservationTime(value) {
 
 function currentEvidenceTrend(entry, mode = "date") {
   if (mode === "date") return Array.isArray(entry.trend) ? entry.trend : [];
-  const scopes = new Map((entry.scopes ?? []).map((scope) => [`${scope.fuelGroup}/${scope.vehicleCategory}`, scope.total == null ? null : Number(scope.total)]));
-  return ["2W", "3W", "4W"].map((vehicleCategory) => {
-    const ev = scopes.get(`EV/${vehicleCategory}`);
-    const ice = scopes.get(`ICE/${vehicleCategory}`);
-    return { label: vehicleCategory, ev, ice, total: [ev, ice].every(Number.isFinite) ? ev + ice : null };
-  }).filter((row) => Number.isFinite(row.ev) || Number.isFinite(row.ice) || Number.isFinite(row.total));
+  return prepareRtoFuelScopes(entry.scopes);
 }
 
 function renderCurrentFuelDistribution(entry) {
-  const totals = new Map((entry.scopes ?? []).map((scope) => [`${scope.fuelGroup}/${scope.vehicleCategory}`, scope.total == null ? null : Number(scope.total)]));
-  const rows = ["2W", "3W", "4W"].map((vehicleCategory) => {
-    const ev = totals.get(`EV/${vehicleCategory}`);
-    const ice = totals.get(`ICE/${vehicleCategory}`);
-    const available = Number.isFinite(ev) || Number.isFinite(ice);
-    const total = (Number.isFinite(ev) ? ev : 0) + (Number.isFinite(ice) ? ice : 0);
-    const evWidth = total ? (100 * (Number.isFinite(ev) ? ev : 0)) / total : 0;
-    const iceWidth = total ? (100 * (Number.isFinite(ice) ? ice : 0)) / total : 0;
+  const rows = prepareRtoFuelScopes(entry.scopes).map(({label:vehicleCategory,ev,ice,total}) => {
+    const hasShare=total!==null&&total>0;
+    const evWidth=hasShare?100*ev/total:0;
+    const iceWidth=hasShare?100*ice/total:0;
     return `
       <div class="rto-current-fuel-row">
         <strong>${vehicleCategory}</strong>
         <div class="rto-current-fuel-content">
-          <div class="rto-current-fuel-values"><span class="ev"><i></i><small>EV</small><b>${Number.isFinite(ev) ? fmt(ev) : "Unavailable"}</b></span><span class="ice"><i></i><small>ICE</small><b>${Number.isFinite(ice) ? fmt(ice) : "Unavailable"}</b></span></div>
-          ${available ? `<div class="rto-current-fuel-bar" aria-label="${vehicleCategory}: EV ${fmt(ev)}, ICE ${fmt(ice)}"><i class="ev" style="width:${evWidth}%"></i><i class="ice" style="width:${iceWidth}%"></i></div>` : `<span class="rto-current-fuel-unavailable">Both fuel scopes unavailable</span>`}
+          <div class="rto-current-fuel-values"><span class="ev"><i></i><small>EV</small><b>${ev!==null ? fmt(ev) : "Unavailable"}</b></span><span class="ice"><i></i><small>ICE</small><b>${ice!==null ? fmt(ice) : "Unavailable"}</b></span></div>
+          ${hasShare ? `<div class="rto-current-fuel-bar" aria-label="${vehicleCategory}: EV ${fmt(ev)}, ICE ${fmt(ice)}"><i class="ev" style="width:${evWidth}%"></i><i class="ice" style="width:${iceWidth}%"></i></div>` : `<span class="rto-current-fuel-unavailable">${total===0?"Verified zero registrations · share unavailable":ev===null&&ice===null?"Both fuel scopes unavailable":"Fuel share unavailable · incomplete scopes"}</span>`}
         </div>
       </div>`;
   }).join("");
@@ -1255,9 +1247,10 @@ function categoryBars(categories, isDaily = false) {
   }).join("");
 }
 
-function trendSvg(rows, isDaily = false) {
-  const usable = rows.filter((row) => Number.isFinite(row.ev) || Number.isFinite(row.ice));
-  if (usable.length < 2) return `<p class="result-empty">${isDaily ? "Not enough compatible consecutive monthly-registration observations for a Daily trend." : "Not enough comparable dates."}</p>`;
+function trendSvg(rows, isDaily = false,{categoryMode=false}={}) {
+  const usable=prepareRtoTrend(rows,{categoryMode});
+  const observed=usable.filter(row=>[row.ev,row.ice,row.total].some(Number.isFinite)).length;
+  if (!observed) return `<p class="result-empty">${isDaily ? "Not enough compatible consecutive monthly-registration observations for a Daily trend." : "Not enough comparable dates."}</p>`;
   const width = 760;
   const height = 268;
   const pad = { top: 22, right: 24, bottom: 42, left: 48 };
@@ -1275,10 +1268,7 @@ function trendSvg(rows, isDaily = false) {
   const yRange = yMax - yMin || 1;
   const x = (index) => pad.left + (index / Math.max(1, usable.length - 1)) * chartWidth;
   const y = (value) => pad.top + (1 - ((value - yMin) / yRange)) * chartHeight;
-  const points = (field) => usable
-    .map((row, index) => Number.isFinite(row[field]) ? `${x(index).toFixed(1)},${y(row[field]).toFixed(1)}` : null)
-    .filter(Boolean)
-    .join(" ");
+  const points = (field) => rtoTrendSegments(usable,field,x,y);
   const yTicks = [];
   for (let value = yMin; value <= yMax; value += tickStep) {
     yTicks.push(`<line class="trend-grid" x1="${pad.left}" x2="${width - pad.right}" y1="${y(value)}" y2="${y(value)}"></line><text class="trend-y-label" x="${pad.left - 10}" y="${y(value) + 4}" text-anchor="end">${escapeHtml(fmt(value))}</text>`);
@@ -1325,10 +1315,11 @@ function trendSvg(rows, isDaily = false) {
       ${yTicks.join("")}
       <line class="trend-axis" x1="${pad.left}" x2="${pad.left}" y1="${pad.top}" y2="${pad.top + chartHeight}"></line>
       <line class="trend-axis" x1="${pad.left}" x2="${width - pad.right}" y1="${pad.top + chartHeight}" y2="${pad.top + chartHeight}"></line>
-      ${fields.map((field) => `<polyline class="trend-${field}${focus && focus !== field ? " is-dimmed" : ""}" points="${points(field)}" data-trend-focus="${field}" tabindex="0" role="button" aria-label="Focus ${field === "ev" ? "EV registrations" : field === "ice" ? "ICE registrations" : "Total registrations"}"></polyline>`).join("")}
+      ${fields.map((field) => `<path class="trend-${field}${focus && focus !== field ? " is-dimmed" : ""}" d="${points(field)}" data-trend-focus="${field}" tabindex="0" role="button" aria-label="Focus ${field === "ev" ? "EV registrations" : field === "ice" ? "ICE registrations" : "Total registrations"}"></path>`).join("")}
       ${dateHoverGroups}
       ${xLabels}
     </svg>
+    ${usable.some(row=>visibleFields.some(field=>!Number.isFinite(row[field])))?`<p class="rto-report-trend-note">${observed} of ${usable.length} ${categoryMode?"categories":"calendar days"} contain saved figures. Gaps mean unavailable evidence, not zero.</p>`:""}
     <div class="rto-report-legend" role="group" aria-label="Trend series focus">
       ${fields.map((field) => `<button type="button" class="${focus === field ? "active" : ""}" data-trend-focus="${field}" aria-pressed="${focus === field}"><i class="${field}"></i>${field === "ev" ? "EV registrations" : field === "ice" ? "ICE registrations" : "Total registrations"}</button>`).join("")}
       ${focus ? `<button type="button" class="trend-reset" data-trend-focus="">Show all</button>` : ""}
