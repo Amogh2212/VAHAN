@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { RTO_DAILY_FUEL_FILTERS } from "../lib/rto-registration-scopes.mjs";
 import { closePool, query } from "../lib/db.mjs";
 import {
   getRtoReport,
@@ -143,9 +144,22 @@ try {
   [currentRunId, FIXTURE_STATE, firstWeekly.rto]);
   const repaired = await reconcileRtoRegistrationPeriods({ through: CURRENT_DATE, affectedDate: CURRENT_DATE });
   assert.ok(repaired.every(({ generated }) => generated === true));
-  const refreshedDetail = await getRtoReport(firstWeekly.id);
-  assert.equal(refreshedDetail.revision, 2);
-  assert.equal(refreshedDetail.payload.metrics.subtotal.total, 59);
+  const conflictDetail = await getRtoReport(firstWeekly.id);
+  assert.equal(conflictDetail.revision, 2);
+  assert.equal(conflictDetail.payload.metrics.subtotal.total, null, "an unmatched stored count must not overwrite a verified source receipt");
+  assert.equal(conflictDetail.payload.coverage.verifiedDays,0);
+  // Synthetic corrected source response: the accepted fixture count and
+  // original receipt now agree, with a different response hash.
+  await query(`update rto_registration_observations set response_hash=repeat('f',64),
+      evidence=jsonb_set(jsonb_set(evidence,'{validation,monthToDateTotal}',to_jsonb(month_to_date_total)),
+        '{validation,responseHash}',to_jsonb(repeat('f',64)))
+    where run_id=$1 and state=$2 and rto=$3 and fuel_group='EV' and vehicle_category='2W'`,
+    [currentRunId,FIXTURE_STATE,firstWeekly.rto]);
+  const corrected=await reconcileRtoRegistrationPeriods({through:CURRENT_DATE,affectedDate:CURRENT_DATE});
+  assert.ok(corrected.every(({generated})=>generated===true));
+  const refreshedDetail=await getRtoReport(firstWeekly.id);
+  assert.equal(refreshedDetail.revision,3);
+  assert.equal(refreshedDetail.payload.metrics.subtotal.total,59);
 
   const monthly = rollups.find(({ cadence }) => cadence === "monthly");
   const [firstMonthly] = await listRtoReportsForBatch(monthly.batchId);
@@ -243,7 +257,7 @@ async function seedScrapeReports(runId, snapshotDate, dayIncrement) {
            'vehicleClasses', '[]'::jsonb,
            'fuels', case combo.fuel_group
              when 'EV' then jsonb_build_array('PURE EV', 'ELECTRIC(BOV)')
-             else jsonb_build_array('PETROL', 'DIESEL') end,
+             else $9::jsonb end,
            'archiveScope', 'ACTIVE_ONLY',
            'calendarType', '3',
            'timePeriod', '0',
@@ -283,7 +297,7 @@ async function seedScrapeReports(runId, snapshotDate, dayIncrement) {
               ('ICE', '2W', 500), ('ICE', '3W', 80), ('ICE', '4W', 220)
      ) as combo(fuel_group, vehicle_category, base_total)
      where j.run_id = $1`,
-    [runId, snapshotDate, TARGET_MONTH, dayIncrement, METRIC_KIND, SOURCE, OEM_REASON, SOURCE_CONTRACT],
+    [runId, snapshotDate, TARGET_MONTH, dayIncrement, METRIC_KIND, SOURCE, OEM_REASON, SOURCE_CONTRACT, JSON.stringify(RTO_DAILY_FUEL_FILTERS.ICE)],
   );
 }
 

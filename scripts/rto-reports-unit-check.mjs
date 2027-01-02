@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { RTO_DAILY_FUEL_FILTERS } from "../lib/rto-registration-scopes.mjs";
 import {
   buildRtoReportPayloads,
   buildPeriodRegistrationPayload,
@@ -131,7 +132,7 @@ const totalsByDate = {
   "2026-07-24": [120, 30, 20, 600, 100, 80],
 };
 const responseHashForDate = { "2026-07-22": "a", "2026-07-23": "b", "2026-07-24": "c" };
-function registrationEvidence(snapshotDate, fuelGroup, vehicleCategory, { oemStatus = "unavailable" } = {}) {
+function registrationEvidence(snapshotDate, fuelGroup, vehicleCategory, { oemStatus = "unavailable", total, state="Alpha", rto="Alpha RTO", rtoCode="1" } = {}) {
   const vehicleCategories = vehicleCategory === "2W"
     ? ["TWO WHEELER(NT)", "TWO WHEELER(T)"]
     : vehicleCategory === "3W"
@@ -141,12 +142,15 @@ function registrationEvidence(snapshotDate, fuelGroup, vehicleCategory, { oemSta
     validation: {
       contract: "public-registration-mtd-v1",
       targetMonth: "2026-07",
+      monthToDateTotal:total,zeroConfirmed:total===0,calendarType:"3",timePeriod:"0",
+      observedAt:`${snapshotDate}T08:00:00.000Z`,
+      mapping:{state,rto,stateCode:"AA",rtoCode,catalogHash:"a".repeat(64)},
       requestHash: "1".repeat(64),
-      responseHash: responseHashForDate[snapshotDate].repeat(64),
+      responseHash: (responseHashForDate[snapshotDate]??"d").repeat(64),
     },
     filters: {
-      stateCode: "AA", rtoCode: "1", vehicleCategories, vehicleClasses: [],
-      fuels: [fuelGroup === "EV" ? "PURE EV" : "PETROL"], archiveScope: "ACTIVE_ONLY",
+      stateCode: "AA", rtoCode, vehicleCategories, vehicleClasses: [],
+      fuels: RTO_DAILY_FUEL_FILTERS[fuelGroup], archiveScope: "ACTIVE_ONLY",
       calendarType: "3", timePeriod: "0", targetMonth: "2026-07",
     },
     oem: { status: oemStatus, reason: oemStatus === "verified" ? null : "Maker chart lacks an exact target-month contract." },
@@ -175,7 +179,7 @@ const totalRows = Object.entries(totalsByDate).flatMap(([snapshotDate, values]) 
     metric_kind: "registration_month_to_date",
     source: "vahan-public-dashboard",
     scraped_at: `${snapshotDate}T08:00:00.000Z`,
-    quality_flags: { sourceEvidence: registrationEvidence(snapshotDate, fuelGroup, vehicleCategory) },
+    quality_flags: { sourceEvidence: registrationEvidence(snapshotDate, fuelGroup, vehicleCategory,{total:values[index]}) },
   })));
 
 const oemRows = ["2026-07-22", "2026-07-23", "2026-07-24"].flatMap((snapshotDate, dateIndex) =>
@@ -237,14 +241,12 @@ const completeWeekRows = Array.from({ length: 11 }, (_, index) => {
   const date = new Date(Date.UTC(2026, 6, index + 26)).toISOString().slice(0, 10);
   const month = date.slice(0, 7);
   const count = index === 2 ? 1 : 0;
-  return totalRows.slice(0, 6).map((row) => ({
-    ...row, snapshot_date: date, target_month: month, report_total: count,
-    quality_flags: {}, evidence: {
-      filters: { targetMonth: month },
-      validation: { contract: "public-registration-mtd-v1", targetMonth: month,
-        requestHash: month.endsWith("07") ? "a".repeat(64) : "b".repeat(64), responseHash: index.toString(16).repeat(64) },
-    },
-  }));
+  return totalRows.slice(0,6).map(row=>{
+    const evidence=registrationEvidence(date,row.fuel_group,row.vehicle_category,{total:count});
+    evidence.filters.targetMonth=month;
+    Object.assign(evidence.validation,{targetMonth:month,requestHash:month.endsWith("07")?"a".repeat(64):"b".repeat(64),responseHash:index.toString(16).repeat(64)});
+    return {...row,snapshot_date:date,target_month:month,report_total:count,scraped_at:`${date}T08:00:00.000Z`,quality_flags:{},evidence};
+  });
 }).flat();
 const completeWeek = buildPeriodRegistrationPayload({
   period: reportPeriod("weekly", "2026-08-02"), member: cohort[0], totalRows: completeWeekRows,
@@ -369,6 +371,7 @@ const priorTargetByScope = new Map(unchangedTargetRows
   .map((row) => [`${row.fuel_group}|${row.vehicle_category}`, row.report_total]));
 for (const row of unchangedTargetRows.filter((item) => item.snapshot_date === "2026-07-24")) {
   row.report_total = priorTargetByScope.get(`${row.fuel_group}|${row.vehicle_category}`);
+  row.quality_flags.sourceEvidence.validation.monthToDateTotal=row.report_total;
 }
 const [unchangedTargetDaily] = buildRtoReportPayloads({
   period: reportPeriod("daily", "2026-07-24"), cohort, totalRows: unchangedTargetRows,
@@ -389,6 +392,7 @@ assert.equal(zeroDaily.payload.dailyRegistration.baselineEligible, true);
 const zeroEvRows = structuredClone(totalRows);
 for (const row of zeroEvRows.filter(item => item.snapshot_date === "2026-07-24" && item.fuel_group === "EV")) {
   row.report_total = priorTargetByScope.get(`${row.fuel_group}|${row.vehicle_category}`);
+  row.quality_flags.sourceEvidence.validation.monthToDateTotal=row.report_total;
 }
 const [zeroEvDaily] = buildRtoReportPayloads({ period: reportPeriod("daily", "2026-07-24"), cohort, totalRows: zeroEvRows });
 assert.equal(zeroEvDaily.periodEv, 0);
@@ -400,6 +404,7 @@ for (const row of partlyUnchangedRows.filter((item) => item.snapshot_date === "2
   && ((item.fuel_group === "EV" && item.vehicle_category === "4W")
     || (item.fuel_group === "ICE" && item.vehicle_category === "3W")))) {
   row.report_total = priorTargetByScope.get(`${row.fuel_group}|${row.vehicle_category}`);
+  row.quality_flags.sourceEvidence.validation.monthToDateTotal=row.report_total;
   row.quality_flags.sourceEvidence.validation.responseHash = "b".repeat(64);
 }
 const [partlyUnchangedDaily] = buildRtoReportPayloads({
@@ -416,6 +421,7 @@ const priorByScope = new Map(negativeRows
   .map((row) => [`${row.fuel_group}|${row.vehicle_category}`, row.report_total]));
 for (const row of negativeRows.filter((item) => item.snapshot_date === "2026-07-24")) {
   row.report_total = priorByScope.get(`${row.fuel_group}|${row.vehicle_category}`) - (row.fuel_group === "EV" ? 2 : 3);
+  row.quality_flags.sourceEvidence.validation.monthToDateTotal=row.report_total;
 }
 const [negativeDaily] = buildRtoReportPayloads({
   period: reportPeriod("daily", "2026-07-24"), cohort, totalRows: negativeRows,
@@ -459,6 +465,7 @@ const rolloverRows = totalRows
     row.target_month = current ? "2026-08" : "2026-07";
     row.scraped_at = `${row.snapshot_date}T08:00:00.000Z`;
     row.quality_flags.sourceEvidence.validation.targetMonth = row.target_month;
+    row.quality_flags.sourceEvidence.validation.observedAt=row.scraped_at;
     row.quality_flags.sourceEvidence.filters.targetMonth = row.target_month;
     row.quality_flags.sourceEvidence.validation.responseHash = (current ? "d" : "e").repeat(64);
     return row;
@@ -520,7 +527,7 @@ const rankingRows = rankingCohort.flatMap((member, memberIndex) =>
       metric_kind: "registration_month_to_date",
       source: "vahan-public-dashboard",
       scraped_at: `${snapshotDate}T08:00:00.000Z`,
-      quality_flags: { sourceEvidence: registrationEvidence(snapshotDate, fuelGroup, vehicleCategory) },
+      quality_flags: { sourceEvidence: registrationEvidence(snapshotDate, fuelGroup, vehicleCategory,{total:1_000+memberIndex+dateIndex*(fuelGroup==="EV"?100-memberIndex:10),state:member.state,rto:member.rto,rtoCode:String(memberIndex+1)}) },
     })))),
 );
 const dailyRanking = buildRtoReportPayloads({
