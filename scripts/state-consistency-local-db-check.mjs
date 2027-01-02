@@ -42,7 +42,7 @@ try{
  for(const spec of [{state:'Goa'},{rto:'RTO DL1'},{m:10}])await insert({...spec,fuel:'ALL',category:[],scope:[],count:999});
  child=spawn(process.execPath,['server.mjs'],{env:{PATH:process.env.PATH,HOME:process.env.HOME,SystemRoot:process.env.SystemRoot,NODE_OPTIONS:process.env.NODE_OPTIONS,
   PORT:String(webPort),BIND_HOST:'127.0.0.1',NODE_ENV:'test',DATABASE_URL:db.href,PGSSL:'false',OEM_DATABASE_URL:'',COMMIT_SHA:'synthetic-db-rehearsal',
-  REQUIRE_DATABASE_FOR_READINESS:'0',VAHAN_DISABLE_LIVE_REFRESH:'1',AI_QUERY_PROVIDER:'none',FACTOR_AGENT_PROVIDER:'none',QUERY_AGENT_MODE:'off',
+  REQUIRE_DATABASE_FOR_READINESS:'0',...(process.argv.includes('--concurrent')?{PUBLIC_RATE_LIMIT_MAX:'1200'}:{}),VAHAN_DISABLE_LIVE_REFRESH:'1',AI_QUERY_PROVIDER:'none',FACTOR_AGENT_PROVIDER:'none',QUERY_AGENT_MODE:'off',
   GEMINI_API_KEY:'',GROQ_API_KEY:'',TELEGRAM_BOT_TOKEN:'',TELEGRAM_ENABLE_POLLING:'0'},stdio:['ignore','pipe','pipe']});
  child.stdout.on('data',c=>log+=String(c));child.stderr.on('data',c=>log+=String(c));
  let health;
@@ -55,6 +55,25 @@ try{
   const result=await checkStateScope(selection,read,{now:new Date()});
   assert.equal(result.status,'match',key+': '+result.issues.join('; '));
   assert.equal(result.sources.dashboard.total,count);assert.equal(result.sources.map.total,count);
+ }
+ if(process.argv.includes('--concurrent')){
+  // Rehearse overlapping evidence reads from six independent users.
+  const scenarios=[...expected].flatMap(([key,count])=>Array.from({length:4},(_,i)=>({key,count,round:i})));
+  const measurements=[];
+  async function checkOne({key,count,round}){
+    const [group,fuel]=key.split(':');const selection={state:'Delhi',month,group,fuel};
+    const started=performance.now();const result=await checkStateScope(selection,read,{now:new Date()});
+    measurements.push(performance.now()-started);
+    assert.equal(result.status,'match',key+' concurrent '+round+': '+result.issues.join('; '));
+    assert.equal(result.sources.dashboard.total,count);
+    assert.equal(result.sources.map.total,count);
+  }
+  const started=performance.now();
+  // Bounded 6-way workload, no external traffic, no source refresh.
+  for(let i=0;i<scenarios.length;i+=6)await Promise.all(scenarios.slice(i,i+6).map(checkOne));
+  measurements.sort((a,b)=>a-b);
+  const percentile=p=>Math.round(measurements[Math.ceil(measurements.length*p)-1]);
+  console.log(JSON.stringify({kind:'synthetic local HTTP+PG evidence load',checks:measurements.length,maxConcurrent:6,totalMs:Math.round(performance.now()-started),p50Ms:percentile(.5),p95Ms:percentile(.95),maxMs:Math.round(measurements.at(-1))}));
  }
  assert.equal(await rowSnapshot(),initial,'read-only audit must not modify saved evidence');
  // A deliberately absent fuel component is never treated as zero.
